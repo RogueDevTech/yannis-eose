@@ -30,6 +30,7 @@ import { FULL_FORM_CART_SQL, PULL_HOLD_MINUTES } from './unsubmitted-form';
 import { noTargetServicingBranch } from './cart-routing-no-target';
 import { CART_LINE_PRICE_SQL } from './cart-line-price';
 import { parseOrderNumberSearch } from '../common/utils/parse-order-number';
+import { isCartMerged } from './cart-merge-mode';
 // Raw SQL pull/backfill calls PostgreSQL uuidv7().
 // PG 18 has it natively; older DBs get a polyfill via migration 0275.
 
@@ -1059,6 +1060,8 @@ export class CartOrdersService {
               eq(schema.orders.customerPhoneHash, order.customerPhoneHash),
               inArray(schema.orders.status, ['DELIVERED', 'REMITTED']),
               isNull(schema.orders.deletedAt),
+              // After 0371 a graduated cart order is itself an orders row.
+              ne(schema.orders.id, orderId),
               gte(schema.orders.deliveredAt, fourteenDaysAgo),
               inArray(schema.orderItems.productId, productIds),
               ...(itemPrices.length > 0
@@ -1185,7 +1188,9 @@ export class CartOrdersService {
       // After graduation, cart status changes must mirror onto the parent order
       // in the same tx. graduateToOrders() no-ops when graduatedOrderId is set,
       // which previously left cart=DELIVERED and parent=CONFIRMED (dashboard drift).
-      if (order.graduatedOrderId && newStatus !== 'DELETED') {
+      // After 0371 the parent is this same row (graduatedOrderId === orderId):
+      // the update above already changed it, nothing to mirror.
+      if (order.graduatedOrderId && order.graduatedOrderId !== orderId && newStatus !== 'DELETED') {
         // Retrack hold: if Finance retracked the graduated parent (any category)
         // and it hasn't been resolved, DO NOT let the cart mirror push it forward —
         // that is exactly how a held order gets silently re-delivered at the stale
@@ -1253,7 +1258,19 @@ export class CartOrdersService {
       // never leave cart DELETED with a live graduated parent (or the reverse).
       // Prefer sourceCartOrderId FK; fall back to cartId = sourceCartId for
       // pre-0263 graduates that lack the FK.
-      if (newStatus === 'DELETED') {
+      if (newStatus === 'DELETED' && order.graduatedOrderId === orderId) {
+        // One orders table (0371): the graduated "parent" is this same row, whose
+        // deletion was just written above. Reverse its delivery stock here (the
+        // update below would match nothing: deleted_at is already set). The
+        // reversal nets out anything already reversed, so it is safe to repeat.
+        await this.inventoryService.reverseDeliveryForOrderInTx(
+          tx,
+          orderId,
+          actor,
+          'graduated cart order deleted',
+        );
+        cascadedGraduated = [{ id: orderId, branchId: order.branchId ?? null }];
+      } else if (newStatus === 'DELETED') {
         const link =
           order.graduatedOrderId != null
             ? eq(schema.orders.id, order.graduatedOrderId)
@@ -1622,6 +1639,14 @@ export class CartOrdersService {
       return;
     }
 
+    // One orders table (0371): the cart order IS an orders row; graduation marks
+    // it instead of copying it. Orders have no CONVERTED status: a graduation
+    // skipped as a duplicate is DELETED (with a note) instead.
+    const merged = await isCartMerged(this.db as never);
+    const skipPatch = merged
+      ? { status: 'DELETED', deletedAt: new Date(), updatedAt: new Date() }
+      : { status: 'CONVERTED' };
+
     const coItems = await this.db
       .select()
       .from(schema.cartOrderItems)
@@ -1654,6 +1679,7 @@ export class CartOrdersService {
               // This cart's own graduated copy must never count as a duplicate.
               // IS DISTINCT FROM so NULL (direct orders) still pass the filter.
               sql`${schema.orders.sourceCartOrderId} IS DISTINCT FROM ${cartOrderId}`,
+              ne(schema.orders.id, cartOrderId),
               gte(schema.orders.createdAt, fourteenDaysAgo),
               inArray(schema.orderItems.productId, productIds),
               // Must match price — different amount = different purchase
@@ -1671,7 +1697,7 @@ export class CartOrdersService {
           await withActor(this.db, { id: SYSTEM_ACTOR_ID }, async (tx) => {
             await tx
               .update(schema.cartOrders)
-              .set({ status: 'CONVERTED' })
+              .set(skipPatch)
               .where(eq(schema.cartOrders.id, cartOrderId));
           });
           return;
@@ -1699,7 +1725,7 @@ export class CartOrdersService {
           await withActor(this.db, { id: SYSTEM_ACTOR_ID }, async (tx) => {
             await tx
               .update(schema.cartOrders)
-              .set({ status: 'CONVERTED' })
+              .set(skipPatch)
               .where(eq(schema.cartOrders.id, cartOrderId));
           });
           return;
@@ -1729,12 +1755,17 @@ export class CartOrdersService {
           await withActor(this.db, { id: SYSTEM_ACTOR_ID }, async (tx) => {
             await tx
               .update(schema.cartOrders)
-              .set({ status: 'CONVERTED' })
+              .set(skipPatch)
               .where(eq(schema.cartOrders.id, cartOrderId));
           });
           return;
         }
       }
+    }
+
+    if (merged) {
+      await this.graduateInPlace(co);
+      return;
     }
 
     const graduatedOrderId = await withActor(this.db, { id: SYSTEM_ACTOR_ID }, async (tx) => {
@@ -1890,6 +1921,18 @@ export class CartOrdersService {
                 .where(inArray(schema.users.id, actorIds))
             : [];
           const liveActorSet = new Set(liveActors.map((a) => a.id));
+          // branch_id is FK → branches on order events (cart events have none).
+          // A branch that existed only Jul 2-8 2026 left its id on 1,881 cart
+          // events, and it blocked 2 graduations since Jul 31: keep the old id
+          // in metadata and drop the stale FK, like actors above.
+          const branchIds = [...new Set(validTimeline.map((t) => t.branchId).filter(Boolean))] as string[];
+          const liveBranches = branchIds.length
+            ? await tx
+                .select({ id: schema.branches.id })
+                .from(schema.branches)
+                .where(inArray(schema.branches.id, branchIds))
+            : [];
+          const liveBranchSet = new Set(liveBranches.map((b) => b.id));
           await tx.insert(schema.orderTimelineEvents).values(
             validTimeline.map((t) => ({
               orderId: graduated.id,
@@ -1897,8 +1940,11 @@ export class CartOrdersService {
               actorId: t.actorId && liveActorSet.has(t.actorId) ? t.actorId : null,
               actorName: t.actorName,
               description: t.description,
-              metadata: t.metadata,
-              branchId: t.branchId,
+              metadata:
+                t.branchId && !liveBranchSet.has(t.branchId)
+                  ? { ...((t.metadata as Record<string, unknown> | null) ?? {}), missingBranchId: t.branchId }
+                  : t.metadata,
+              branchId: t.branchId && liveBranchSet.has(t.branchId) ? t.branchId : null,
               createdAt: t.createdAt,
             })),
           );
@@ -1974,8 +2020,68 @@ export class CartOrdersService {
     // this method — a re-run returns early before reaching here. Both calls
     // are NON-FATAL: a stock/GL hiccup must never break cart recovery.
     if (graduatedOrderId) {
-      await this.applyGraduationStockAndLedger(graduatedOrderId, co.logisticsLocationId);
+      await this.applyGraduationStockAndLedger(graduatedOrderId, co.logisticsLocationId, co.deliveredAt);
     }
+  }
+
+  /**
+   * Graduation after the move to one orders table (0371): the cart order row is
+   * the sale. Marking it graduated (graduated_order_id = its own id, which sets
+   * graduated_at) makes it visible in `orders` exactly as the copy used to be,
+   * with the same side effects the copy got: MB backfill, abandoned cart
+   * CONVERTED, timeline entry, invoice, then stock + ledger.
+   */
+  private async graduateInPlace(co: typeof schema.cartOrders.$inferSelect) {
+    const cartOrderId = co.id;
+    const done = await withActor(this.db, { id: SYSTEM_ACTOR_ID }, async (tx) => {
+      const [safeCampaign] = co.campaignId
+        ? await tx
+            .select({ mediaBuyerId: schema.campaigns.mediaBuyerId })
+            .from(schema.campaigns)
+            .where(eq(schema.campaigns.id, co.campaignId))
+            .limit(1)
+        : [undefined];
+      const backfillMbId = !co.mediaBuyerId ? safeCampaign?.mediaBuyerId ?? null : null;
+      const marked = await tx
+        .update(schema.cartOrders)
+        .set({
+          graduatedOrderId: cartOrderId,
+          ...(backfillMbId ? { mediaBuyerId: backfillMbId } : {}),
+          updatedAt: new Date(),
+        })
+        .where(and(eq(schema.cartOrders.id, cartOrderId), isNull(schema.cartOrders.graduatedOrderId)))
+        .returning({ id: schema.cartOrders.id });
+      if (marked.length === 0) return false; // graduated concurrently
+
+      await tx.insert(schema.orderTimelineEvents).values({
+        orderId: cartOrderId,
+        eventType: 'ORDER_DELIVERED' as const,
+        actorId: null,
+        actorName: 'System',
+        description: `Order graduated from cart recovery (${formatOrderNumber(co.orderNumber, await this.resolveOrderPrefix(co))}).`,
+        metadata: { cartOrderId, sourceCartId: co.sourceCartId, inPlace: true },
+        branchId: co.servicingBranchId,
+      });
+      if (co.sourceCartId) {
+        await tx
+          .update(schema.cartAbandonments)
+          .set({ status: 'CONVERTED', convertedOrderId: cartOrderId })
+          .where(eq(schema.cartAbandonments.id, co.sourceCartId));
+      }
+      return true;
+    });
+    if (!done) {
+      this.logger.warn(`Cart order ${cartOrderId} was graduated concurrently, skipping side effects.`);
+      return;
+    }
+    // Invoice: the CONFIRMED step normally created it already (idempotent).
+    try {
+      await this.autoCreateInvoiceForCartOrder(cartOrderId, co);
+    } catch (err) {
+      this.logger.warn(`Invoice on graduation for cart order ${cartOrderId} failed: ${err instanceof Error ? err.message : err}`);
+    }
+    this.logger.log(`Cart order ${cartOrderId} graduated in place`);
+    await this.applyGraduationStockAndLedger(cartOrderId, co.logisticsLocationId, co.deliveredAt);
   }
 
   /**
@@ -1993,6 +2099,7 @@ export class CartOrdersService {
   private async applyGraduationStockAndLedger(
     orderId: string,
     logisticsLocationId: string | null,
+    deliveredAt?: Date | string | null,
   ): Promise<void> {
     if (!logisticsLocationId) {
       // No fulfillment location recorded — we cannot know which location the
@@ -2006,7 +2113,17 @@ export class CartOrdersService {
 
     const systemActor = { id: SYSTEM_ACTOR_ID } as SessionUser;
 
-    try {
+    // Owner 2026-12-07: deliveries from before the System actor existed had
+    // their stock corrected by hand by logistics. A late graduation of one of
+    // them (#40319 / #41158, delivered Jul 31 2026) must not take the units
+    // again: it still graduates and posts its invoice, without the deduction.
+    const stockAlreadyHandled =
+      deliveredAt != null && new Date(deliveredAt).getTime() < new Date(GRADUATION_STOCK_RETRY_FROM).getTime();
+    if (stockAlreadyHandled) {
+      this.logger.warn(
+        `Graduated order ${orderId} was delivered before ${GRADUATION_STOCK_RETRY_FROM}: stock not deducted (corrected by hand), invoice still posted.`,
+      );
+    } else try {
       // Capture the real FIFO landed cost of the batches consumed and stamp it
       // onto the graduated orders row. postSalesInvoice reads orders.landedCost
       // and only posts the Dr COGS / Cr Stock pair when it is > 0 — without this
@@ -2077,7 +2194,24 @@ export class CartOrdersService {
     );
   }
 
-  async getById(id: string, effectiveBranchIds?: string[] | null) {
+  /**
+   * After 0371 a cart order that had graduated is the copy's row, so its old
+   * cart id (in notifications, bookmarks, links) has no row. Map it to the row
+   * it became. Any other id is returned as is.
+   */
+  async resolveCartOrderId(id: string): Promise<string> {
+    if (!(await isCartMerged(this.db as never))) return id;
+    const rows = (await this.db.execute(sql`
+      SELECT l.graduated_order_id AS id
+      FROM cart_orders_legacy l
+      WHERE l.id = ${id}::uuid AND l.graduated_order_id IS NOT NULL
+        AND NOT EXISTS (SELECT 1 FROM cart_orders v WHERE v.id = ${id}::uuid)
+    `)) as unknown as Array<{ id: string }>;
+    return rows[0]?.id ?? id;
+  }
+
+  async getById(requestedId: string, effectiveBranchIds?: string[] | null) {
+    const id = await this.resolveCartOrderId(requestedId);
     await this.assertCartOrderInScope(id, effectiveBranchIds);
     const [order] = await this.db
       .select()

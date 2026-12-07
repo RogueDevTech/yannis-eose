@@ -11854,9 +11854,13 @@ export class OrdersService {
     order: Pick<
       typeof schema.orders.$inferSelect,
       'id' | 'sourceCartOrderId' | 'sourceFollowUpOrderId'
-    >,
+    > & { pipeline?: string | null },
     newStatus: string,
   ) {
+    // One orders table (0371): a cart order merged into orders IS its source row.
+    // Its old cart id (kept in source_cart_order_id) no longer has a row of its own.
+    if (order.pipeline === 'cart') return;
+
     const updatePayload = {
       status: newStatus,
       updatedAt: new Date(),

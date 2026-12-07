@@ -115,6 +115,7 @@ export function cartRealOrderMatchesQuery(scope: SQL, opts: { ownOrderOnly?: boo
     JOIN ord o ON o.id = c.o_id
     WHERE o.id IS DISTINCT FROM co.graduated_order_id
       AND o.source_cart_order_id IS DISTINCT FROM co.id
+      AND o.id <> co.id -- after 0371 a graduated cart order is itself an orders row
     ORDER BY c.co_id, c.rank, abs(extract(epoch FROM (o.created_at - co.created_at)))
   `;
   return sql`${sql.raw(head)}${scope}${sql.raw(tail)}`;
