@@ -238,6 +238,9 @@ export const GL_MAPPING_KEYS = {
 
 export type GlMappingKey = keyof typeof GL_MAPPING_KEYS;
 
+/** Keys a company may leave unmapped (a second bank it does not have). Not shown as missing. */
+export const OPTIONAL_GL_MAPPING_KEYS: ReadonlySet<string> = new Set(['BANK_SECONDARY']);
+
 /**
  * Mapping from legacy ERPNext account codes to new 4-digit IFRS codes.
  * Used by the migration to update existing gl_entries and account references.

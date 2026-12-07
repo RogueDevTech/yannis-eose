@@ -362,7 +362,7 @@ export function OpeningBalancesPage({
           <ul className="list-disc pl-4 space-y-1 text-sm">
             <li>Debit <NairaPrice amount={totalDebitMinor / 100} /> · Credit <NairaPrice amount={totalCreditMinor / 100} /></li>
             {residualMinor !== 0 ? (
-              <li>Residual of {(Math.abs(residualMinor) / 100).toLocaleString('en-US')} posts to Opening Balance Equity</li>
+              <li>Residual of <NairaPrice amount={Math.abs(residualMinor) / 100} /> posts to Opening Balance Equity</li>
             ) : (
               <li>Entry is balanced</li>
             )}
