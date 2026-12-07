@@ -52,7 +52,7 @@ export async function runSqlMigrations(options: {
   // early.) A second runner waits here, then sees what the first one applied.
   const lockConn = await reserveConnection(db);
   try {
-    await lockConn.unsafe('SELECT pg_advisory_lock($1)', [MIGRATION_ADVISORY_LOCK_KEY]);
+    await waitForMigrationLock(lockConn, log);
     try {
       await runLocked(db, log, migrationsDir);
     } finally {
@@ -197,6 +197,38 @@ type ReservedSql = {
   release: () => void;
 };
 
+/**
+ * Poll pg_try_advisory_lock instead of blocking in pg_advisory_lock: a session
+ * blocked in pg_advisory_lock holds a snapshot, and CREATE INDEX CONCURRENTLY in
+ * the runner that holds the lock waits for every older snapshot, so the two would
+ * wait on each other forever (Postgres cannot see it: one side is the client).
+ */
+async function waitForMigrationLock(conn: ReservedSql, log: MigrationLogger): Promise<void> {
+  let announced = false;
+  for (;;) {
+    const rows = (await conn.unsafe('SELECT pg_try_advisory_lock($1) AS ok', [MIGRATION_ADVISORY_LOCK_KEY])) as Array<{
+      ok: boolean;
+    }>;
+    if (rows[0]?.ok) return;
+    if (!announced) {
+      log.log('Another migration runner holds the lock; waiting…');
+      announced = true;
+    }
+    await new Promise((r) => setTimeout(r, 2_000));
+  }
+}
+
+const CONCURRENT_INDEX_RE = /^CREATE\s+(?:UNIQUE\s+)?INDEX\s+CONCURRENTLY\s+IF\s+NOT\s+EXISTS\s+("?[\w]+"?)/i;
+
+async function invalidIndexExists(conn: ReservedSql, name: string): Promise<boolean> {
+  const rows = await conn.unsafe(
+    `SELECT 1 FROM pg_index x JOIN pg_class i ON i.oid = x.indexrelid
+     WHERE i.relname = $1 AND i.relnamespace = 'public'::regnamespace AND NOT x.indisvalid`,
+    [name],
+  );
+  return rows.length > 0;
+}
+
 async function reserveConnection(db: PostgresJsDatabase<AppSchema>): Promise<ReservedSql> {
   const client = (db as unknown as { $client?: { reserve?: () => Promise<ReservedSql> } }).$client;
   if (!client?.reserve) {
@@ -219,7 +251,16 @@ async function applyWithoutTransaction(
     ]);
     if (already.length > 0) return false;
     for (const stmt of statements) {
+      const index = CONCURRENT_INDEX_RE.exec(stmt)?.[1]?.replace(/"/g, '');
+      // A CONCURRENTLY build that died earlier leaves an INVALID index that
+      // IF NOT EXISTS would silently keep: drop it and build again.
+      if (index && (await invalidIndexExists(conn, index))) {
+        await conn.unsafe(`DROP INDEX CONCURRENTLY IF EXISTS "${index}"`);
+      }
       await conn.unsafe(stmt);
+      if (index && (await invalidIndexExists(conn, index))) {
+        throw new Error(`index ${index} was left INVALID after CREATE INDEX CONCURRENTLY`);
+      }
     }
     await conn.unsafe('INSERT INTO _yannis_applied_migrations (filename) VALUES ($1)', [filename]);
     return true;
