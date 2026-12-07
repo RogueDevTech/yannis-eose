@@ -15,7 +15,7 @@
 
 import { describe, it, expect, afterAll } from 'vitest';
 import { randomUUID } from 'crypto';
-import { eq, or } from 'drizzle-orm';
+import { eq, or, sql } from 'drizzle-orm';
 import { Logger } from '@nestjs/common';
 import { db as schema, SYSTEM_ACTOR_ID } from '@yannis/shared';
 import { getDb, closeConnections } from '../test/setup-integration';
@@ -217,6 +217,40 @@ describe.skipIf(SKIP_IF_NO_DB)('cart order MB credit', () => {
         .where(or(eq(schema.orders.sourceCartOrderId, coId), eq(schema.orders.id, coId)));
       expect(order?.mediaBuyerId).toBe(s.formMb.id);
       expect((await cartOrderMb(tx, coId)).mediaBuyerId).toBe(s.formMb.id);
+    });
+  });
+
+  it('a cart event naming a deleted branch does not block graduation (prod: 2 stuck since Jul 31 2026)', async () => {
+    // Before 0371 only: after it, cart events are order events and cannot name a missing branch.
+    const [m] = (await db.execute(sql`SELECT to_regclass('public.cart_orders_legacy') IS NOT NULL AS merged`)) as unknown as Array<{ merged: boolean }>;
+    if (m?.merged) return;
+    await inRollback(async (tx, svc) => {
+      const s = await seed(tx);
+      const cartId = await insertCart(tx, s.campaignId, s.product.id, null);
+      const coId = await insertCartOrder(tx, cartId, {
+        campaignId: s.campaignId, mediaBuyerId: null, branchId: s.branch.id, status: 'DELIVERED',
+      });
+      await tx.insert(schema.cartOrderItems).values({
+        cartOrderId: coId, productId: s.product.id, quantity: 1, unitPrice: '10000',
+      } as any);
+      const deadBranch = randomUUID();
+      await tx.insert(schema.cartOrderTimelineEvents).values({
+        cartOrderId: coId, eventType: 'ORDER_CONFIRMED', description: 'Order confirmed.', branchId: deadBranch,
+      } as any);
+
+      await (svc as any).graduateToOrders(coId);
+
+      const [order] = await tx
+        .select({ id: schema.orders.id })
+        .from(schema.orders)
+        .where(eq(schema.orders.sourceCartOrderId, coId));
+      expect(order).toBeDefined();
+      const events = await tx
+        .select({ branchId: schema.orderTimelineEvents.branchId, metadata: schema.orderTimelineEvents.metadata })
+        .from(schema.orderTimelineEvents)
+        .where(eq(schema.orderTimelineEvents.orderId, order!.id));
+      const copied = events.find((e) => (e.metadata as Record<string, unknown> | null)?.['missingBranchId'] === deadBranch);
+      expect(copied?.branchId ?? null).toBeNull();
     });
   });
 

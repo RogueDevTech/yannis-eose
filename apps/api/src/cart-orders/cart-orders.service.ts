@@ -1921,6 +1921,18 @@ export class CartOrdersService {
                 .where(inArray(schema.users.id, actorIds))
             : [];
           const liveActorSet = new Set(liveActors.map((a) => a.id));
+          // branch_id is FK → branches on order events (cart events have none).
+          // A branch that existed only Jul 2-8 2026 left its id on 1,881 cart
+          // events, and it blocked 2 graduations since Jul 31: keep the old id
+          // in metadata and drop the stale FK, like actors above.
+          const branchIds = [...new Set(validTimeline.map((t) => t.branchId).filter(Boolean))] as string[];
+          const liveBranches = branchIds.length
+            ? await tx
+                .select({ id: schema.branches.id })
+                .from(schema.branches)
+                .where(inArray(schema.branches.id, branchIds))
+            : [];
+          const liveBranchSet = new Set(liveBranches.map((b) => b.id));
           await tx.insert(schema.orderTimelineEvents).values(
             validTimeline.map((t) => ({
               orderId: graduated.id,
@@ -1928,8 +1940,11 @@ export class CartOrdersService {
               actorId: t.actorId && liveActorSet.has(t.actorId) ? t.actorId : null,
               actorName: t.actorName,
               description: t.description,
-              metadata: t.metadata,
-              branchId: t.branchId,
+              metadata:
+                t.branchId && !liveBranchSet.has(t.branchId)
+                  ? { ...((t.metadata as Record<string, unknown> | null) ?? {}), missingBranchId: t.branchId }
+                  : t.metadata,
+              branchId: t.branchId && liveBranchSet.has(t.branchId) ? t.branchId : null,
               createdAt: t.createdAt,
             })),
           );
