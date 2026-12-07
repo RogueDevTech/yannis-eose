@@ -238,8 +238,12 @@ function parsePlausibleOrderDate(value: string): Date | undefined {
  * counted from `cart_orders`; anything that counts both must exclude these.
  * Shared by the CS status counts and the Team Analysis leaderboard.
  */
+// Must never be NULL: callers negate it (`NOT isCartGraduatedCopy()`), and
+// `NOT NULL` drops the row. With a plain `order_source = 'online'`, every order
+// with no source evaluated to NULL and vanished from the CS funnel strip while
+// still showing in the table (found by strip-table-parity.integration.spec.ts).
 const isCartGraduatedCopy = () =>
-  sql`(${schema.orders.orderSource} = 'online' OR (${schema.orders.orderSource} IS NULL AND ${schema.orders.cartId} IS NOT NULL AND ${schema.orders.status} IN ('DELIVERED', 'REMITTED')))`;
+  sql`(${schema.orders.orderSource} IS NOT DISTINCT FROM 'online' OR (${schema.orders.orderSource} IS NULL AND ${schema.orders.cartId} IS NOT NULL AND ${schema.orders.status} IN ('DELIVERED', 'REMITTED')))`;
 
 /**
  * A form order arrived for a customer who has cart orders for the same product.
@@ -6481,9 +6485,10 @@ export class OrdersService {
       conditions.push(eq(schema.orders.isFollowUp, false));
       conditions.push(sql`(${schema.orders.orderSource} IS DISTINCT FROM 'delivered_follow_up' AND ${schema.orders.orderSource} IS DISTINCT FROM 'graduated_follow_up')`);
       if (listOpts.excludeCartGraduated) {
-        // Also exclude cart-graduated orders (order_source='online').
+        // Also exclude cart-graduated copies, with the SAME rule as the status
+        // counts (getStatusCounts), so the strip and the table agree.
         // CS funnel passes this — cart orders have their own strip.
-        conditions.push(sql`(${schema.orders.orderSource} IS NULL OR ${schema.orders.orderSource} != 'online')`);
+        conditions.push(sql`NOT ${isCartGraduatedCopy()}`);
       }
     } else if (input.isFollowUp) {
       // Show ONLY follow-ups (follow-up batch detail page).
