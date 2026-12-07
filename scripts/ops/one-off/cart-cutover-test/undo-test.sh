@@ -6,7 +6,7 @@ BASE=$1; DB=$2; HERE=$(cd "$(dirname "$0")" && pwd); ROOT=$(cd "$HERE/../../../.
 dropdb --if-exists "$DB" 2>/dev/null; createdb -T "$BASE" "$DB"
 P="psql -v ON_ERROR_STOP=1 -qAt $DB"
 $P -f "$HERE/seed.sql" >/dev/null
-$P -c "CREATE TABLE _undo_before AS SELECT id, status, total_amount, deleted_at, graduated_order_id FROM cart_orders" >/dev/null
+$P -c "CREATE TABLE _undo_before AS SELECT id, order_number, status, total_amount, deleted_at, graduated_order_id FROM cart_orders" >/dev/null
 $P -c "CREATE TABLE _undo_orders_before AS SELECT id, status, total_amount FROM orders WHERE pipeline = 'funnel' AND source_cart_order_id IS NULL" >/dev/null
 $P -1 -f "$ROOT/packages/shared/drizzle/0371_cart_orders_into_all_orders.sql" >/dev/null
 $P -c "INSERT INTO _yannis_applied_migrations(filename) VALUES ('0371_cart_orders_into_all_orders.sql')" >/dev/null
@@ -33,7 +33,7 @@ INSERT INTO _v SELECT 'tables are back', (SELECT relkind FROM pg_class WHERE rel
   AND to_regclass('cart_orders_legacy') IS NULL AND to_regclass('cutover_0371_cart_pairs') IS NULL
   AND NOT EXISTS (SELECT 1 FROM _yannis_applied_migrations WHERE filename LIKE '0371%'), NULL;
 INSERT INTO _v SELECT 'no cart rows left in all_orders', NOT EXISTS (SELECT 1 FROM all_orders WHERE pipeline = 'cart'), NULL;
-INSERT INTO _v SELECT 'every old cart order is back', NOT EXISTS (SELECT 1 FROM _undo_before b WHERE NOT EXISTS (SELECT 1 FROM cart_orders c WHERE c.id = b.id)), NULL;
+INSERT INTO _v SELECT 'every old cart order is back with its number', NOT EXISTS (SELECT 1 FROM _undo_before b WHERE NOT EXISTS (SELECT 1 FROM cart_orders c WHERE c.id = b.id AND c.order_number = b.order_number)), NULL;
 INSERT INTO _v SELECT 'untouched cart orders have their old values',
   NOT EXISTS (SELECT 1 FROM _undo_before b JOIN cart_orders c ON c.id = b.id
               WHERE b.id NOT IN ('0193f000-0000-7000-8000-000000000ca1', '0193f000-0000-7000-8000-000000000ca5', '0193f000-0000-7000-8000-000000000ca6', '0193f000-0000-7000-8000-000000000ca4', '0193f000-0000-7000-8000-000000000ca7')

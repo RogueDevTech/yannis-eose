@@ -31,6 +31,7 @@ import { noTargetServicingBranch } from './cart-routing-no-target';
 import { CART_LINE_PRICE_SQL } from './cart-line-price';
 import { parseOrderNumberSearch } from '../common/utils/parse-order-number';
 import { isCartMerged } from './cart-merge-mode';
+import { GRADUATION_STOCK_RETRY_FROM, stockAlreadyHandledByHand } from '../orders/graduation-stock-cutoff';
 // Raw SQL pull/backfill calls PostgreSQL uuidv7().
 // PG 18 has it natively; older DBs get a polyfill via migration 0275.
 
@@ -62,13 +63,8 @@ function cartRealOrderReasonText(m: CartRealOrderMatch, label: string): string {
   }
 }
 
-/**
- * The graduation stock retry only picks up orders delivered from this moment:
- * the System actor user (migration 0367) went live on prod then. Every earlier
- * graduation stock deduction failed on the missing actor; that stock was
- * corrected by hand and is not backfilled (owner, 2026-12-07).
- */
-export const GRADUATION_STOCK_RETRY_FROM = '2026-12-07T13:00:00Z';
+/** Re-exported: older importers. */
+export { GRADUATION_STOCK_RETRY_FROM };
 
 @Injectable()
 export class CartOrdersService {
@@ -552,8 +548,15 @@ export class CartOrdersService {
             : undefined;
         const parsedOrderNum = parseOrderNumberSearch(trimmed);
         if (!Number.isNaN(parsedOrderNum) && parsedOrderNum > 0) {
+          // One orders table (0371): a cart order that had graduated is now its
+          // copy's row and shows the copy's number. Its old cart number still
+          // finds it. (Reads the kept 0371 tables: remove with them in phase 6.)
+          const oldNumber = (await isCartMerged(this.db as never))
+            ? [sql`${schema.cartOrders.id} IN (SELECT p.copy_id FROM cutover_0371_cart_pairs p JOIN cart_orders_legacy l ON l.id = p.cart_id WHERE l.order_number = ${parsedOrderNum})`]
+            : [];
           const combined = or(
             eq(schema.cartOrders.orderNumber, parsedOrderNum),
+            ...oldNumber,
             ilike(schema.cartOrders.customerName, `%${trimmed}%`),
             ...(phoneOr ? [phoneOr] : []),
           );
@@ -2117,8 +2120,7 @@ export class CartOrdersService {
     // their stock corrected by hand by logistics. A late graduation of one of
     // them (#40319 / #41158, delivered Jul 31 2026) must not take the units
     // again: it still graduates and posts its invoice, without the deduction.
-    const stockAlreadyHandled =
-      deliveredAt != null && new Date(deliveredAt).getTime() < new Date(GRADUATION_STOCK_RETRY_FROM).getTime();
+    const stockAlreadyHandled = stockAlreadyHandledByHand(deliveredAt);
     if (stockAlreadyHandled) {
       this.logger.warn(
         `Graduated order ${orderId} was delivered before ${GRADUATION_STOCK_RETRY_FROM}: stock not deducted (corrected by hand), invoice still posted.`,

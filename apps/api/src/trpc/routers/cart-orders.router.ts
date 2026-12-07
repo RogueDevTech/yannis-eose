@@ -15,7 +15,7 @@ import {
 } from '@yannis/shared';
 import type { CartOrdersService } from '../../cart-orders/cart-orders.service';
 import { getFinanceService } from './finance.router';
-import { getOrdersService } from './orders.router';
+import { getOrdersService, getFollowUpConfigService } from './orders.router';
 
 // ── Service Injection (NestJS → tRPC singleton bridge) ──────────────
 
@@ -65,9 +65,18 @@ export const cartOrdersRouter = router({
    * One orders table (0371): an old cart order id that became its graduated
    * copy's row resolves to that row's id; any other id comes back unchanged.
    */
+  /**
+   * One orders table: an old cart (0371) or follow-up (0372) order id that
+   * became its graduated copy's row maps to that row. Any other id comes back
+   * unchanged. One call for both, so the order page needs one round trip.
+   */
   resolveId: permissionProcedure('orders.read')
     .input(z.object({ id: z.string().uuid() }))
-    .query(async ({ input }) => ({ id: await getCartOrdersService().resolveCartOrderId(input.id) })),
+    .query(async ({ input }) => {
+      const cartId = await getCartOrdersService().resolveCartOrderId(input.id);
+      if (cartId !== input.id) return { id: cartId };
+      return { id: await getFollowUpConfigService().resolveFollowUpOrderId(input.id) };
+    }),
 
   getById: permissionProcedure('orders.read')
     .input(cartOrderDetailSchema)

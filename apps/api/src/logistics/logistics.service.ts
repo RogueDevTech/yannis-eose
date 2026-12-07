@@ -82,6 +82,21 @@ export async function syncRemittedToSourceTables(
     servicingBranchId: string | null;
   }>,
 ) {
+  if (remittedRows.length === 0) return;
+  // One orders table (0371 cart, 0372 follow-up): a cart / follow-up order that
+  // lives in orders IS its source row, already REMITTED by the caller. Mirroring
+  // it would only reach the phone / cart fallbacks below, which match OTHER
+  // pipeline rows of the same customer (a live follow-up would be marked
+  // REMITTED). Only funnel copies have a separate source row to sync.
+  const ownRows = new Set(
+    (
+      await tx
+        .select({ id: schema.orders.id })
+        .from(schema.orders)
+        .where(and(inArray(schema.orders.id, remittedRows.map((r) => r.id)), ne(schema.orders.pipeline, 'funnel')))
+    ).map((r) => r.id),
+  );
+  if (ownRows.size > 0) remittedRows = remittedRows.filter((r) => !ownRows.has(r.id));
   const remittedIds = remittedRows.map((r) => r.id);
   if (remittedIds.length === 0) return;
 
