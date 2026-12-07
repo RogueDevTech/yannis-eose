@@ -124,7 +124,7 @@ jobs:
           }
 
       - name: Check history tables
-        run: pnpm --filter @yannis/api exec vitest run --config vitest.integration.config.ts src/database/history-drift.integration.spec.ts
+        run: pnpm --filter @yannis/api exec vitest run --config vitest.integration.config.ts src/database/history-drift.integration.spec.ts src/database/orders-view.integration.spec.ts
 
       # Every order page's stat strip must count the same orders as its table
       # (CLAUDE.md "Data Consistency Rules"); cross-table totals count each sale once.
