@@ -197,7 +197,12 @@ export class AttendanceService {
     }
 
     const staffConds = [
-      eq(schema.users.status, 'ACTIVE'),
+      // ACTIVE staff, plus a leaver for any month up to their exit date, so the
+      // days they worked before leaving stay on the grid.
+      or(
+        eq(schema.users.status, 'ACTIVE'),
+        and(sql`${schema.users.status} <> 'PENDING'`, gte(schema.users.exitDate, start)),
+      )!,
       eq(schema.users.attendanceExcluded, false), // excluded staff are not tracked
       // Roster membership is ROLE-based, not comp-basis-based: a new MB/CS appears
       // from day one even before HR assigns a pay role. The pay-eligibility math

@@ -22,6 +22,8 @@ export interface FundingBalanceRow {
   name: string;
   role: string;
   isTeamSupervisor?: boolean;
+  /** Account is ACTIVE. False for a deactivated recipient still holding funds. */
+  isActive?: boolean;
   /** User status — only set for inactive/deactivated MBs surfaced via leaderboard. */
   userStatus?: 'ACTIVE' | 'INACTIVE' | 'PROBATION';
   totalReceived: string;
@@ -255,6 +257,8 @@ export interface Metrics {
 
 export interface LeaderboardEntry {
   mediaBuyerId: string;
+  /** False for a deactivated media buyer shown for the period they worked. */
+  isActive?: boolean;
   name: string;
   email: string;
   totalSpend: number;

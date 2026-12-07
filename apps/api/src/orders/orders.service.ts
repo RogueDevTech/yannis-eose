@@ -23,7 +23,7 @@ import {
   getMissingRequiredCustomFormLabels,
   z,
 } from '@yannis/shared';
-import { EDGE_FORM_ACTOR_ID, SYSTEM_ACTOR_ID, canonicalPermissionCode, formatOrderNumber, buildOrderClipboardSummaryText, formatPhoneForClipboardPaste, formatOrderCustomerPhoneDisplay, formatCustomerPhoneForDisplay, toInternationalPhone, type CallablePhone, resolveOrderClipboardPhone, retrackCategoryLabel, normalizePhoneForHash, phoneSearchVariants, symbolForCurrencyCode, STRICT_PHONE_MODE_KEY, isStrictPhoneModeOn, isStrictPhoneModeRole, resolveDuplicateRules, type DuplicateRules, STOCK_HOLDING_STATUSES, fallbackDeliveryState } from '@yannis/shared';
+import { EDGE_FORM_ACTOR_ID, SYSTEM_ACTOR_ID, canonicalPermissionCode, formatOrderNumber, buildOrderClipboardSummaryText, formatPhoneForClipboardPaste, formatOrderCustomerPhoneDisplay, formatCustomerPhoneForDisplay, toInternationalPhone, type CallablePhone, resolveOrderClipboardPhone, retrackCategoryLabel, normalizePhoneForHash, phoneSearchVariants, symbolForCurrencyCode, STRICT_PHONE_MODE_KEY, isStrictPhoneModeOn, isStrictPhoneModeRole, resolveDuplicateRules, type DuplicateRules, STOCK_HOLDING_STATUSES, fallbackDeliveryState, type StaffStatusFilter } from '@yannis/shared';
 import { DRIZZLE, REDIS } from '../database/database.module';
 import { importStatusForAssignee } from './import-status';
 import { withActor, withActorAndBranch, type Tx } from '../common/db/with-actor';
@@ -10579,9 +10579,20 @@ export class OrdersService {
      * the CS dashboard TOTAL ORDERS strip, so Team Analysis matches it. Off by
      * default: performance-mode dispatch ranks closers with this leaderboard.
      */
-    opts?: { includePipelineTables?: boolean },
+    opts?: {
+      includePipelineTables?: boolean;
+      /**
+       * Which closer accounts get a row. 'active' (default) = ACTIVE accounts
+       * only, as before: performance-mode dispatch ranks closers with this list
+       * and must never pick a deactivated one. 'inactive' / 'all' add closers
+       * whose account is no longer ACTIVE, but only when they have orders or
+       * calls in the period, so their history stays visible after they leave.
+       */
+      staffStatus?: StaffStatusFilter;
+    },
   ) {
     const includePipelineTables = opts?.includePipelineTables === true;
+    const staffStatus: StaffStatusFilter = opts?.staffStatus ?? 'active';
     const useCustomRange = startDate && endDate;
     const periodStart = useCustomRange
       ? nigeriaDayStart(startDate)
@@ -10590,10 +10601,16 @@ export class OrdersService {
         : null;
     const periodEnd: Date | null = useCustomRange ? nigeriaDayEnd(endDate) : null;
 
+    const closerStatusCond =
+      staffStatus === 'active'
+        ? eq(schema.users.status, 'ACTIVE')
+        : staffStatus === 'inactive'
+          ? sql`${schema.users.status} NOT IN ('ACTIVE', 'PENDING')`
+          : sql`${schema.users.status} <> 'PENDING'`;
     const needsBranchJoin = branchId || (!branchId && effectiveBranchIds?.length);
-    const agents = await (needsBranchJoin
+    const agentRows = await (needsBranchJoin
       ? this.db
-          .select({ id: schema.users.id, name: schema.users.name })
+          .select({ id: schema.users.id, name: schema.users.name, status: schema.users.status })
           .from(schema.users)
           .innerJoin(
             schema.userBranches,
@@ -10609,19 +10626,21 @@ export class OrdersService {
           .where(
             and(
               eq(schema.users.role, 'CS_CLOSER'),
-              eq(schema.users.status, 'ACTIVE'),
+              closerStatusCond,
             ),
           )
       : this.db
-          .select({ id: schema.users.id, name: schema.users.name })
+          .select({ id: schema.users.id, name: schema.users.name, status: schema.users.status })
           .from(schema.users)
           .where(
             and(
               eq(schema.users.role, 'CS_CLOSER'),
-              eq(schema.users.status, 'ACTIVE'),
+              closerStatusCond,
             ),
           ));
 
+    // A closer on several branches of the scope joins once per branch: one row each.
+    const agents = [...new Map(agentRows.map((a) => [a.id, a])).values()];
     if (agents.length === 0) return [];
     const agentIds = agents.map((a) => a.id);
 
@@ -10846,6 +10865,8 @@ export class OrdersService {
       return {
         agentId: agent.id,
         agentName: agent.name,
+        /** Account is ACTIVE. False for a deactivated closer shown for their history. */
+        isActive: agent.status === 'ACTIVE',
         ordersEngaged: ord.engaged,
         ordersConfirmed: ord.confirmed,
         ordersCancelled: ord.cancelled,
@@ -10857,12 +10878,17 @@ export class OrdersService {
       };
     });
 
-    leaderboard.sort((a, b) => {
+    // A closer who is no longer active only gets a row for a period they worked.
+    const visible = leaderboard.filter(
+      (r) => r.isActive || r.ordersEngaged > 0 || r.ordersDelivered > 0 || r.callsMade > 0,
+    );
+
+    visible.sort((a, b) => {
       if (b.deliveryRate !== a.deliveryRate) return b.deliveryRate - a.deliveryRate;
       return b.confirmationRate - a.confirmationRate;
     });
 
-    return leaderboard;
+    return visible;
   }
 
   // ============================================

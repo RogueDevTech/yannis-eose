@@ -3,6 +3,7 @@ import { CachedAwait } from '~/components/ui/cached-await';
 import { cachedClientLoader } from '~/lib/loader-cache';
 import { defer, type LoaderFunctionArgs, MetaFunction } from '@remix-run/node';
 import { apiRequest, getSessionCookie, requirePermission, defaultThisMonthRange } from '~/lib/api.server';
+import { matchesStaffStatus, parseStaffStatusParam } from '@yannis/shared';
 import { MarketingLeaderboardPage } from '~/features/leaderboards/MarketingLeaderboardPage';
 import { MarketingLeaderboardLoadingShell } from '~/features/marketing/MarketingDeferredLoadingShells';
 import type { LeaderboardEntry } from '~/features/marketing/types';
@@ -55,7 +56,12 @@ export async function loader({ request }: LoaderFunctionArgs) {
     ),
     apiRequest<unknown>('/trpc/marketing.profitabilityConfig', { method: 'GET', cookie }),
   ]);
-  const mediaBuyerLeaderboard = parseMediaLeaderboard(leaderboardRes);
+  // The API returns active buyers plus any deactivated buyer with activity in
+  // the period; the Staff filter (default Active) picks which rows show.
+  const staffStatus = parseStaffStatusParam(url.searchParams.get('staff'));
+  const mediaBuyerLeaderboard = parseMediaLeaderboard(leaderboardRes).filter((e) =>
+    matchesStaffStatus(e.isActive !== false, staffStatus),
+  );
   const profitabilityConfig = profitabilityRes.ok
     ? (profitabilityRes.data as { result?: { data?: { targetRoas: number; greenThreshold: number } } })
         ?.result?.data ?? { targetRoas: 3, greenThreshold: 2.5 }
