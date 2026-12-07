@@ -388,7 +388,9 @@ export class GeneralLedgerService implements OnApplicationBootstrap {
           eq(schema.accounts.isGroup, false),
           eq(schema.accounts.isActive, true),
         ),
-      );
+      )
+      // Stable choice when several accounts share a type: lowest code, never row order.
+      .orderBy(schema.accounts.code);
     if (rows.length === 0) return null;
     if (preferCode) {
       const preferred = rows.find((r) => r.code === preferCode);
@@ -594,7 +596,12 @@ export class GeneralLedgerService implements OnApplicationBootstrap {
 
       // COGS pair — required when FIFO cost is available (fail closed).
       if (cogs > 0) {
-        const cogsAcct = await this.resolveAccountByType(tx, groupId, 'COST_OF_GOODS_SOLD');
+        // The Account Config mapping first (COGS_PURCHASE, default 5110). A bare type lookup
+        // picked any of the four cost-of-sales accounts (purchase, inbound logistics,
+        // handling, import duties), so sales costs scattered across them.
+        const cogsAcct =
+          (await this.resolveAccountForPosting(tx, groupId, 'COGS_PURCHASE')) ??
+          (await this.resolveAccountByType(tx, groupId, 'COST_OF_GOODS_SOLD', ACCT.COGS_PURCHASE));
         const stock = await this.resolveAccountByType(tx, groupId, 'STOCK', ACCT.STOCK_FINISHED_GOODS);
         if (!cogsAcct || !stock) {
           return { posted: false, reason: 'missing-cogs-or-stock-account' };
