@@ -1034,7 +1034,7 @@ export function DisbursementsPage({
               fundingRequestStatusCounts.PENDING > 0
                 ? 'text-warning-600 dark:text-warning-400 tabular-nums'
                 : 'text-app-fg tabular-nums',
-            title: 'Funding requests awaiting your approval — switch the View dropdown to "Funding requests" to action them',
+            title: 'Funding requests waiting for your approval. Open the Funding requests tab to act on them.',
           },
           { label: `Disputed (${summary.disputedCount})`, value: formatNaira(totalDisputedAmt), valueClassName: 'text-danger-600 dark:text-danger-400 tabular-nums' },
         ]}
@@ -1492,7 +1492,7 @@ export function DisbursementsPage({
                 Amount (₦)
                 <span className="text-app-fg-muted/70">
                   {' '}
-                  — requested ₦{Number(approvingRequestRow.amount).toLocaleString('en-NG')}
+                  (requested ₦{Number(approvingRequestRow.amount).toLocaleString('en-NG')})
                 </span>
               </label>
               <AmountInput
