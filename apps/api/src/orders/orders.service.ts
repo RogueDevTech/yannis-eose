@@ -7388,8 +7388,13 @@ export class OrdersService {
       UNPROCESSED: 0, CS_ASSIGNED: 1, CS_ENGAGED: 2, CONFIRMED: 3,
       AGENT_ASSIGNED: 4, DISPATCHED: 5, IN_TRANSIT: 6, DELIVERED: 7, REMITTED: 8,
     };
+    // Delivery outcomes (returned, partial, restocked, written off) sit off the main line but
+    // always move forward (order-state-machine.ts). Unranked, they read as -1 and a 3PL
+    // Manager's "Mark Returned" was refused as a retrack.
+    const DELIVERY_OUTCOMES = new Set(['RETURNED', 'PARTIALLY_DELIVERED', 'RESTOCKED', 'WRITTEN_OFF']);
     const isBackward =
       (RETRACK_LIFECYCLE[currentStatus] ?? -1) > (RETRACK_LIFECYCLE[newStatus] ?? -1) &&
+      !DELIVERY_OUTCOMES.has(newStatus) &&
       newStatus !== 'UNPROCESSED'; // DELETED→UNPROCESSED is a restore, handled separately
     if (isBackward) {
       const canRetrack =
