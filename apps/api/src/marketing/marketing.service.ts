@@ -2287,6 +2287,7 @@ export class MarketingService {
       userId: string;
       name: string;
       role: string;
+      isActive: boolean;
       isTeamSupervisor: boolean;
       totalReceived: string;
       totalDistributed: string;
@@ -2494,6 +2495,7 @@ export class MarketingService {
       userId: string;
       name: string;
       role: string;
+      isActive: boolean;
       isTeamSupervisor: boolean;
       totalReceived: string;
       totalDistributed: string;
@@ -2528,6 +2530,8 @@ export class MarketingService {
         userId: u.id,
         name: u.name,
         role: u.role,
+        /** Account is ACTIVE (a deactivated recipient stays listed while holding money). */
+        isActive: u.status === 'ACTIVE',
         isTeamSupervisor: u.isTeamSupervisor,
         totalReceived,
         totalDistributed,
@@ -6722,10 +6726,14 @@ export class MarketingService {
 
     // Spend conditions (date in WHERE — single index path on `spend_date`).
     // Only AD_SPEND category rows feed into CPA/ROAS (other categories deduct from balance only).
+    // Spend is read for EVERY buyer unless the caller restricted the list
+    // (supervisor view). `buyerIds` holds ACTIVE buyers only, so filtering on it
+    // dropped a deactivated buyer's ad spend while their orders were still
+    // counted: they showed orders and revenue with no spend and no ROAS.
     const spendConditions: SQL[] = [
       eq(schema.adSpendLogs.status, 'APPROVED'),
       eq(schema.adSpendLogs.category, 'AD_SPEND'),
-      inArray(schema.adSpendLogs.mediaBuyerId, buyerIds),
+      ...(restrictToBuyerIds ? [inArray(schema.adSpendLogs.mediaBuyerId, buyerIds)] : []),
     ];
     if (branchCampaignIds) {
       const branchOrDailySpend = or(
@@ -6927,7 +6935,7 @@ export class MarketingService {
     // requested buyer IDs. Otherwise include inactive MBs with orders too.
     const allBuyerIdsWithData = restrictToBuyerIds
       ? new Set(buyerIds)
-      : new Set([...buyerIds, ...orderByBuyer.keys(), ...cartByBuyer.keys()]);
+      : new Set([...buyerIds, ...orderByBuyer.keys(), ...cartByBuyer.keys(), ...spendByBuyer.keys()]);
     for (const buyerId of allBuyerIdsWithData) {
       const spend = spendByBuyer.get(buyerId) ?? 0;
       const orderRow = orderByBuyer.get(buyerId);
@@ -7000,7 +7008,7 @@ export class MarketingService {
     // the selected branch so MBs from other branches don't leak in.
     // When restrictToMediaBuyerIds is provided (supervisor view), skip this —
     // only show the supervisor's team members, not other branch members.
-    let extraBuyers: Array<{ id: string; name: string; email: string | null }> = [];
+    let extraBuyers: Array<{ id: string; name: string; email: string | null; status: string }> = [];
     if (!restrictToMediaBuyerIds || restrictToMediaBuyerIds.length === 0) {
       const branchUserIdSet = branchUserIds ? new Set(branchUserIds) : null;
       const extraBuyerIds = [...metricsByBuyer.keys()].filter(
@@ -7008,12 +7016,20 @@ export class MarketingService {
       );
       if (extraBuyerIds.length > 0) {
         extraBuyers = await this.db
-          .select({ id: schema.users.id, name: schema.users.name, email: schema.users.email })
+          .select({
+            id: schema.users.id,
+            name: schema.users.name,
+            email: schema.users.email,
+            status: schema.users.status,
+          })
           .from(schema.users)
           .where(inArray(schema.users.id, extraBuyerIds));
       }
     }
-    const allBuyers = [...eligibleBuyers, ...extraBuyers];
+    const allBuyers = [
+      ...eligibleBuyers.map((b) => ({ ...b, status: 'ACTIVE' })),
+      ...extraBuyers,
+    ];
 
     const leaderboard = allBuyers.map((buyer) => {
       const metrics =
@@ -7031,6 +7047,8 @@ export class MarketingService {
         mediaBuyerId: buyer.id,
         name: buyer.name,
         email: buyer.email,
+        /** Account is ACTIVE. False for a deactivated / inactive buyer shown for their history. */
+        isActive: buyer.status === 'ACTIVE',
         ...metrics,
         profitabilityScore,
       };
@@ -7072,7 +7090,7 @@ export class MarketingService {
       undefined,
       effectiveBranchIds,
     );
-    const alerts = leaderboard.filter((buyer) => buyer.cpa > cpaThreshold && buyer.totalOrders > 0);
+    const alerts = leaderboard.filter((buyer) => buyer.isActive && buyer.cpa > cpaThreshold && buyer.totalOrders > 0);
 
     // Emit alerts and notify SuperAdmin + Head of Marketing for each high-CPA buyer
     for (const buyer of alerts) {

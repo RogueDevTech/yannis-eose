@@ -6,6 +6,7 @@ import { TableRowActionsSheet } from '~/components/ui/table-row-actions-sheet';
 import { CompactUserAvatar } from '~/components/ui/compact-user-avatar';
 import { OverviewStatStrip } from '~/components/ui/overview-stat-strip';
 import { PageHeader } from '~/components/ui/page-header';
+import { StaffStatusFilterSelect, useStaffStatusFilter } from '~/components/ui/staff-status-filter';
 import { PageHeaderMobileTools } from '~/components/ui/page-header-mobile-tools';
 import { CompareButton } from '~/features/compare/CompareButton';
 import { PageRefreshButton } from '~/components/ui/page-refresh-button';
@@ -654,14 +655,16 @@ export function MarketingTeamPage({
 
   const showSearchEmpty = unfilteredCount > 0 && teamMembers.length === 0;
 
+  const [staffStatus] = useStaffStatusFilter();
   const teamToolbarFilterBadge = useMemo(() => {
     let n = 0;
+    if (staffStatus !== 'active') n += 1;
     if (sortByFromLoader !== 'name') n += 1;
     if (sortDirFromLoader !== 'asc') n += 1;
     if (canUseTeamView && layoutView === 'team') n += 1;
     if (selectedTeamId) n += 1;
     return n;
-  }, [sortByFromLoader, sortDirFromLoader, canUseTeamView, layoutView, selectedTeamId]);
+  }, [sortByFromLoader, sortDirFromLoader, canUseTeamView, layoutView, selectedTeamId, staffStatus]);
 
   const viewFilterSelect = canUseTeamView ? (
     <FormSelect
@@ -783,6 +786,7 @@ export function MarketingTeamPage({
     const sd = searchParams.get('sortDir');
     if ((sb && sb !== 'name') || (sd && sd !== 'asc')) n += 1;
     if (searchParams.get('startDate') || searchParams.get('endDate') || searchParams.get('period')) n += 1;
+    if (searchParams.get('staff')) n += 1;
     return n;
   }, [searchParams]);
 
@@ -1050,6 +1054,7 @@ export function MarketingTeamPage({
             filters={
               <div className="flex w-full flex-col gap-3">
                 {viewFilterSelectSheet}
+                <StaffStatusFilterSelect layout="sheet-box" />
                 <SortMenu
                   value={{ sortBy: sortByFromLoader, sortDir: sortDirFromLoader }}
                   onChange={(next) =>
@@ -1282,6 +1287,7 @@ export function MarketingTeamPage({
           desktopInlineFilters={
             <>
               {viewFilterSelect}
+              <StaffStatusFilterSelect />
               {allMembersForFilter.length > 0 ? (
                 <div className="relative">
                   {!!q && (
@@ -1323,6 +1329,7 @@ export function MarketingTeamPage({
           sheetFilterBody={
             <div className="flex flex-col gap-3">
               {viewFilterSelectSheet}
+              <StaffStatusFilterSelect layout="sheet" showLabel={false} />
               {allMembersForFilter.length > 0 ? (
                 <div className="relative">
                   {!!q && (

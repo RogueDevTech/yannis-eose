@@ -13,6 +13,8 @@ export {
   SYSTEM_ACTOR_ID,
   orderStatusSchema,
   orderItemSchema,
+  createOrderItemSchema,
+  FORM_PRODUCT_PLACEHOLDER,
   createOrderSchema,
   createOfflineOrderSchema,
   createDeliveredFollowUpOrderSchema,
@@ -949,3 +951,4 @@ export type {
 // Attendance (Track C)
 export * from './attendance';
 export * from './funding-refunds';
+export * from './staff-status';

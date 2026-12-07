@@ -43,7 +43,7 @@ import {
 import { selectedCountryCode } from '../context';
 import { z } from 'zod';
 import { TRPCError } from '@trpc/server';
-import { canonicalPermissionCode } from '@yannis/shared';
+import { canonicalPermissionCode, staffStatusFilterSchema } from '@yannis/shared';
 import { router, authedProcedure, permissionProcedure, publicProcedure } from '../trpc';
 import { getBranchTeamsService } from './branches.router';
 import { getUsersService } from './users.router';
@@ -1361,28 +1361,27 @@ export const ordersRouter = router({
         : undefined;
 
       if (!ordersCacheService) {
-        return getOrdersService().getStatusCounts(
-          narrowed.mediaBuyerId,
-          narrowed.startDate,
-          narrowed.endDate,
-          narrowed.assignedCsId,
-          narrowed.logisticsLocationId,
-          countsBranchId,
-          narrowed.statuses,
-          narrowed.supervisorScope,
+        return getOrdersService().getStatusCounts({
+          mediaBuyerId: narrowed.mediaBuyerId,
+          startDate: narrowed.startDate,
+          endDate: narrowed.endDate,
+          assignedCsId: narrowed.assignedCsId,
+          logisticsLocationId: narrowed.logisticsLocationId,
+          branchId: countsBranchId,
+          statuses: narrowed.statuses,
+          supervisorScope: narrowed.supervisorScope,
           branchScope,
-          countsEffectiveBranchIds,
+          effectiveBranchIds: countsEffectiveBranchIds,
           isFollowUp,
           excludeOffline,
           excludeGraduated,
           excludeCartGraduated,
           onlyOffline,
-          undefined,
           teamMemberIds,
-          input?.onlyGraduateNonMarketing,
-          input?.currencyCode,
-          countsCurrencyCodes,
-        );
+          onlyGraduateNonMarketing: input?.onlyGraduateNonMarketing,
+          currencyCode: input?.currencyCode,
+          effectiveCurrencyCodes: countsCurrencyCodes,
+        });
       }
 
       const key =
@@ -1404,28 +1403,27 @@ export const ordersRouter = router({
         });
 
       return ordersCacheService.getOrSet(key, ORDERS_AGG_TTL_SECONDS, () =>
-        getOrdersService().getStatusCounts(
-          narrowed.mediaBuyerId,
-          narrowed.startDate,
-          narrowed.endDate,
-          narrowed.assignedCsId,
-          narrowed.logisticsLocationId,
-          countsBranchId,
-          narrowed.statuses,
-          narrowed.supervisorScope,
+        getOrdersService().getStatusCounts({
+          mediaBuyerId: narrowed.mediaBuyerId,
+          startDate: narrowed.startDate,
+          endDate: narrowed.endDate,
+          assignedCsId: narrowed.assignedCsId,
+          logisticsLocationId: narrowed.logisticsLocationId,
+          branchId: countsBranchId,
+          statuses: narrowed.statuses,
+          supervisorScope: narrowed.supervisorScope,
           branchScope,
-          countsEffectiveBranchIds,
+          effectiveBranchIds: countsEffectiveBranchIds,
           isFollowUp,
           excludeOffline,
           excludeGraduated,
           excludeCartGraduated,
           onlyOffline,
-          undefined,
           teamMemberIds,
-          input?.onlyGraduateNonMarketing,
-          input?.currencyCode,
-          countsCurrencyCodes,
-        ),
+          onlyGraduateNonMarketing: input?.onlyGraduateNonMarketing,
+          currencyCode: input?.currencyCode,
+          effectiveCurrencyCodes: countsCurrencyCodes,
+        }),
       );
     }),
 
@@ -1619,6 +1617,8 @@ export const ordersRouter = router({
         period: z.enum(['this_month', 'all_time']).optional().default('this_month'),
         startDate: dateOrDateTimeOptional,
         endDate: dateOrDateTimeOptional,
+        /** Which closer accounts get a row. Default: active only. */
+        staffStatus: staffStatusFilterSchema.optional(),
       }),
     )
     .query(async ({ input, ctx }) =>
@@ -1630,6 +1630,7 @@ export const ordersRouter = router({
         ctx.effectiveBranchIds,
         undefined,
         ctx.effectiveCurrencyCodes,
+        { staffStatus: input.staffStatus },
       ),
     ),
 
@@ -1766,31 +1767,28 @@ export const ordersRouter = router({
         deliveredFollowUpStatusCounts,
         teamsForFilter,
       ] = await Promise.all([
-        getOrdersService().getStatusCounts(
-          scope.mediaBuyerId,
-          scope.startDate,
-          scope.endDate,
-          scope.assignedCsId,
-          undefined,
-          aggregateBranchId,
-          undefined,
-          scope.supervisorScope,
-          bundleBranchScope,
-          aggregateEffectiveBranchIds,
-          false, // isFollowUp — matches orders.list default
-          input.orderSource === 'edge-form' ? true : input.orderSource === 'edge-form-and-import' ? 'include-imports' : undefined, // excludeOffline for edge-form / edge-form-and-import
+        getOrdersService().getStatusCounts({
+          mediaBuyerId: scope.mediaBuyerId,
+          startDate: scope.startDate,
+          endDate: scope.endDate,
+          assignedCsId: scope.assignedCsId,
+          branchId: aggregateBranchId,
+          supervisorScope: scope.supervisorScope,
+          branchScope: bundleBranchScope,
+          effectiveBranchIds: aggregateEffectiveBranchIds,
+          isFollowUp: false, // matches orders.list default
+          excludeOffline: input.orderSource === 'edge-form' ? true : input.orderSource === 'edge-form-and-import' ? 'include-imports' : undefined, // for edge-form / edge-form-and-import
           // Sub-funnel pages (offline, delivered_follow_up) use the old exclude logic;
           // the main Total strip uses onlyGraduateNonMarketing so non-marketing orders
           // only contribute their DELIVERED/REMITTED counts.
-          input.orderSource && input.orderSource !== 'delivered_follow_up' ? true : undefined, // excludeGraduated — only for sub-funnels (not delivered_follow_up which uses onlyOffline scoping)
-          input.orderSource && input.orderSource !== 'delivered_follow_up' ? (bundleBranchScope === 'servicing') : undefined, // excludeCartGraduated — only for sub-funnels
-          input.orderSource === 'offline' || input.orderSource === 'offline_and_import' ? true : input.orderSource === 'delivered_follow_up' ? 'delivered_follow_up' : undefined, // onlyOffline
-          undefined, // servicingBranchId
-          bundleTeamMemberIds, // teamMemberIds
-          !input.orderSource ? true : undefined, // onlyGraduateNonMarketing — Total strip only
-          input.currencyCode, // currencyCode — mirror orders.list so strip == table
-          aggregateCurrencyCodes, // country data-scope (closer self-query: none)
-        ),
+          excludeGraduated: input.orderSource && input.orderSource !== 'delivered_follow_up' ? true : undefined, // only for sub-funnels (not delivered_follow_up which uses onlyOffline scoping)
+          excludeCartGraduated: input.orderSource && input.orderSource !== 'delivered_follow_up' ? (bundleBranchScope === 'servicing') : undefined, // only for sub-funnels
+          onlyOffline: input.orderSource === 'offline' || input.orderSource === 'offline_and_import' ? true : input.orderSource === 'delivered_follow_up' ? 'delivered_follow_up' : undefined,
+          teamMemberIds: bundleTeamMemberIds,
+          onlyGraduateNonMarketing: !input.orderSource ? true : undefined, // Total strip only
+          currencyCode: input.currencyCode, // mirror orders.list so strip == table
+          effectiveCurrencyCodes: aggregateCurrencyCodes, // country data-scope (closer self-query: none)
+        }),
         input.isCSCloser ? getOrdersService().getMyCSWorkload(ctx.user) : Promise.resolve(null),
         getOrdersService().getOrdersTimeSeriesByCreated(
           scope.startDate,
@@ -1840,43 +1838,39 @@ export const ordersRouter = router({
           ctx.effectiveCurrencyCodes,
         ),
         // Offline orders — separate funnel strip on HoCS/closer dashboards.
-        getOrdersService().getStatusCounts(
-          scope.mediaBuyerId,
-          scope.startDate,
-          scope.endDate,
-          scope.assignedCsId,
-          undefined,
-          aggregateBranchId,
-          undefined,
-          scope.supervisorScope,
-          bundleBranchScope,
-          aggregateEffectiveBranchIds,
-          false, false, false, false, true, // onlyOffline
-          undefined, // servicingBranchId
-          undefined, // teamMemberIds
-          undefined, // onlyGraduateNonMarketing
-          undefined, // currencyCode
-          ctx.effectiveCurrencyCodes,
-        ),
+        getOrdersService().getStatusCounts({
+          mediaBuyerId: scope.mediaBuyerId,
+          startDate: scope.startDate,
+          endDate: scope.endDate,
+          assignedCsId: scope.assignedCsId,
+          branchId: aggregateBranchId,
+          supervisorScope: scope.supervisorScope,
+          branchScope: bundleBranchScope,
+          effectiveBranchIds: aggregateEffectiveBranchIds,
+          isFollowUp: false,
+          excludeOffline: false,
+          excludeGraduated: false,
+          excludeCartGraduated: false,
+          onlyOffline: true,
+          effectiveCurrencyCodes: ctx.effectiveCurrencyCodes,
+        }),
         // Delivered follow-up orders — separate funnel strip.
-        getOrdersService().getStatusCounts(
-          scope.mediaBuyerId,
-          scope.startDate,
-          scope.endDate,
-          scope.assignedCsId,
-          undefined,
-          aggregateBranchId,
-          undefined,
-          scope.supervisorScope,
-          bundleBranchScope,
-          aggregateEffectiveBranchIds,
-          false, false, false, false, 'delivered_follow_up', // onlyDeliveredFollowUp via string overload
-          undefined, // servicingBranchId
-          undefined, // teamMemberIds
-          undefined, // onlyGraduateNonMarketing
-          undefined, // currencyCode
-          ctx.effectiveCurrencyCodes,
-        ),
+        getOrdersService().getStatusCounts({
+          mediaBuyerId: scope.mediaBuyerId,
+          startDate: scope.startDate,
+          endDate: scope.endDate,
+          assignedCsId: scope.assignedCsId,
+          branchId: aggregateBranchId,
+          supervisorScope: scope.supervisorScope,
+          branchScope: bundleBranchScope,
+          effectiveBranchIds: aggregateEffectiveBranchIds,
+          isFollowUp: false,
+          excludeOffline: false,
+          excludeGraduated: false,
+          excludeCartGraduated: false,
+          onlyOffline: 'delivered_follow_up', // onlyDeliveredFollowUp via string overload
+          effectiveCurrencyCodes: ctx.effectiveCurrencyCodes,
+        }),
         // Teams for the team filter dropdown
         branchId
           ? getBranchTeamsService().listTeamsForFilter(branchId, 'CS')
@@ -1992,7 +1986,9 @@ export const ordersRouter = router({
           eIds,
           cats,
           ctx.effectiveCurrencyCodes,
-          { includePipelineTables: true },
+          // Every closer who worked in the period, active or not: the team
+          // totals stay whole and the page filters rows by the Staff filter.
+          { includePipelineTables: true, staffStatus: 'all' },
         ),
         getOrdersService().getInactiveAgents(input.inactiveThresholdMinutes, branchId, eIds, ctx.effectiveCurrencyCodes),
         getOrdersService().getSupplementaryCounts(
@@ -2009,27 +2005,57 @@ export const ordersRouter = router({
         ),
         // Funnel: excludes offline, graduated follow-ups, and cart-graduated orders.
         // Matches Dashboard csStatusCounts (line 92 of dashboard.router.ts).
-        getOrdersService().getStatusCounts(undefined, effStart, effEnd, undefined, undefined, branchId, undefined, undefined, 'servicing', ctx.effectiveBranchIds, false, 'include-imports', true, true, undefined, undefined, undefined, undefined, undefined, ctx.effectiveCurrencyCodes),
+        getOrdersService().getStatusCounts({
+          startDate: effStart,
+          endDate: effEnd,
+          branchId,
+          branchScope: 'servicing',
+          effectiveBranchIds: ctx.effectiveBranchIds,
+          isFollowUp: false,
+          excludeOffline: 'include-imports',
+          excludeGraduated: true,
+          excludeCartGraduated: true,
+          effectiveCurrencyCodes: ctx.effectiveCurrencyCodes,
+        }),
         // Offline orders — separate category on stat strip.
-        getOrdersService().getStatusCounts(undefined, effStart, effEnd, undefined, undefined, branchId, undefined, undefined, 'servicing', ctx.effectiveBranchIds, false, false, false, false, true, undefined, undefined, undefined, undefined, ctx.effectiveCurrencyCodes),
+        getOrdersService().getStatusCounts({
+          startDate: effStart,
+          endDate: effEnd,
+          branchId,
+          branchScope: 'servicing',
+          effectiveBranchIds: ctx.effectiveBranchIds,
+          isFollowUp: false,
+          excludeOffline: false,
+          excludeGraduated: false,
+          excludeCartGraduated: false,
+          onlyOffline: true,
+          effectiveCurrencyCodes: ctx.effectiveCurrencyCodes,
+        }),
         // Total orders: marketing orders at all statuses, non-marketing only at DELIVERED/REMITTED.
         // Prevents double-counting with follow-up/cart strips from their own tables.
-        getOrdersService().getStatusCounts(
-          undefined, effStart, effEnd, undefined, undefined, branchId, undefined, undefined,
-          'servicing', ctx.effectiveBranchIds,
-          undefined, // isFollowUp
-          undefined, // excludeOffline
-          undefined, // excludeGraduated
-          undefined, // excludeCartGraduated
-          undefined, // onlyOffline
-          undefined, // servicingBranchId
-          undefined, // teamMemberIds
-          true,      // onlyGraduateNonMarketing
-          undefined, // currencyCode
-          ctx.effectiveCurrencyCodes,
-        ),
+        getOrdersService().getStatusCounts({
+          startDate: effStart,
+          endDate: effEnd,
+          branchId,
+          branchScope: 'servicing',
+          effectiveBranchIds: ctx.effectiveBranchIds,
+          onlyGraduateNonMarketing: true,
+          effectiveCurrencyCodes: ctx.effectiveCurrencyCodes,
+        }),
         // Delivered follow-up orders — separate category on stat strip.
-        getOrdersService().getStatusCounts(undefined, effStart, effEnd, undefined, undefined, branchId, undefined, undefined, 'servicing', ctx.effectiveBranchIds, false, false, false, false, 'delivered_follow_up', undefined, undefined, undefined, undefined, ctx.effectiveCurrencyCodes),
+        getOrdersService().getStatusCounts({
+          startDate: effStart,
+          endDate: effEnd,
+          branchId,
+          branchScope: 'servicing',
+          effectiveBranchIds: ctx.effectiveBranchIds,
+          isFollowUp: false,
+          excludeOffline: false,
+          excludeGraduated: false,
+          excludeCartGraduated: false,
+          onlyOffline: 'delivered_follow_up',
+          effectiveCurrencyCodes: ctx.effectiveCurrencyCodes,
+        }),
         // Follow-up and cart orders live in separate tables — fetch their counts
         // so the overview strip totals match the Dashboard's TotalOrdersStrip.
         getFollowUpConfigService().getFollowUpDashboardCounts({
@@ -2138,28 +2164,15 @@ export const ordersRouter = router({
       const [ordersResult, statusCounts, transfers, returnedOrders] =
         await Promise.all([
           getOrdersService().list(listInput, branchId, { ...buildOrdersListOpts(ctx.user, listInput), effectiveBranchIds: ctx.effectiveBranchIds, effectiveCurrencyCodes: ctx.effectiveCurrencyCodes }),
-          getOrdersService().getStatusCounts(
-            undefined,
-            input.startDate,
-            input.endDate,
-            undefined,
-            locationFilter,
+          getOrdersService().getStatusCounts({
+            startDate: input.startDate,
+            endDate: input.endDate,
+            logisticsLocationId: locationFilter,
             branchId,
-            undefined,
-            undefined,
-            'servicing',
-            ctx.effectiveBranchIds,
-            undefined, // isFollowUp
-            undefined, // excludeOffline
-            undefined, // excludeGraduated
-            undefined, // excludeCartGraduated
-            undefined, // onlyOffline
-            undefined, // servicingBranchId
-            undefined, // teamMemberIds
-            undefined, // onlyGraduateNonMarketing
-            undefined, // currencyCode
-            ctx.effectiveCurrencyCodes, // multi-country data-scope (mirror the paired list above)
-          ),
+            branchScope: 'servicing',
+            effectiveBranchIds: ctx.effectiveBranchIds,
+            effectiveCurrencyCodes: ctx.effectiveCurrencyCodes, // multi-country data-scope (mirror the paired list above)
+          }),
           getInventoryService().listTransfers(undefined, ctx.user, undefined, undefined, ctx.activeGroupId, ctx.effectiveCurrencyCodes),
           getInventoryService().listReturnedOrders(locationFilter, ctx.effectiveBranchIds),
         ]);
@@ -2286,28 +2299,17 @@ export const ordersRouter = router({
       const [ordersResult, statusCounts, locationsResult] =
         await Promise.all([
           getOrdersService().list(listInput, branchId, { ...buildOrdersListOpts(ctx.user, listInput), effectiveBranchIds: ctx.effectiveBranchIds, effectiveCurrencyCodes: ctx.effectiveCurrencyCodes }),
-          getOrdersService().getStatusCounts(
-            undefined,
-            input.startDate,
-            input.endDate,
-            undefined,
-            input.logisticsLocationId,
+          getOrdersService().getStatusCounts({
+            startDate: input.startDate,
+            endDate: input.endDate,
+            logisticsLocationId: input.logisticsLocationId,
             branchId,
-            input.statuses?.length ? input.statuses : undefined,
-            undefined,
-            'servicing',
-            ctx.effectiveBranchIds,
-            undefined, // isFollowUp
-            undefined, // excludeOffline
-            undefined, // excludeGraduated
-            undefined, // excludeCartGraduated
-            undefined, // onlyOffline
-            undefined, // servicingBranchId
-            undefined, // teamMemberIds
-            undefined, // onlyGraduateNonMarketing
-            input.currencyCode, // currencyCode — strip mirrors the list's currency filter
-            ctx.effectiveCurrencyCodes, // multi-country data-scope (mirror the paired list above)
-          ),
+            statuses: input.statuses?.length ? input.statuses : undefined,
+            branchScope: 'servicing',
+            effectiveBranchIds: ctx.effectiveBranchIds,
+            currencyCode: input.currencyCode, // strip mirrors the list's currency filter
+            effectiveCurrencyCodes: ctx.effectiveCurrencyCodes, // multi-country data-scope (mirror the paired list above)
+          }),
           getLogisticsService().listLocations(
             { page: 1, limit: 20, status: 'ACTIVE' },
             ctx.activeGroupId,

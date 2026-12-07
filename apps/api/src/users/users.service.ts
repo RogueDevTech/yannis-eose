@@ -104,6 +104,14 @@ const BRANCH_ELIGIBLE_ROLES = new Set([
   'HR_MANAGER',
 ]);
 
+/**
+ * A leaver's exit date: the one already on file, else today in Lagos. Nothing
+ * else in the app sets `users.exit_date`, and payroll + attendance only keep a
+ * non-ACTIVE person for periods up to it (owner ticket 2026-12-07).
+ */
+const exitDateTodayUnlessSet = () =>
+  sql`COALESCE(${schema.users.exitDate}, (now() AT TIME ZONE 'Africa/Lagos')::date)`;
+
 @Injectable()
 export class UsersService {
   private readonly logger = new Logger(UsersService.name);
@@ -2533,7 +2541,17 @@ export class UsersService {
 
     if (input.capacity !== undefined) updateFields['capacity'] = input.capacity;
     if (input.logisticsLocationId !== undefined) updateFields['logisticsLocationId'] = input.logisticsLocationId;
-    if (input.status !== undefined) updateFields['status'] = input.status;
+    if (input.status !== undefined) {
+      updateFields['status'] = input.status;
+      const leaving = input.status === 'INACTIVE' || input.status === 'ARCHIVED' || input.status === 'DEACTIVATED';
+      if (leaving && currentStatus === 'ACTIVE') {
+        // Leaving: record the last day worked so payroll prorates and attendance keeps the days worked.
+        updateFields['exitDate'] = exitDateTodayUnlessSet();
+      } else if (input.status === 'ACTIVE' && currentStatus !== 'ACTIVE') {
+        // Back on staff: an old exit date would block attendance and drop them from payroll.
+        updateFields['exitDate'] = null;
+      }
+    }
     if (input.phone !== undefined) {
       if (input.phone) {
         const phoneRows = await this.selectStaffPhoneConflictRows(input.phone, input.userId);
@@ -3188,7 +3206,9 @@ export class UsersService {
     const updated = await withActor(this.db, actor, async (tx) => {
       const rows = await tx
         .update(schema.users)
-        .set({ status: 'DEACTIVATED', updatedAt: new Date() })
+        // exit_date = last day worked (kept if HR already set one): payroll
+        // prorates to it and attendance keeps the days before it.
+        .set({ status: 'DEACTIVATED', exitDate: exitDateTodayUnlessSet(), updatedAt: new Date() })
         .where(eq(schema.users.id, userId))
         .returning({
           id: schema.users.id,

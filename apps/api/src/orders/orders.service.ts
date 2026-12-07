@@ -21,9 +21,10 @@ import {
   type OrderStatus,
   customFormFieldSchema,
   getMissingRequiredCustomFormLabels,
+  FORM_PRODUCT_PLACEHOLDER,
   z,
 } from '@yannis/shared';
-import { EDGE_FORM_ACTOR_ID, SYSTEM_ACTOR_ID, canonicalPermissionCode, formatOrderNumber, buildOrderClipboardSummaryText, formatPhoneForClipboardPaste, formatOrderCustomerPhoneDisplay, formatCustomerPhoneForDisplay, toInternationalPhone, type CallablePhone, resolveOrderClipboardPhone, retrackCategoryLabel, normalizePhoneForHash, phoneSearchVariants, symbolForCurrencyCode, STRICT_PHONE_MODE_KEY, isStrictPhoneModeOn, isStrictPhoneModeRole, resolveDuplicateRules, type DuplicateRules, STOCK_HOLDING_STATUSES, fallbackDeliveryState } from '@yannis/shared';
+import { EDGE_FORM_ACTOR_ID, SYSTEM_ACTOR_ID, canonicalPermissionCode, formatOrderNumber, buildOrderClipboardSummaryText, formatPhoneForClipboardPaste, formatOrderCustomerPhoneDisplay, formatCustomerPhoneForDisplay, toInternationalPhone, type CallablePhone, resolveOrderClipboardPhone, retrackCategoryLabel, normalizePhoneForHash, phoneSearchVariants, symbolForCurrencyCode, STRICT_PHONE_MODE_KEY, isStrictPhoneModeOn, isStrictPhoneModeRole, resolveDuplicateRules, type DuplicateRules, STOCK_HOLDING_STATUSES, fallbackDeliveryState, type StaffStatusFilter } from '@yannis/shared';
 import { DRIZZLE, REDIS } from '../database/database.module';
 import { importStatusForAssignee } from './import-status';
 import { withActor, withActorAndBranch, type Tx } from '../common/db/with-actor';
@@ -271,6 +272,50 @@ function cartOrderStageLabel(status: string): string {
     case 'REMITTED': return 'delivered and paid';
     default: return status.toLowerCase().replace(/_/g, ' ');
   }
+}
+
+/** Options for OrdersService.getStatusCounts. Every field is optional; omitted = no filter. */
+export interface OrderStatusCountsOptions {
+  mediaBuyerId?: string;
+  startDate?: string;
+  endDate?: string;
+  assignedCsId?: string;
+  logisticsLocationId?: string;
+  branchId?: string | null;
+  statuses?: Array<(typeof schema.orders.$inferSelect)['status']>;
+  supervisorScope?: OrdersAggregateSupervisorScope;
+  branchScope?: 'servicing' | 'marketing';
+  effectiveBranchIds?: string[] | null;
+  /** When true, count only follow-up orders. When false, exclude them. When undefined, count all. */
+  isFollowUp?: boolean;
+  /** When true, exclude offline-created orders from counts. Marketing surfaces pass true.
+   *  When 'include-imports', exclude offline but include import-source orders. */
+  excludeOffline?: boolean | 'include-imports';
+  /** When true, exclude graduated follow-up orders (is_follow_up=true).
+   *  Cart-graduated orders (order_source='online') are real MB sales and
+   *  remain unless excludeCartGraduated is also true. */
+  excludeGraduated?: boolean;
+  /** When true, also exclude cart-graduated orders (order_source='online').
+   *  CS funnel passes true (cart orders have their own strip). */
+  excludeCartGraduated?: boolean;
+  /** When true, only count offline orders (order_source='offline'). String overload scopes to any orderSource value. */
+  onlyOffline?: boolean | string;
+  /** Optional servicingBranchId filters to that servicing branch (for Logistics Orders page branch filter). */
+  servicingBranchId?: string;
+  /** Team filter: only count orders assigned to these user IDs. */
+  teamMemberIds?: string[];
+  /**
+   * When true, the Total strip logic: marketing orders (edge-form / NULL source)
+   * are counted at all statuses (full funnel), while non-marketing orders
+   * (offline, follow-up, cart, delivered_follow_up) only contribute their
+   * DELIVERED/REMITTED counts. This gives a "marketing + graduated" total.
+   */
+  onlyGraduateNonMarketing?: boolean;
+  /** Multi-currency filter — mirror the list's currency filter so strip == list. */
+  currencyCode?: string;
+  /** Multi-country data-scope (`ctx.effectiveCurrencyCodes`). Stacks on branch
+   *  scope. `null`/undefined = no country filter. See `countryScopeCondition`. */
+  effectiveCurrencyCodes?: string[] | null;
 }
 
 @Injectable()
@@ -1813,6 +1858,82 @@ export class OrdersService {
    * orders.offer_check set and CS must clear it ("Price checked") before
    * CONFIRMED. An error inside the check returns CHECK_UNAVAILABLE.
    */
+  /**
+   * The order form's BACKUP form (served by the edge when the form's settings
+   * cannot load) sends `FORM_PRODUCT_PLACEHOLDER` instead of a product. Replace
+   * it with the form's first active offer (offer group), else its first product
+   * at the product's sale price. Returns true when it did, so the caller flags
+   * the order "Check price". Mutates `orderInput.items` / `totalAmount`.
+   *
+   * Throws only when the form has no product at all: such a form cannot take an
+   * order from the normal form either.
+   */
+  private async resolveBackupFormItems(orderInput: CreateOrderInput): Promise<boolean> {
+    if (!orderInput.items.some((it) => it.productId === FORM_PRODUCT_PLACEHOLDER)) return false;
+
+    let resolved: { productId: string; quantity: number; unitPrice: number; offerLabel?: string } | null = null;
+    if (orderInput.campaignId) {
+      const [camp] = await this.db
+        .select({ productIds: schema.campaigns.productIds, offerGroupId: schema.campaigns.offerGroupId })
+        .from(schema.campaigns)
+        .where(eq(schema.campaigns.id, orderInput.campaignId))
+        .limit(1);
+
+      if (camp?.offerGroupId) {
+        const [item] = await this.db
+          .select({
+            productId: schema.offerGroupItems.productId,
+            label: schema.offerGroupItems.label,
+            quantity: schema.offerGroupItems.quantity,
+            price: schema.offerGroupItems.price,
+          })
+          .from(schema.offerGroupItems)
+          .where(
+            and(
+              eq(schema.offerGroupItems.offerGroupId, camp.offerGroupId),
+              eq(schema.offerGroupItems.status, 'ACTIVE'),
+            ),
+          )
+          .orderBy(schema.offerGroupItems.sortOrder)
+          .limit(1);
+        if (item) {
+          resolved = {
+            productId: item.productId,
+            quantity: item.quantity ?? 1,
+            unitPrice: Number(item.price),
+            offerLabel: item.label ?? undefined,
+          };
+        }
+      }
+
+      const firstProductId = ((camp?.productIds ?? []) as string[])[0];
+      if (!resolved && firstProductId) {
+        const [product] = await this.db
+          .select({ id: schema.products.id, baseSalePrice: schema.products.baseSalePrice })
+          .from(schema.products)
+          .where(eq(schema.products.id, firstProductId))
+          .limit(1);
+        if (product) {
+          resolved = { productId: product.id, quantity: 1, unitPrice: Number(product.baseSalePrice) };
+        }
+      }
+    }
+
+    if (!resolved) {
+      this.logger.error(
+        { campaignId: orderInput.campaignId ?? null },
+        'backup order form submit: the form has no product to fill in',
+      );
+      throw new TRPCError({ code: 'BAD_REQUEST', message: 'This order form has no product. Please try again later.' });
+    }
+
+    // The form's price is in the base currency (NGN); CS fixes it on the call.
+    orderInput.items = [resolved];
+    orderInput.totalAmount = resolved.unitPrice * resolved.quantity;
+    orderInput.currencyCode = undefined;
+    return true;
+  }
+
   private async checkEdgeFormLineItems(orderInput: CreateOrderInput): Promise<OfferCheckResult | null> {
     try {
       return await this.runEdgeFormLineItemCheck(orderInput);
@@ -2564,6 +2685,12 @@ export class OrdersService {
     const { cartId, ...orderInput } = input;
     const paymentMethod = orderInput.paymentMethod ?? 'PAY_ON_DELIVERY';
 
+    // Backup order form (shown when the form's settings could not load): the
+    // customer could not pick a product, so use the form's own first product
+    // and offer. The order is flagged "Check price" below so CS confirms
+    // product, quantity and price on the call. Never rejects.
+    const fromBackupForm = await this.resolveBackupFormItems(orderInput);
+
     if (paymentMethod === 'PAY_ONLINE' && (!orderInput.customerEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(orderInput.customerEmail))) {
       throw new TRPCError({
         code: 'BAD_REQUEST',
@@ -2974,6 +3101,14 @@ export class OrdersService {
     // CONFIRMED.
     if (orderSource === 'edge-form' && orderInput.campaignId) {
       offerCheck = await this.checkEdgeFormLineItems(orderInput);
+    }
+    if (fromBackupForm) {
+      offerCheck = {
+        code: 'CHECK_UNAVAILABLE',
+        detail:
+          'Sent from the backup order form while the system was down, so the customer could not choose a product or offer. ' +
+          'Confirm the product, quantity and price with the customer.',
+      };
     }
 
     // Strip null bytes (\0) from all string fields — Postgres rejects 0x00 in
@@ -5013,6 +5148,13 @@ export class OrdersService {
       throw new TRPCError({
         code: 'BAD_REQUEST',
         message: 'preparePaystackOrder is only for PAY_ONLINE. Use orders.create for Pay on delivery.',
+      });
+    }
+    // The backup order form has no price to charge (and never offers Pay online).
+    if (input.items.some((it) => it.productId === FORM_PRODUCT_PLACEHOLDER)) {
+      throw new TRPCError({
+        code: 'BAD_REQUEST',
+        message: 'Pay online is not available right now. Please use Pay on delivery.',
       });
     }
     if (!input.customerEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(input.customerEmail)) {
@@ -9218,48 +9360,29 @@ export class OrdersService {
    * Optional startDate/endDate filter by orders.createdAt (when provided: counts = orders created in period).
    * `branchScope` — see `orderBranchScopeCondition`. Marketing viewers pass `'marketing'`.
    */
-  async getStatusCounts(
-    mediaBuyerId?: string,
-    startDate?: string,
-    endDate?: string,
-    assignedCsId?: string,
-    logisticsLocationId?: string,
-    branchId?: string | null,
-    statuses?: Array<(typeof schema.orders.$inferSelect)['status']>,
-    supervisorScope?: OrdersAggregateSupervisorScope,
-    branchScope: 'servicing' | 'marketing' = 'servicing',
-    effectiveBranchIds?: string[] | null,
-    /** When true, count only follow-up orders. When false, exclude them. When undefined, count all. */
-    isFollowUp?: boolean,
-    /** When true, exclude offline-created orders from counts. Marketing surfaces pass true.
-     *  When 'include-imports', exclude offline but include import-source orders. */
-    excludeOffline?: boolean | 'include-imports',
-    /** When true, exclude graduated follow-up orders (is_follow_up=true).
-     *  Cart-graduated orders (order_source='online') are real MB sales and
-     *  remain unless excludeCartGraduated is also true. */
-    excludeGraduated?: boolean,
-    /** When true, also exclude cart-graduated orders (order_source='online').
-     *  CS funnel passes true (cart orders have their own strip). */
-    excludeCartGraduated?: boolean,
-    /** When true, only count offline orders (order_source='offline'). String overload scopes to any orderSource value. */
-    onlyOffline?: boolean | string,
-    /** Optional servicingBranchId filters to that servicing branch (for Logistics Orders page branch filter). */
-    servicingBranchId?: string,
-    /** Team filter: only count orders assigned to these user IDs. */
-    teamMemberIds?: string[],
-    /**
-     * When true, the Total strip logic: marketing orders (edge-form / NULL source)
-     * are counted at all statuses (full funnel), while non-marketing orders
-     * (offline, follow-up, cart, delivered_follow_up) only contribute their
-     * DELIVERED/REMITTED counts. This gives a "marketing + graduated" total.
-     */
-    onlyGraduateNonMarketing?: boolean,
-    /** Multi-currency filter — mirror the list's currency filter so strip == list. */
-    currencyCode?: string,
-    /** Multi-country data-scope (`ctx.effectiveCurrencyCodes`). Stacks on branch
-     *  scope. `null`/undefined = no country filter. See `countryScopeCondition`. */
-    effectiveCurrencyCodes?: string[] | null,
-  ) {
+  async getStatusCounts(opts: OrderStatusCountsOptions = {}) {
+    const {
+      mediaBuyerId,
+      startDate,
+      endDate,
+      assignedCsId,
+      logisticsLocationId,
+      branchId,
+      statuses,
+      supervisorScope,
+      branchScope = 'servicing',
+      effectiveBranchIds,
+      isFollowUp,
+      excludeOffline,
+      excludeGraduated,
+      excludeCartGraduated,
+      onlyOffline,
+      servicingBranchId,
+      teamMemberIds,
+      onlyGraduateNonMarketing,
+      currencyCode,
+      effectiveCurrencyCodes,
+    } = opts;
     // Match orders.list: soft-deleted rows (deletedAt IS NOT NULL) must only
     // count under DELETED/CANCELLED, never inflate other status buckets.
     // Legacy CANCELLED is merged into DELETED post-query (CEO directive 2026-05-23).
@@ -9496,28 +9619,14 @@ export class OrdersService {
     logisticsDistributed: number;
     delivered: number;
   }> {
-    const counts = await this.getStatusCounts(
-      undefined,
+    const counts = await this.getStatusCounts({
       startDate,
       endDate,
-      undefined,
-      undefined,
       branchId,
-      undefined,
-      undefined,
-      'servicing',
+      branchScope: 'servicing',
       effectiveBranchIds,
-      undefined, // isFollowUp
-      undefined, // excludeOffline
-      undefined, // excludeGraduated
-      undefined, // excludeCartGraduated
-      undefined, // onlyOffline
-      undefined, // servicingBranchId
-      undefined, // teamMemberIds
-      undefined, // onlyGraduateNonMarketing
-      undefined, // currencyCode
       effectiveCurrencyCodes,
-    );
+    });
     // `volume` is the funnel's top-of-stack count. DELETED orders are editorial
     // removals (test/fake/mistake), never real business volume — exclude them.
     // `getStatusCounts` intentionally returns DELETED so the strip can show its
@@ -10579,9 +10688,20 @@ export class OrdersService {
      * the CS dashboard TOTAL ORDERS strip, so Team Analysis matches it. Off by
      * default: performance-mode dispatch ranks closers with this leaderboard.
      */
-    opts?: { includePipelineTables?: boolean },
+    opts?: {
+      includePipelineTables?: boolean;
+      /**
+       * Which closer accounts get a row. 'active' (default) = ACTIVE accounts
+       * only, as before: performance-mode dispatch ranks closers with this list
+       * and must never pick a deactivated one. 'inactive' / 'all' add closers
+       * whose account is no longer ACTIVE, but only when they have orders or
+       * calls in the period, so their history stays visible after they leave.
+       */
+      staffStatus?: StaffStatusFilter;
+    },
   ) {
     const includePipelineTables = opts?.includePipelineTables === true;
+    const staffStatus: StaffStatusFilter = opts?.staffStatus ?? 'active';
     const useCustomRange = startDate && endDate;
     const periodStart = useCustomRange
       ? nigeriaDayStart(startDate)
@@ -10590,10 +10710,16 @@ export class OrdersService {
         : null;
     const periodEnd: Date | null = useCustomRange ? nigeriaDayEnd(endDate) : null;
 
+    const closerStatusCond =
+      staffStatus === 'active'
+        ? eq(schema.users.status, 'ACTIVE')
+        : staffStatus === 'inactive'
+          ? sql`${schema.users.status} NOT IN ('ACTIVE', 'PENDING')`
+          : sql`${schema.users.status} <> 'PENDING'`;
     const needsBranchJoin = branchId || (!branchId && effectiveBranchIds?.length);
-    const agents = await (needsBranchJoin
+    const agentRows = await (needsBranchJoin
       ? this.db
-          .select({ id: schema.users.id, name: schema.users.name })
+          .select({ id: schema.users.id, name: schema.users.name, status: schema.users.status })
           .from(schema.users)
           .innerJoin(
             schema.userBranches,
@@ -10609,19 +10735,21 @@ export class OrdersService {
           .where(
             and(
               eq(schema.users.role, 'CS_CLOSER'),
-              eq(schema.users.status, 'ACTIVE'),
+              closerStatusCond,
             ),
           )
       : this.db
-          .select({ id: schema.users.id, name: schema.users.name })
+          .select({ id: schema.users.id, name: schema.users.name, status: schema.users.status })
           .from(schema.users)
           .where(
             and(
               eq(schema.users.role, 'CS_CLOSER'),
-              eq(schema.users.status, 'ACTIVE'),
+              closerStatusCond,
             ),
           ));
 
+    // A closer on several branches of the scope joins once per branch: one row each.
+    const agents = [...new Map(agentRows.map((a) => [a.id, a])).values()];
     if (agents.length === 0) return [];
     const agentIds = agents.map((a) => a.id);
 
@@ -10846,6 +10974,8 @@ export class OrdersService {
       return {
         agentId: agent.id,
         agentName: agent.name,
+        /** Account is ACTIVE. False for a deactivated closer shown for their history. */
+        isActive: agent.status === 'ACTIVE',
         ordersEngaged: ord.engaged,
         ordersConfirmed: ord.confirmed,
         ordersCancelled: ord.cancelled,
@@ -10857,12 +10987,17 @@ export class OrdersService {
       };
     });
 
-    leaderboard.sort((a, b) => {
+    // A closer who is no longer active only gets a row for a period they worked.
+    const visible = leaderboard.filter(
+      (r) => r.isActive || r.ordersEngaged > 0 || r.ordersDelivered > 0 || r.callsMade > 0,
+    );
+
+    visible.sort((a, b) => {
       if (b.deliveryRate !== a.deliveryRate) return b.deliveryRate - a.deliveryRate;
       return b.confirmationRate - a.confirmationRate;
     });
 
-    return leaderboard;
+    return visible;
   }
 
   // ============================================
@@ -14756,6 +14891,30 @@ export class OrdersService {
     return { ...group, members };
   }
 
+  /**
+   * Batch assignment moves the order into the closer's queue only while nobody
+   * has worked it (UNPROCESSED / CS_ASSIGNED). Batches hold delivered and
+   * remitted orders: setting those to CS_ASSIGNED would move them backwards and
+   * take them out of remittance and closer credit. Other orders are untouched;
+   * the batch item itself still records the assignment.
+   */
+  private async assignUnworkedBatchOrder(
+    tx: Tx,
+    orderId: string,
+    csCloserId: string,
+  ): Promise<void> {
+    await tx
+      .update(schema.orders)
+      .set({ assignedCsId: csCloserId, status: 'CS_ASSIGNED', updatedAt: new Date() })
+      .where(
+        and(
+          eq(schema.orders.id, orderId),
+          inArray(schema.orders.status, ['UNPROCESSED', 'CS_ASSIGNED']),
+          isNull(schema.orders.deletedAt),
+        ),
+      );
+  }
+
   /** Auto-assign batch items equally to group members (round-robin). */
   async autoAssignBatchItems(batchId: string, groupId: string, actor: { id: string }) {
     const members = await this.db
@@ -14782,11 +14941,8 @@ export class OrdersService {
           .set({ assignedCsId: member.userId })
           .where(eq(schema.followUpBatchItems.id, items[i]!.id));
 
-        // Also set assignedCsId on the order itself so CS sees it in their queue
-        await tx
-          .update(schema.orders)
-          .set({ assignedCsId: member.userId, status: 'CS_ASSIGNED' })
-          .where(eq(schema.orders.id, items[i]!.orderId));
+        // Also put the order in the closer's queue, only if nobody has worked it yet.
+        await this.assignUnworkedBatchOrder(tx, items[i]!.orderId, member.userId);
       });
     }
   }
@@ -14806,10 +14962,7 @@ export class OrdersService {
         .set({ assignedCsId: csCloserId })
         .where(eq(schema.followUpBatchItems.id, batchItemId));
 
-      await tx
-        .update(schema.orders)
-        .set({ assignedCsId: csCloserId, status: 'CS_ASSIGNED' })
-        .where(eq(schema.orders.id, item.orderId));
+      await this.assignUnworkedBatchOrder(tx, item.orderId, csCloserId);
     });
 
     return { success: true };
@@ -14832,10 +14985,7 @@ export class OrdersService {
           .set({ assignedCsId: closerId })
           .where(eq(schema.followUpBatchItems.id, items[i]!.id));
 
-        await tx
-          .update(schema.orders)
-          .set({ assignedCsId: closerId, status: 'CS_ASSIGNED' })
-          .where(eq(schema.orders.id, items[i]!.orderId));
+        await this.assignUnworkedBatchOrder(tx, items[i]!.orderId, closerId);
       });
     }
 
