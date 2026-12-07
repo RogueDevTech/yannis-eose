@@ -22,3 +22,5 @@ UNION ALL SELECT 'follow_up_orders.servicing_branch_id', count(*) FROM follow_up
 -- ALTER TABLE cart_orders VALIDATE CONSTRAINT cart_orders_graduated_order_id_fkey;
 -- ALTER TABLE follow_up_orders VALIDATE CONSTRAINT follow_up_orders_branch_id_fkey;
 -- ALTER TABLE follow_up_orders VALIDATE CONSTRAINT follow_up_orders_servicing_branch_id_fkey;
+-- ALTER TABLE cart_orders VALIDATE CONSTRAINT cart_orders_status_check;
+-- ALTER TABLE follow_up_orders VALIDATE CONSTRAINT follow_up_orders_status_check;
