@@ -29,6 +29,15 @@ describe('createOrderSchema', () => {
     expect(() => createOrderSchema.parse({ ...baseValid, items: [] })).toThrow();
   });
 
+  it('drops a cart id that is not a uuid instead of rejecting the order', () => {
+    for (const cartId of ['buffered', 'x', '']) {
+      const parsed = createOrderSchema.parse({ ...baseValid, cartId });
+      expect(parsed.cartId).toBeUndefined();
+    }
+    const real = '01a00143-ff4c-7609-8d6a-19f5788ee00b';
+    expect(createOrderSchema.parse({ ...baseValid, cartId: real }).cartId).toBe(real);
+  });
+
   it('rejects order with customerName shorter than 2 chars', () => {
     expect(() => createOrderSchema.parse({ ...baseValid, customerName: 'A' })).toThrow();
   });

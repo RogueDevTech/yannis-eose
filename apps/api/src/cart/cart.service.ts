@@ -151,6 +151,11 @@ export class CartService {
           ? input.customFieldValues
           : undefined,
     } as const;
+    // One campaign lookup serves both the realtime emit (branch) and the MB
+    // fallback: a save without an MB (backup form, older edge builds) is credited
+    // to the campaign's MB. An MB sent in the payload always wins.
+    const campaignInfo = await this.getCampaignInfo(input.campaignId);
+    const fallbackMediaBuyerId = campaignInfo.mediaBuyerId;
     const run = async (db: CartDbOrTx) => {
       // Guard: if a CONVERTED cart already exists for this campaign + phone,
       // skip the save — the customer already placed an order and a late-firing
@@ -202,7 +207,7 @@ export class CartService {
             // Progressive: never wipe a previously captured product with a phone-only save.
             productId: input.productId ?? existingRow.productId,
             offerLabel: input.offerLabel ?? existingRow.offerLabel,
-            mediaBuyerId: input.mediaBuyerId ?? existingRow.mediaBuyerId,
+            mediaBuyerId: input.mediaBuyerId ?? existingRow.mediaBuyerId ?? fallbackMediaBuyerId,
             // Keep an existing phone if the new payload missed it (older Edge Worker
             // builds, partial form retries) — only overwrite when caller actually
             // sent something usable.
@@ -236,7 +241,7 @@ export class CartService {
         .insert(schema.cartAbandonments)
         .values({
           campaignId: input.campaignId,
-          mediaBuyerId: input.mediaBuyerId ?? null,
+          mediaBuyerId: input.mediaBuyerId ?? fallbackMediaBuyerId ?? null,
           customerName: input.customerName,
           customerPhoneHash: input.customerPhoneHash,
           customerPhone: trimmedPhone,
@@ -271,8 +276,7 @@ export class CartService {
       ? await withActor(this.db, { id: actorId }, (tx) => run(tx))
       : await run(this.db);
 
-    const branchId = await this.getCampaignBranchId(input.campaignId);
-    this.emitCartUpdated(branchId, input.mediaBuyerId);
+    this.emitCartUpdated(campaignInfo.branchId, input.mediaBuyerId ?? fallbackMediaBuyerId);
     return result;
   }
 

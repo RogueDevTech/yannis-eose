@@ -236,6 +236,34 @@ export class PermissionRequestsService {
     return and(...parts);
   }
 
+  /**
+   * Payload for the "your request was approved / rejected" notification. It must carry
+   * the order or a branch: the bell only lists notifications from the reader's own
+   * branches, so a branchless decision never reached the requester.
+   */
+  private async decisionNotificationData(requestId: string, action: string): Promise<Record<string, string>> {
+    const data: Record<string, string> = { requestId, action };
+    const [r] = await this.db
+      .select({ requesterId: schema.permissionRequests.requesterId, payload: schema.permissionRequests.payload })
+      .from(schema.permissionRequests)
+      .where(eq(schema.permissionRequests.id, requestId))
+      .limit(1);
+    if (!r) return data;
+    const p = r.payload as { orderId?: unknown; orderType?: unknown } | null;
+    // Main orders only: follow-up and cart ids are not rows of `orders`.
+    if (typeof p?.orderId === 'string' && p.orderId && !p.orderType) {
+      data.orderId = p.orderId;
+      return data;
+    }
+    const [u] = await this.db
+      .select({ primaryBranchId: schema.users.primaryBranchId })
+      .from(schema.users)
+      .where(eq(schema.users.id, r.requesterId))
+      .limit(1);
+    if (u?.primaryBranchId) data.branchId = u.primaryBranchId;
+    return data;
+  }
+
   private async enrichPermissionRequestRows(
     rows: Array<{
       id: string;
@@ -283,6 +311,38 @@ export class PermissionRequestsService {
         : [];
     const byId = new Map(userRows.map((u) => [u.id, u]));
 
+    // Order item requests store productId only (older rows) : resolve names so reviewers
+    // see "D-35", not a UUID.
+    const productIdSet = new Set<string>();
+    for (const r of rows) {
+      const items = (r.payload as { items?: Array<{ productId?: string; productName?: string | null }> } | null)?.items;
+      if (!Array.isArray(items)) continue;
+      for (const it of items) if (it?.productId && !it.productName) productIdSet.add(it.productId);
+    }
+    const productNameById =
+      productIdSet.size > 0
+        ? new Map(
+            (
+              await this.db
+                .select({ id: schema.products.id, name: schema.products.name })
+                .from(schema.products)
+                .where(inArray(schema.products.id, [...productIdSet]))
+            ).map((p) => [p.id, p.name]),
+          )
+        : new Map<string, string>();
+    const withProductNames = (payload: unknown): unknown => {
+      const p = payload as { items?: Array<{ productId?: string; productName?: string | null }> } | null;
+      if (!p || !Array.isArray(p.items) || productNameById.size === 0) return payload;
+      return {
+        ...p,
+        items: p.items.map((it) =>
+          it?.productId && !it.productName && productNameById.has(it.productId)
+            ? { ...it, productName: productNameById.get(it.productId) }
+            : it,
+        ),
+      };
+    };
+
     return rows.map((row) => {
       const reqU = byId.get(row.requesterId);
       const tgtU = row.targetUserId ? byId.get(row.targetUserId) : undefined;
@@ -291,6 +351,7 @@ export class PermissionRequestsService {
       const logiU = row.logiApprovedBy ? byId.get(row.logiApprovedBy) : undefined;
       return {
         ...row,
+        payload: withProductNames(row.payload),
         requesterName: reqU?.name ?? 'Unknown',
         requesterEmail: reqU?.email ?? '',
         targetUserName: tgtU?.name ?? null,
@@ -610,7 +671,7 @@ export class PermissionRequestsService {
           type: 'approval:permission_request',
           title: 'Deletion request approved',
           body: `Your request to delete delivered order ${orderLabel} was approved by ${approver.name ?? 'Admin'}. The order has been removed and stock reversed.`,
-          data: { requestId, action: 'APPROVED' },
+          data: await this.decisionNotificationData(requestId, 'APPROVED'),
         });
 
         return { success: true, action: 'APPROVED' };
@@ -686,7 +747,7 @@ export class PermissionRequestsService {
           type: 'approval:permission_request',
           title: 'Deletion request: partial approval',
           body: `${sideLabel} has approved the deletion of order ${orderLabel}. Awaiting the other department's approval.`,
-          data: { requestId, action: 'PARTIAL_APPROVAL' },
+          data: await this.decisionNotificationData(requestId, 'PARTIAL_APPROVAL'),
         });
 
         return { success: true, action: 'PARTIAL_APPROVAL' };
@@ -734,7 +795,7 @@ export class PermissionRequestsService {
         type: 'approval:permission_request',
         title: 'Deletion request approved',
         body: `Your request to delete delivered order ${orderLabelFinal} was approved by both CS and Logistics. The order has been removed and stock reversed.`,
-        data: { requestId, action: 'APPROVED' },
+        data: await this.decisionNotificationData(requestId, 'APPROVED'),
       });
 
       return { success: true, action: 'APPROVED' };
@@ -821,7 +882,7 @@ export class PermissionRequestsService {
           type: 'approval:permission_request',
           title: 'Retrack request: partial approval',
           body: `${sideLabel} has approved the retrack of order ${orderLabel}. Awaiting the other department's approval.`,
-          data: { requestId, action: 'PARTIAL_APPROVAL' },
+          data: await this.decisionNotificationData(requestId, 'PARTIAL_APPROVAL'),
         });
         return { success: true, action: 'PARTIAL_APPROVAL' };
       }
@@ -855,7 +916,7 @@ export class PermissionRequestsService {
         type: 'approval:permission_request',
         title: 'Retrack request approved',
         body: `Your request to retrack order ${orderLabel} to ${targetStatus} was approved by both CS and Logistics.`,
-        data: { requestId, action: 'APPROVED' },
+        data: await this.decisionNotificationData(requestId, 'APPROVED'),
       });
 
       return { success: true, action: 'APPROVED' };
@@ -910,7 +971,7 @@ export class PermissionRequestsService {
       type: 'approval:permission_request',
       title: 'Permission request approved',
       body: approvalBody,
-      data: { requestId, action: 'APPROVED' },
+      data: await this.decisionNotificationData(requestId, 'APPROVED'),
     });
 
     return { success: true, action: 'APPROVED' };
@@ -1005,7 +1066,7 @@ export class PermissionRequestsService {
       type: 'approval:permission_request',
       title: 'Permission request rejected',
       body: rejectBody,
-      data: { requestId, action: 'REJECTED' },
+      data: await this.decisionNotificationData(requestId, 'REJECTED'),
     });
 
     return { success: true, action: 'REJECTED' };
