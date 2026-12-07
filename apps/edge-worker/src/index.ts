@@ -7,6 +7,9 @@ import {
   normalizePhoneForHash,
 } from '@yannis/shared';
 import type { CountryPhoneRule } from '@yannis/shared';
+import { validateSubmission } from './validate';
+import type { CustomFieldValue } from './validate';
+import { checkRateLimit, shortIpHash, RATE_LIMIT_HARD_CEILING } from './rate-limit';
 
 /**
  * Yannis EOSE — Edge Worker
@@ -74,43 +77,6 @@ interface QueuedOrder {
 }
 
 // ── Types ──────────────────────────────────────────────────────
-
-/**
- * Custom field response value sent from the Edge Form. The shape mirrors `CustomFormField.type`
- * on the campaign config: text/email/phone/number/dropdown/radio/date → string, toggle → boolean,
- * checkbox_group → string[]. Edge Worker does not validate per-field rules — that's the
- * builder's job at save time + the API's job on create. Edge just collects + forwards.
- */
-type CustomFieldValue = string | number | boolean | string[];
-
-interface SubmissionPayload {
-  campaignId?: string;
-  mediaBuyerId?: string;
-  customerName: string;
-  customerPhone: string;
-  customerAddress?: string;
-  deliveryAddress?: string;
-  deliveryNotes?: string;
-  deliveryState?: string;
-  customerGender?: string;
-  preferredDeliveryDate?: string;
-  paymentMethod?: string;
-  customerEmail?: string;
-  items: Array<{
-    productId: string;
-    quantity: number;
-    unitPrice: string;
-    offerLabel?: string;
-  }>;
-  totalAmount?: string;
-  /** Currency the order was placed in (frozen). Additive; API defaults to NGN. */
-  currencyCode?: string;
-  cartId?: string;
-  /** Form-builder responses, keyed by `customField.id`. */
-  customFields?: Record<string, CustomFieldValue>;
-  /** Form Analytics attribution key (optional). Links the order back to a form view. */
-  sessionId?: string;
-}
 
 interface OrderCreatePayload {
   campaignId?: string;
@@ -315,14 +281,6 @@ interface CampaignConfig {
 
 // ── Constants ──────────────────────────────────────────────────
 
-const RATE_LIMIT_WINDOW_SECONDS = 300; // 5 minutes, fixed window (see checkRateLimit)
-// 30, not 5: one IP is often many real customers (Nigerian mobile carriers share
-// IPs) or a media buyer typing customers' orders on a hosted form. At 5, real
-// orders were rejected with 429, which is never buffered, so they were lost
-// (prod Nov 23 to Dec 7 2026: ~20 customers, most on "by shols" hosted forms).
-// Bots are stopped by the honeypot; repeat taps by the double-tap guard.
-const RATE_LIMIT_MAX_REQUESTS = 30;
-const RATE_LIMIT_CAPTCHA_THRESHOLD = 3; // After 3 submissions, require CAPTCHA
 const CIRCUIT_BREAKER_TIMEOUT_MS = 20000; // 20s production (slow API/cold start still completes; short timeout caused false "busy" after successful creates)
 const CIRCUIT_BREAKER_TIMEOUT_LOCAL_MS = 30000; // 30s for localhost (cold starts, slow DB)
 
@@ -386,165 +344,6 @@ async function hashPhone(phone: string): Promise<string> {
   const hashBuffer = await crypto.subtle.digest('SHA-256', data);
   const hashArray = Array.from(new Uint8Array(hashBuffer));
   return hashArray.map((b) => b.toString(16).padStart(2, '0')).join('');
-}
-
-// ── Validation ─────────────────────────────────────────────────
-
-function validateSubmission(body: unknown): { valid: true; data: SubmissionPayload } | { valid: false; error: string } {
-  if (!body || typeof body !== 'object') {
-    return { valid: false, error: 'Request body is required' };
-  }
-
-  const b = body as Record<string, unknown>;
-
-  if (!b['customerName'] || typeof b['customerName'] !== 'string' || (b['customerName'] as string).length < 2) {
-    return { valid: false, error: 'Customer name is required (min 2 characters)' };
-  }
-
-  // Phone: STAMP-never-reject (multi-country, edge-freeze rule). The public form
-  // enforces the per-country format client-side; here we only reject obvious
-  // junk (too few / too many digits) so a valid Ghanaian/other-country number is
-  // never blocked at intake (a 4xx here = a lost order). Nigerian numbers are a
-  // subset of 7-15 digits, so they pass exactly as before.
-  {
-    const phoneStr = typeof b['customerPhone'] === 'string' ? (b['customerPhone'] as string).trim() : '';
-    const digitCount = phoneStr.replace(/\D/g, '').length;
-    if (digitCount < 7 || digitCount > 15) {
-      return {
-        valid: false,
-        error: 'Enter a valid phone number.',
-      };
-    }
-    b['customerPhone'] = phoneStr;
-  }
-
-  if (!Array.isArray(b['items']) || (b['items'] as unknown[]).length === 0) {
-    return { valid: false, error: 'At least one item is required' };
-  }
-
-  for (const item of b['items'] as Array<Record<string, unknown>>) {
-    if (!item['productId'] || typeof item['productId'] !== 'string') {
-      return { valid: false, error: 'Each item must have a productId' };
-    }
-    if (typeof item['quantity'] !== 'number' || item['quantity'] < 1) {
-      return { valid: false, error: 'Each item must have a quantity >= 1' };
-    }
-    const rawPrice = item['unitPrice'];
-    if (rawPrice === undefined || rawPrice === null || rawPrice === '') {
-      return { valid: false, error: 'Each item must have a unitPrice' };
-    }
-    // coerce number → string so both "40000" and 40000 are accepted
-    item['unitPrice'] = String(rawPrice);
-  }
-
-  // normalise items: coerce any numeric unitPrice to string
-  const normalisedItems = (b['items'] as Array<Record<string, unknown>>).map((item) => ({
-    ...item,
-    unitPrice: String(item['unitPrice']),
-  }));
-
-  // Delivery address and state are always required (CEO directive 2026-05-26).
-  const deliveryAddress = typeof b['deliveryAddress'] === 'string' ? (b['deliveryAddress'] as string).trim() : '';
-  if (!deliveryAddress) {
-    return { valid: false, error: 'Delivery address is required.' };
-  }
-  const deliveryState = typeof b['deliveryState'] === 'string' ? (b['deliveryState'] as string).trim() : '';
-  if (!deliveryState) {
-    return { valid: false, error: 'Delivery state is required.' };
-  }
-
-  const paymentMethod = typeof b['paymentMethod'] === 'string' && (b['paymentMethod'] === 'PAY_ON_DELIVERY' || b['paymentMethod'] === 'PAY_ONLINE')
-    ? b['paymentMethod']
-    : 'PAY_ON_DELIVERY';
-  const customerEmail = typeof b['customerEmail'] === 'string' ? (b['customerEmail'] as string).trim() : undefined;
-  if (paymentMethod === 'PAY_ONLINE') {
-    if (!customerEmail || customerEmail.length < 5) {
-      return { valid: false, error: 'Email is required for Pay online. Please enter your email address.' };
-    }
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(customerEmail)) {
-      return { valid: false, error: 'Please enter a valid email address for Pay online.' };
-    }
-  }
-
-  // Custom field responses: object keyed by field id with primitive / string[] values.
-  // Edge Worker doesn't enforce per-field rules — that's the API's job. We just sanity-check
-  // the top-level shape so a malformed payload doesn't hand garbage to the API.
-  let customFields: Record<string, CustomFieldValue> | undefined;
-  const rawCf = b['customFields'];
-  if (rawCf && typeof rawCf === 'object' && !Array.isArray(rawCf)) {
-    const safe: Record<string, CustomFieldValue> = {};
-    for (const [k, v] of Object.entries(rawCf as Record<string, unknown>)) {
-      if (typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean') {
-        safe[k] = v;
-      } else if (Array.isArray(v)) {
-        // Force every element to string and cap the array to 50 items
-        safe[k] = v.slice(0, 50).map((item) => String(item));
-      }
-      // Drop unknown shapes silently — never throw on a custom field.
-    }
-    if (Object.keys(safe).length > 0) customFields = safe;
-  }
-
-  return {
-    valid: true,
-    data: {
-      campaignId: typeof b['campaignId'] === 'string' ? b['campaignId'] : undefined,
-      mediaBuyerId: typeof b['mediaBuyerId'] === 'string' ? b['mediaBuyerId'] : undefined,
-      customerName: b['customerName'] as string,
-      customerPhone: b['customerPhone'] as string,
-      customerAddress: typeof b['customerAddress'] === 'string' ? b['customerAddress'] : undefined,
-      deliveryAddress: typeof b['deliveryAddress'] === 'string' ? b['deliveryAddress'] : undefined,
-      deliveryNotes: typeof b['deliveryNotes'] === 'string' ? b['deliveryNotes'] : undefined,
-      deliveryState: typeof b['deliveryState'] === 'string' ? b['deliveryState'] : undefined,
-      customerGender: typeof b['customerGender'] === 'string' ? b['customerGender'] : undefined,
-      preferredDeliveryDate: typeof b['preferredDeliveryDate'] === 'string' ? b['preferredDeliveryDate'] : undefined,
-      paymentMethod,
-      customerEmail: customerEmail || undefined,
-      items: normalisedItems as SubmissionPayload['items'],
-      totalAmount: typeof b['totalAmount'] === 'string' ? b['totalAmount'] : typeof b['totalAmount'] === 'number' ? String(b['totalAmount']) : undefined,
-      // Additive, never-reject: pass through the currency code if present (max 5 chars,
-      // uppercased); the API defaults to NGN when absent.
-      currencyCode: typeof b['currencyCode'] === 'string' && b['currencyCode'].length <= 5 ? b['currencyCode'].toUpperCase() : undefined,
-      cartId: typeof b['cartId'] === 'string' ? b['cartId'] : undefined,
-      customFields,
-      sessionId: typeof b['sessionId'] === 'string' ? b['sessionId'] : undefined,
-    },
-  };
-}
-
-// ── Rate Limiter ───────────────────────────────────────────────
-
-type RateLimitResult = 'allowed' | 'captcha_required' | 'blocked';
-
-async function checkRateLimit(ip: string, env: Env): Promise<RateLimitResult> {
-  if (!env.RATE_LIMIT_CACHE) return 'allowed'; // KV not bound (local dev)
-  // Fixed window: the key names its 5-minute slot. With one key per IP, every
-  // allowed submit re-wrote the TTL, so the window kept sliding forward and a
-  // steady typist never got back under the cap.
-  const windowSlot = Math.floor(Date.now() / (RATE_LIMIT_WINDOW_SECONDS * 1000));
-  const key = `rate:${ip}:${windowSlot}`;
-  const current = await env.RATE_LIMIT_CACHE.get(key);
-  const count = current ? parseInt(current, 10) : 0;
-
-  if (count >= RATE_LIMIT_MAX_REQUESTS) {
-    return 'blocked';
-  }
-
-  try {
-    await env.RATE_LIMIT_CACHE.put(key, String(count + 1), {
-      expirationTtl: RATE_LIMIT_WINDOW_SECONDS,
-    });
-  } catch (kvErr) {
-    // KV write quota may be exhausted — non-fatal. The submission still
-    // proceeds; rate limiting degrades to the API's own throttle layer.
-    console.error(`[rate-limit] KV put skipped: ${kvErr instanceof Error ? kvErr.message : String(kvErr)}`);
-  }
-
-  if (count >= RATE_LIMIT_CAPTCHA_THRESHOLD) {
-    return 'captcha_required';
-  }
-
-  return 'allowed';
 }
 
 // ── Turnstile CAPTCHA Verification ─────────────────────────────
@@ -3821,25 +3620,30 @@ async function handleSubmission(request: Request, env: Env): Promise<Response> {
   }
   const data = validation.data;
 
-  // 3. Rate limit by IP (with CAPTCHA challenge for moderate abuse)
+  // 3. Rate limit by IP. Never turns a real customer away (Order Capture, LOCKED):
+  //    many customers share one carrier-NAT IP. Over the soft limit we only log;
+  //    only the extreme abuse ceiling (RATE_LIMIT_HARD_CEILING) blocks. The form's
+  //    client JS shows the 429 error, which fires a SERVER_REJECTED /track-submit
+  //    beacon, so a blocked submit still leaves a trace in form_submit_attempts.
+  //    Bot protection is the honeypot (step 1a); the API's double-tap guard
+  //    handles repeat submits of the same order.
   const clientIp = request.headers.get('CF-Connecting-IP') ?? request.headers.get('X-Forwarded-For') ?? 'unknown';
-  const rateLimitResult = await checkRateLimit(clientIp, env);
+  const rateLimit = await checkRateLimit(clientIp, env.RATE_LIMIT_CACHE);
 
-  if (rateLimitResult === 'blocked') {
+  if (rateLimit.result === 'blocked') {
+    console.warn(
+      `[rate-limit] BLOCKED submit: ip#${await shortIpHash(clientIp)} reached ${rateLimit.count} submits in window (ceiling ${RATE_LIMIT_HARD_CEILING})`,
+    );
     return corsResponse(
       { error: 'Too many submissions. Please wait a few minutes and try again.' },
       429,
     );
   }
 
-  // CAPTCHA path is intentionally disabled — we use a honeypot field for bot protection
-  // instead (see step 1a). The rate limiter still hard-blocks at RATE_LIMIT_MAX_REQUESTS,
-  // so abusive IPs get 429 once they cross RATE_LIMIT_MAX_REQUESTS submissions in one 5-minute window. The intermediate
-  // 'captcha_required' state now falls through to normal processing because we'd otherwise
-  // have to ship a CAPTCHA widget, and we don't want to register for one. If you ever wire
-  // up Turnstile or hCaptcha later, restore the verification block here.
-  if (rateLimitResult === 'captcha_required') {
-    // No-op: let the request through. Honeypot + rate-limit hard cap handle abuse.
+  if (rateLimit.result === 'over_soft_limit') {
+    console.warn(
+      `[rate-limit] over soft limit, let through: ip#${await shortIpHash(clientIp)} submit #${rateLimit.count + 1} in window`,
+    );
   }
 
   // 4. Hash phone number (never send raw phone to API).
