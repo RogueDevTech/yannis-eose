@@ -220,7 +220,7 @@ export function CreateDeliveredFollowUpModal({
             {showCurrency && (
               <FormSelect
                 id="dfu-order-country"
-                label="Country *"
+                label="Country"
                 value={currencyCode}
                 onChange={(e) => setCurrencyCode(e.target.value)}
                 required
@@ -232,7 +232,7 @@ export function CreateDeliveredFollowUpModal({
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <TextInput
                 type="text"
-                label="Customer name *"
+                label="Customer name"
                 required
                 minLength={2}
                 value={customerName}
@@ -316,7 +316,7 @@ export function CreateDeliveredFollowUpModal({
             {paymentMethod === 'PAY_ONLINE' && (
               <TextInput
                 type="email"
-                label="Customer email *"
+                label="Customer email"
                 required={paymentMethod === 'PAY_ONLINE'}
                 value={customerEmail}
                 onChange={(e) => setCustomerEmail(e.target.value)}
@@ -328,7 +328,7 @@ export function CreateDeliveredFollowUpModal({
             <div className="space-y-3">
               <SearchableSelect
                 id="dfu-order-product"
-                label="Product *"
+                label="Product"
                 required
                 value={productId}
                 onChange={onProductChange}

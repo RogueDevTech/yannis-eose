@@ -41,7 +41,7 @@ export function CustomerPhoneInput({
     <TextInput
       type="tel"
       inputMode="tel"
-      label={`${label}${required ? ' *' : ''}`}
+      label={label}
       required={required}
       minLength={minDigits}
       maxLength={20}
