@@ -9236,7 +9236,9 @@ export class OrdersService {
     // Cart-graduated exclusion: when cart-graduated orders are counted separately
     // (in the breakdown modal), exclude them from the funnel count.
     if (opts.excludeCartGraduated) {
-      conditions.push(sql`(${schema.orders.orderSource} IS DISTINCT FROM 'online')`);
+      // Same cart-copy rule as orders.list / getStatusCounts (legacy copies too):
+      // the marketing strip adds cart_orders DELIVERED/REMITTED separately.
+      conditions.push(sql`NOT ${isCartGraduatedCopy()}`);
     }
     if (opts.orderSource === 'edge-form') {
       conditions.push(sql`(${schema.orders.orderSource} IS NULL OR ${schema.orders.orderSource} = 'edge-form' OR ${schema.orders.orderSource} = 'online')`);
@@ -9318,7 +9320,9 @@ export class OrdersService {
       conditions.push(sql`(${schema.orders.orderSource} IS DISTINCT FROM 'delivered_follow_up' AND ${schema.orders.orderSource} IS DISTINCT FROM 'graduated_follow_up')`);
     }
     if (opts.excludeCartGraduated) {
-      conditions.push(sql`(${schema.orders.orderSource} IS DISTINCT FROM 'online')`);
+      // Same cart-copy rule as orders.list / getStatusCounts (legacy copies too):
+      // the marketing strip adds cart_orders DELIVERED/REMITTED separately.
+      conditions.push(sql`NOT ${isCartGraduatedCopy()}`);
     }
     if (opts.orderSource === 'edge-form') {
       conditions.push(sql`(${schema.orders.orderSource} IS NULL OR ${schema.orders.orderSource} = 'edge-form' OR ${schema.orders.orderSource} = 'online')`);

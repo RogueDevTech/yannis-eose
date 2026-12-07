@@ -71,7 +71,6 @@ import {
   applySupervisorScope,
   buildOrdersListOpts,
   getOrdersService,
-  isOrgWideMarketingViewer,
   narrowOrdersAggregateFiltersForViewer,
 } from './orders.router';
 import { getProductsService } from './products.router';
@@ -1341,13 +1340,12 @@ export const marketingRouter = router({
       //    currently-selected branch, or null ("All Branches") for all their
       //    orders across every branch. The media-buyer-id filter keeps the
       //    result exact either way, so the strip always matches the table.
-      //  - An org-wide marketing viewer (HoM / admin) drilling into one buyer is
-      //    org-wide (matches the team-analysis leaderboard).
-      //  - Everyone else (incl. marketing team supervisors) stays branch-scoped.
-      const branchId =
-        mediaBuyerId && isOrgWideMarketingViewer(ctx.user)
-          ? null
-          : ctx.currentBranchId;
+      //  - Everyone else (HoM / admin drilling into one buyer included) uses the
+      //    selected branch too; "All Branches" (null) is org-wide. Since Jul 16
+      //    the table respects the selected branch for a buyer filter; the strip
+      //    still went org-wide and counted the buyer's other-branch orders the
+      //    table hid (found by strip-table-parity.integration.spec.ts).
+      const branchId = ctx.currentBranchId;
 
       const ordersScope = await narrowOrdersAggregateFiltersForViewer(ctx, branchId, {
         mediaBuyerId,

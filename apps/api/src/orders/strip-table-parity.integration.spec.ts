@@ -36,6 +36,9 @@ import { setBranchTeamsService, setBranchesDb } from '../trpc/routers/branches.r
 import { setUsersService } from '../trpc/routers/users.router';
 import { cartOrdersRouter, setCartOrdersService } from '../trpc/routers/cart-orders.router';
 import { logisticsRouter, setLogisticsService } from '../trpc/routers/logistics.router';
+import { marketingRouter, setMarketingService } from '../trpc/routers/marketing.router';
+import { setProductsService } from '../trpc/routers/products.router';
+import { dashboardRouter, setDashboardServices } from '../trpc/routers/dashboard.router';
 
 const SKIP_IF_NO_DB = !process.env['TEST_DATABASE_URL'] && !process.env['DATABASE_URL'];
 
@@ -119,7 +122,21 @@ describe.skipIf(SKIP_IF_NO_DB)('stat strip vs table parity', () => {
     setOrdersService(orders);
     setFollowUpConfigService(followUps);
     setCartOrdersService(cartOrders);
-    setCartService({ countAbandoned: async () => 0 } as never);
+    // Services whose results never feed a strip or a table total: empty stubs.
+    const emptyStub = () =>
+      new Proxy({}, { get: () => async () => ({ items: [], data: [], products: [], campaigns: [], users: [], total: 0 }) });
+    setCartService(
+      Object.assign(emptyStub(), { countAbandoned: async () => 0, countAllCarts: async () => 0 }) as never,
+    );
+    setMarketingService(emptyStub() as never);
+    setDashboardServices({
+      orders,
+      finance: emptyStub() as never,
+      marketing: emptyStub() as never,
+      hr: emptyStub() as never,
+      inventory: emptyStub() as never,
+    });
+    setProductsService(emptyStub() as never);
     setBranchTeamsService(branchTeams);
     setBranchesDb(db as never);
     setUsersService(users);
@@ -373,6 +390,74 @@ describe.skipIf(SKIP_IF_NO_DB)('stat strip vs table parity', () => {
     };
     expect(res.pagination.total).toBeGreaterThan(0);
     expect(stripTotal(res.statusCounts)).toBe(res.pagination.total);
+  });
+
+  /**
+   * Marketing Orders (/admin/marketing/orders). "All Statuses (N)" in the UI is
+   * strip total + cart_orders DELIVERED/REMITTED (MarketingOrdersPage grandTotal);
+   * the table is orders.list with branchScope marketing, which keeps cart-graduated
+   * copies. Every delivered cart order has its copy, so the two must agree.
+   */
+  async function marketingPage(
+    user: { id: string; role: string; permissions?: string[] },
+    opts: { mediaBuyerId?: string; branchId?: string | null } = {},
+  ) {
+    const ctx = ctxFor(user, { branchId: opts.branchId });
+    const bundle = (await marketingRouter.createCaller(ctx).ordersPageBundle({
+      ...dates(),
+      ...(opts.mediaBuyerId ? { mediaBuyerId: opts.mediaBuyerId } : {}),
+    })) as { statusCounts: StatusMap; cartStatusCounts: StatusMap };
+    const listInput = {
+      page: 1,
+      limit: 50,
+      branchScope: 'marketing',
+      orderSource: 'edge-form-and-import',
+      ...dates(),
+      ...(opts.mediaBuyerId ? { mediaBuyerId: opts.mediaBuyerId } : {}),
+    };
+    const list = (await ordersRouter.createCaller(ctx).list(listInput as never)) as { pagination: { total: number } };
+    const cart = bundle.cartStatusCounts ?? {};
+    const grandTotal = stripTotal(bundle.statusCounts) + (cart['DELIVERED'] ?? 0) + (cart['REMITTED'] ?? 0);
+    if (process.env['PARITY_DEBUG']) console.log('marketing', user.role, JSON.stringify({ sc: bundle.statusCounts, cart, table: list.pagination.total }));
+    return { grandTotal, table: list.pagination.total };
+  }
+
+  const MB_PERMS = ['marketing.orders', 'orders.read'];
+
+  it('Marketing Orders, media buyer: All Statuses (N) equals table total', async () => {
+    const { grandTotal, table } = await marketingPage({ ...mediaBuyer, role: 'MEDIA_BUYER', permissions: MB_PERMS }, { mediaBuyerId: mediaBuyer.id });
+    expect(table).toBeGreaterThan(0);
+    expect(grandTotal).toBe(table);
+  });
+
+  it('Marketing Orders, Head of Marketing (all buyers): All Statuses (N) equals table total', async () => {
+    const { grandTotal, table } = await marketingPage({ id: headOfCs.id, role: 'HEAD_OF_MARKETING', permissions: MB_PERMS });
+    expect(table).toBeGreaterThan(0);
+    expect(grandTotal).toBe(table);
+  });
+
+  it('Marketing Orders, Head of Marketing filtered to one buyer with a branch selected: strip stays on that branch', async () => {
+    const { grandTotal, table } = await marketingPage(
+      { id: headOfCs.id, role: 'HEAD_OF_MARKETING', permissions: MB_PERMS },
+      { mediaBuyerId: mediaBuyer.id, branchId: branchA },
+    );
+    expect(table).toBeGreaterThan(0);
+    expect(grandTotal).toBe(table);
+  });
+
+  it('CEO dashboard: TOTAL ORDERS delivered + remitted counts every delivered sale once, and matches its per-source breakdown', async () => {
+    const caller = dashboardRouter.createCaller(ctxFor({ id: headOfCs.id, role: 'SUPER_ADMIN', permissions: ['ceo.overview'] }));
+    const res = (await caller.ceoOverview({ ...dates() })) as {
+      totalOrdersCounts: StatusMap;
+      deliveredBySource: { delivered: StatusMap; remitted: StatusMap };
+    };
+    const tc = res.totalOrdersCounts;
+    const deliveredTile = (tc['DELIVERED'] ?? 0) + (tc['REMITTED'] ?? 0);
+    const sum = (m: StatusMap) => Object.values(m ?? {}).reduce((a, b) => a + Number(b ?? 0), 0);
+    const breakdown = sum(res.deliveredBySource.delivered) + sum(res.deliveredBySource.remitted);
+    const deliveredSales = sales.filter((x) => x.status === 'DELIVERED' || x.status === 'REMITTED').length;
+    expect(deliveredTile, JSON.stringify(res.deliveredBySource)).toBe(deliveredSales);
+    expect(breakdown).toBe(deliveredTile);
   });
 
   it('Team Analysis: TOTAL ORDERS counts every sale exactly once', async () => {
