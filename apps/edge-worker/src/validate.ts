@@ -45,6 +45,8 @@ export interface SubmissionPayload {
 
 // ── Validation ─────────────────────────────────────────────────
 
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 export function validateSubmission(body: unknown): { valid: true; data: SubmissionPayload } | { valid: false; error: string } {
   if (!body || typeof body !== 'object') {
     return { valid: false, error: 'Request body is required' };
@@ -160,7 +162,9 @@ export function validateSubmission(body: unknown): { valid: true; data: Submissi
       // Additive, never-reject: pass through the currency code if present (max 5 chars,
       // uppercased); the API defaults to NGN when absent.
       currencyCode: typeof b['currencyCode'] === 'string' && b['currencyCode'].length <= 5 ? b['currencyCode'].toUpperCase() : undefined,
-      cartId: typeof b['cartId'] === 'string' ? b['cartId'] : undefined,
+      // Only a real cart id is forwarded: the form's 'buffered' marker (cart
+      // save queued) made the API reject the whole order (Dec 2026).
+      cartId: typeof b['cartId'] === 'string' && UUID_RE.test(b['cartId']) ? b['cartId'] : undefined,
       customFields,
       sessionId: typeof b['sessionId'] === 'string' ? b['sessionId'] : undefined,
     },

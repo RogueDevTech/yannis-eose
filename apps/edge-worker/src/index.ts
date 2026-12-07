@@ -1220,22 +1220,27 @@ function getFormScript(
           }
           // (b) Fields the browser refused: name them and mark them red.
           var __yNative = [];
+          var __yNativeFilled = [];
           form.addEventListener('invalid', function(ev) {
             try {
               var t = ev.target;
               if (!t) return;
               var lbl = t.id ? form.querySelector('label[for="' + t.id + '"]') : null;
               var name = lbl ? lbl.textContent.replace(/\\s*\\*\\s*$/, '').trim() : (t.getAttribute('placeholder') || t.name || 'a required field');
-              if (__yNative.indexOf(name) === -1) __yNative.push(name);
+              // Filled in but in the wrong format (e.g. a phone number) is not "required".
+              var filled = typeof t.value === 'string' && t.value.trim().length > 0;
+              if (__yNative.indexOf(name) === -1) { __yNative.push(name); __yNativeFilled.push(filled); }
               if (t.classList) t.classList.add('input-error');
               if (__yNative.length === 1) {
                 setTimeout(function() {
                   try {
+                    var anyEmpty = __yNativeFilled.indexOf(false) !== -1;
                     __yNearShow('msg-error', __yNative.length === 1
-                      ? 'Not submitted: ' + __yNative[0] + ' is required.'
-                      : 'Not submitted. Please fill in: ' + __yNative.join(', ') + '.');
+                      ? (__yNativeFilled[0] ? 'Not submitted: please check ' + __yNative[0] + '.' : 'Not submitted: ' + __yNative[0] + ' is required.')
+                      : (anyEmpty ? 'Not submitted. Please fill in: ' : 'Not submitted. Please check: ') + __yNative.join(', ') + '.');
                   } catch (e) {}
                   __yNative = [];
+                  __yNativeFilled = [];
                 }, 0);
               }
             } catch (e) {}
@@ -1608,20 +1613,47 @@ function getFormScript(
         });
       }
 
-      // Sync pending offline orders when back online
-      function syncPending() {
+      function isUuidLike(v) {
+        return typeof v === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v);
+      }
+
+      // Send orders saved in this browser after a failed submit. Runs on load,
+      // when the browser comes back online, when the page becomes visible
+      // again, and on a retry timer after a failed submit (a mobile data blip
+      // or an error page never fires the 'online' event, so before Dec 2026
+      // most saved orders were never sent). onSent(n) reports how many went.
+      var syncInFlight = false;
+      function syncPending(onSent) {
+        if (syncInFlight) return;
+        syncInFlight = true;
         getPending().then(function(orders) {
-          orders.forEach(function(order) {
-            fetch('${endpointBase}/submit', {
+          var sent = 0;
+          return Promise.all(orders.map(function(order) {
+            var data = order.data || {};
+            if (data.cartId && !isUuidLike(data.cartId)) delete data.cartId;
+            return fetch('${endpointBase}/submit', {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify(order.data)
+              body: JSON.stringify(data)
             }).then(function(res) {
-              if (res.ok) deletePending(order.id);
-            }).catch(function() { /* will retry next online event */ });
+              if (res.ok) { sent++; return deletePending(order.id); }
+              // A refusal (4xx other than 429) will never succeed: stop retrying it.
+              if (res.status >= 400 && res.status < 500 && res.status !== 429) return deletePending(order.id);
+            }).catch(function() { /* network still down: retried later */ });
+          })).then(function() {
+            if (sent > 0 && typeof onSent === 'function') onSent(sent);
           });
-        }).catch(function() {});
+        }).catch(function() {}).then(function() { syncInFlight = false; });
       }
+      // Retry saved orders while the page stays open: 3 s, 10 s, 30 s, then every minute for 15 minutes.
+      function startPendingRetries(onSent) {
+        var delays = [3000, 10000, 30000];
+        for (var m = 1; m <= 15; m++) delays.push(30000 + m * 60000);
+        delays.forEach(function(d) { setTimeout(function() { syncPending(onSent); }, d); });
+      }
+      document.addEventListener('visibilitychange', function() {
+        if (document.visibilityState === 'visible') syncPending();
+      });
       // Try syncing on load if online
       if (isOnline) syncPending();
 
@@ -1665,16 +1697,46 @@ function getFormScript(
       //
       // Only fires when prepending '0' actually satisfies the country's own
       // pattern, so it can never turn an invalid number into an accepted one.
+      // Repairs the two common ways a valid number is typed "wrong", only when
+      // the value as typed fails the field's rule:
+      //   - dial code plus the trunk 0: "+234 0803..." / "2340803..." -> drop the 0
+      //   - local number without its 0: "8031234567" -> "08031234567"
       function normalisePhoneValue(el, value) {
         var v = (value || '').trim();
-        if (!el || !v || v.charAt(0) === '+' || v.charAt(0) === '0') return v;
-        if (!/^[0-9]+$/.test(v)) return v;
-        // Already a country-code form (234 prefix): leave it, the pattern accepts it.
-        var dial = el.getAttribute('data-dial-code') || '';
-        if (dial && v.indexOf(dial) === 0) return v;
-        var candidate = '0' + v;
-        return isValidPhoneForInput(el, candidate) ? candidate : v;
+        if (!el || !v) return v;
+        if (isValidPhoneForInput(el, v)) return v;
+        var plus = v.charAt(0) === '+' ? 1 : 0;
+        var digits = v.slice(plus);
+        if (!/^[0-9]+$/.test(digits)) return v;
+        for (var k = 1; k <= 3; k++) {
+          if (digits.charAt(k) === '0') {
+            var noTrunk = (plus ? '+' : '') + digits.slice(0, k) + digits.slice(k + 1);
+            if (isValidPhoneForInput(el, noTrunk)) return noTrunk;
+          }
+        }
+        if (!plus && digits.charAt(0) !== '0') {
+          var withTrunk = '0' + digits;
+          if (isValidPhoneForInput(el, withTrunk)) return withTrunk;
+        }
+        return v;
       }
+      // Run the repair BEFORE the browser checks the field's pattern: the
+      // browser blocks the submit before our submit handler runs, so a repair
+      // done only there never helped (~7% of typed numbers).
+      function normaliseAllPhones() {
+        try {
+          var phones = form.querySelectorAll('#customerPhone, [data-yannis-cf-type="phone"]');
+          for (var pn = 0; pn < phones.length; pn++) {
+            var fixed = normalisePhoneValue(phones[pn], phones[pn].value);
+            if (fixed !== (phones[pn].value || '').trim()) phones[pn].value = fixed;
+          }
+        } catch (e) {}
+      }
+      if (btn) btn.addEventListener('click', normaliseAllPhones, true);
+      form.addEventListener('change', function(ev) {
+        var t = ev.target;
+        if (t && (t.id === 'customerPhone' || t.getAttribute('data-yannis-cf-type') === 'phone')) normaliseAllPhones();
+      });
       function isValidPhoneForInput(el, value) {
         var v = (value || '').trim();
         if (!el) return isValidNgPhone(v);
@@ -1903,9 +1965,9 @@ function getFormScript(
           var hadPlus = raw.charAt(0) === '+';
           var digits = raw.replace(/\\D/g, '');
           // Loosened cap so non-Nigerian numbers fit: E.164 max is 15 digits.
-          // With a leading '+' the dial code is included, so allow up to 15;
-          // without '+', a national number never exceeds ~13.
-          var maxDigits = hadPlus ? 15 : 13;
+          // Without '+' allow 15 too: "2340803..." (dial code plus trunk 0) is
+          // 14 digits and is repaired on blur/submit (normalisePhoneValue).
+          var maxDigits = 15;
           if (digits.length > maxDigits) digits = digits.substring(0, maxDigits);
           var next = hadPlus ? '+' + digits : digits;
           if (next !== raw) {
@@ -1916,6 +1978,7 @@ function getFormScript(
           }
         });
         phoneInput.addEventListener('blur', function() {
+          normaliseAllPhones();
           var v = (phoneInput.value || '').trim();
           phoneError.textContent = _phoneHint();
           phoneError.style.display = v.length > 0 && !_phoneOk(v) ? '' : 'none';
@@ -2300,7 +2363,9 @@ function getFormScript(
           // before). currencyCode is stamped additively; the API defaults it to NGN
           // if absent and NEVER rejects on it (edge-freeze rule).
           items: [{ productId: selectedProduct, quantity: selectedOffer.qty, unitPrice: offerPrice(selectedOffer), offerLabel: selectedOffer.label }],
-          cartId: savedCartId || undefined,
+          // Only a real cart id: when the cart save was queued the form holds
+          // the marker 'buffered', which the API rejects (lost order).
+          cartId: isUuidLike(savedCartId) ? savedCartId : undefined,
           totalAmount: offerPrice(selectedOffer).toString(),
           currencyCode: currentCurrency || undefined,
           customFields: Object.keys(customFields).length > 0 ? customFields : undefined,
@@ -2432,12 +2497,17 @@ function getFormScript(
             cartSaveDisabled = false;
           }
         }).catch(function() {
-          // Network failed — save offline
+          // Network failed (or the reply was an error page): save it in this
+          // browser and keep retrying while the page is open.
           cartSaveDisabled = false;
           saveOffline({ data: orderData, timestamp: new Date().toISOString() }).then(function() {
             msg.className = 'msg msg-info';
-            msg.textContent = 'Connection lost. Your order has been saved and will be submitted automatically when you reconnect.';
+            msg.textContent = 'Connection problem. Your order is saved and we are sending it now. Please keep this page open.';
             form.reset();
+            startPendingRetries(function() {
+              msg.className = 'msg msg-success';
+              msg.textContent = 'Order received successfully! We will contact you shortly.';
+            });
           }).catch(function() {
             msg.className = 'msg msg-error';
             msg.textContent = 'Network error. Please try again.';

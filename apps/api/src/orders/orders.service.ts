@@ -2722,6 +2722,8 @@ export class OrdersService {
     // the country's main state (owner decision 2026-12-07). Written to the
     // order timeline below so CS confirms the state on the call.
     let deliveryStateFallback: string | null = null;
+    // Required form questions the submit arrived without; noted for CS below.
+    let missingCustomFormLabels: string[] = [];
     const needsStateFallback = !(orderInput.deliveryState ?? '').trim();
 
     if (orderInput.campaignId) {
@@ -2763,12 +2765,10 @@ export class OrdersService {
         const parsed = z.array(customFormFieldSchema).safeParse(customFieldsRaw);
         if (parsed.success) {
           const missing = getMissingRequiredCustomFormLabels(parsed.data, orderInput.customFields);
-          if (missing.length > 0) {
-            throw new TRPCError({
-              code: 'BAD_REQUEST',
-              message: `Please complete: ${missing.join(', ')}`,
-            });
-          }
+          // Never rejects (catch first, check after): a page opened before a
+          // required question was added, or the backup form, sends without it.
+          // The order is created and CS is told which answers to ask for.
+          if (missing.length > 0) missingCustomFormLabels = missing;
         } else {
           this.logger.debug(
             { campaignId: orderInput.campaignId, zodError: parsed.error.flatten() },
@@ -3356,6 +3356,18 @@ export class OrdersService {
           : undefined,
       branchId: order.branchId ?? null,
     });
+
+    if (missingCustomFormLabels.length > 0) {
+      void this.writeTimelineEvent({
+        orderId: order.id,
+        eventType: 'CS_ORDER_COMMENT',
+        actorId: null,
+        actorName: 'System',
+        description: `The order came in without these required answers: ${missingCustomFormLabels.join(', ')}. Ask the customer on the call.`,
+        metadata: { reason: 'MISSING_REQUIRED_FORM_ANSWERS', labels: missingCustomFormLabels },
+        branchId: order.branchId ?? null,
+      });
+    }
 
     if (deliveryStateFallback) {
       void this.writeTimelineEvent({

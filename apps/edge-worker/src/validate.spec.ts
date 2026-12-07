@@ -113,4 +113,15 @@ describe('validateSubmission', () => {
       'Please enter a valid email address for Pay online.',
     );
   });
+
+  it('forwards a real cart id and drops the queued-cart marker (never rejects)', () => {
+    const real = '01a00143-ff4c-7609-8d6a-19f5788ee00b';
+    const ok = validateSubmission(validPayload({ cartId: real }));
+    expect(ok.valid && ok.data.cartId).toBe(real);
+    for (const cartId of ['buffered', 'not-a-uuid', '']) {
+      const result = validateSubmission(validPayload({ cartId }));
+      expect(result.valid).toBe(true);
+      if (result.valid) expect(result.data.cartId).toBeUndefined();
+    }
+  });
 });
