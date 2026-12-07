@@ -48,9 +48,23 @@ export interface RateLimitStore {
   put(key: string, value: string, options?: { expirationTtl?: number }): Promise<void>;
 }
 
-export async function checkRateLimit(ip: string, store: RateLimitStore | undefined): Promise<RateLimitDecision> {
+/**
+ * KV key for this IP in the current fixed window. The window is part of the key
+ * (not only the TTL): re-putting a key restarts its TTL, so a single `rate:<ip>`
+ * key on a busy shared IP never expired and counted every submit since the last
+ * 5 quiet minutes, which could reach the ceiling at a normal pace.
+ */
+export function rateLimitKey(ip: string, nowMs: number): string {
+  return `rate:${ip}:${Math.floor(nowMs / (RATE_LIMIT_WINDOW_SECONDS * 1000))}`;
+}
+
+export async function checkRateLimit(
+  ip: string,
+  store: RateLimitStore | undefined,
+  nowMs: number = Date.now(),
+): Promise<RateLimitDecision> {
   if (!store) return { result: 'allowed', count: 0 }; // KV not bound (local dev)
-  const key = `rate:${ip}`;
+  const key = rateLimitKey(ip, nowMs);
   const current = await store.get(key);
   const parsed = current ? parseInt(current, 10) : 0;
   const count = Number.isFinite(parsed) ? parsed : 0;
@@ -60,8 +74,9 @@ export async function checkRateLimit(ip: string, store: RateLimitStore | undefin
   }
 
   try {
+    // Outlives its window a little; the next window uses a new key anyway.
     await store.put(key, String(count + 1), {
-      expirationTtl: RATE_LIMIT_WINDOW_SECONDS,
+      expirationTtl: RATE_LIMIT_WINDOW_SECONDS * 2,
     });
   } catch (kvErr) {
     // KV write quota may be exhausted — non-fatal. The submission still
