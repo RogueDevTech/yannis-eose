@@ -578,7 +578,7 @@ export function CSMessagingPanel({
                 />
               )}
               {selectedTemplate && (
-                <div className="p-2.5 rounded-lg bg-app-hover/60 text-xs text-app-fg-muted font-mono whitespace-pre-wrap border border-app-border">
+                <div className="p-2.5 rounded-lg bg-app-hover/60 text-xs text-app-fg-muted whitespace-pre-wrap border border-app-border">
                   {renderTemplateWithOrderData(selectedTemplate.body)}
                 </div>
               )}
