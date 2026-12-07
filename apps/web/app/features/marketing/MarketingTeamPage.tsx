@@ -82,6 +82,23 @@ function profitabilityCellColorClass(
     : 'text-danger-600 dark:text-danger-400 font-semibold';
 }
 
+/** ROAS text: green at/above the profitability green threshold, red below, neutral without ad spend. */
+function roasColorClass(roas: number | null | undefined, greenThreshold: number): string {
+  if (roas == null) return 'text-app-fg';
+  return roas >= greenThreshold
+    ? 'text-success-600 dark:text-success-400'
+    : 'text-danger-600 dark:text-danger-400';
+}
+
+/** ROAS only exists when the buyer had approved ad spend in the period. */
+function memberRoas(m: { adSpend?: number; trueRoas?: number }): number | null {
+  return (m.adSpend ?? 0) > 0 && m.trueRoas != null ? m.trueRoas : null;
+}
+
+function formatRoas(roas: number | null | undefined): string {
+  return roas != null ? `${roas.toFixed(2)}x` : '\u2014';
+}
+
 /** Single compact stat tile — mirrors `CSTeamCompactStat` from Sales for visual parity. */
 function MarketingTeamCompactStat({
   label,
@@ -110,9 +127,11 @@ function MarketingTeamCompactStat({
  */
 function MarketingSquadOverviewCard({
   squad,
+  greenThreshold,
   onOpen,
 }: {
   squad: MarketingSquadOverview;
+  greenThreshold: number;
   onOpen: () => void;
 }) {
   const balanceToneClass =
@@ -161,6 +180,11 @@ function MarketingSquadOverviewCard({
         <MarketingTeamCompactStat
           label="Funnel CPA"
           value={squad.funnelCpa != null ? <NairaPrice amount={squad.funnelCpa} /> : '—'}
+        />
+        <MarketingTeamCompactStat
+          label="ROAS"
+          value={formatRoas(squad.roas)}
+          valueClassName={roasColorClass(squad.roas, greenThreshold)}
         />
         <MarketingTeamCompactStat
           label="Orders"
@@ -307,6 +331,11 @@ function MarketingTeamMemberCard({
         <MarketingTeamCompactStat
           label="Funnel CPA"
           value={member.funnelCpa != null ? <NairaPrice amount={member.funnelCpa} /> : '—'}
+        />
+        <MarketingTeamCompactStat
+          label="ROAS"
+          value={formatRoas(memberRoas(member))}
+          valueClassName={roasColorClass(memberRoas(member), greenThreshold)}
         />
         <MarketingTeamCompactStat
           label="Orders"
@@ -497,6 +526,14 @@ const TEAM_SORT_MENU_OPTIONS = [
     ascLabel: 'Lowest first',
     descLabel: 'Highest first',
     defaultDir: 'asc' as const,
+  },
+  {
+    value: 'roas',
+    label: 'ROAS',
+    description: 'Delivered revenue divided by approved ad spend.',
+    ascLabel: 'Lowest first',
+    descLabel: 'Highest first',
+    defaultDir: 'desc' as const,
   },
   {
     value: 'profitability',
@@ -851,6 +888,19 @@ export function MarketingTeamPage({
           ),
       },
       {
+        key: 'roas',
+        header: 'ROAS',
+        align: 'right',
+        nowrap: true,
+        cellTitle: (m) =>
+          memberRoas(m) != null ? 'Delivered revenue ÷ approved ad spend' : 'No approved ad spend in this period',
+        render: (m) => (
+          <span className={['tabular-nums font-semibold', roasColorClass(memberRoas(m), greenThreshold)].join(' ')}>
+            {formatRoas(memberRoas(m))}
+          </span>
+        ),
+      },
+      {
         key: 'cpa',
         header: 'Avg CPA',
         align: 'right',
@@ -1118,6 +1168,15 @@ export function MarketingTeamPage({
             title: `Total ad spend ÷ ${overviewStats.funnelOrders.toLocaleString()} front-end funnel orders = ₦${Math.round(overviewStats.funnelCpa).toLocaleString()}`,
           },
           {
+            label: 'ROAS',
+            value: formatRoas(overviewStats.roas),
+            valueClassName: roasColorClass(overviewStats.roas, greenThreshold),
+            title:
+              overviewStats.roas != null
+                ? `Delivered revenue ₦${Math.round(overviewStats.totalDeliveredRevenue).toLocaleString()} ÷ approved ad spend ₦${Math.round(overviewStats.totalAdSpend).toLocaleString()}`
+                : 'No approved ad spend in this period',
+          },
+          {
             label: 'MB Unspent Balance (all-time)',
             value: <NairaPrice amount={overviewStats.mbUnspentBalance} />,
             valueClassName: overviewStats.mbUnspentBalance > 0
@@ -1340,6 +1399,7 @@ export function MarketingTeamPage({
                 <MarketingSquadOverviewCard
                   key={squad.id}
                   squad={squad}
+                  greenThreshold={greenThreshold}
                   onOpen={() =>
                     mergeListParams({
                       view: 'listing',
