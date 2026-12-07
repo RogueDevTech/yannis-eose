@@ -14,7 +14,6 @@ import { useFetcherToast } from '~/components/ui/toast';
 import { PageNotification } from '~/components/ui/page-notification';
 import { PageHeader } from '~/components/ui/page-header';
 import { PageRefreshButton } from '~/components/ui/page-refresh-button';
-import { MobileDateFilterRow } from '~/components/ui/mobile-date-filter-row';
 import { Pagination } from '~/components/ui/pagination';
 import { StatusBadge } from '~/components/ui/status-badge';
 import { EmptyState } from '~/components/ui/empty-state';
@@ -62,6 +61,16 @@ function requestedSummary(req: PermissionRequest): string {
   if (req.requestedRole) return formatRoleLabel(req.requestedRole);
   if (req.permissionCode) return req.permissionCode;
   return '—';
+}
+
+/** The requester's own order request: rejecting it is a withdrawal. */
+function isOwnOrderRequest(req: PermissionRequest | undefined, viewerId: string): boolean {
+  return (
+    !!req &&
+    viewerId !== '' &&
+    viewerId === req.requesterId &&
+    (req.type === 'ORDER_LINE_PRICE_CHANGE' || req.type === 'ORDER_DELETION' || req.type === 'DELIVERED_ORDER_DELETION')
+  );
 }
 
 function targetSummary(req: PermissionRequest): string {
@@ -283,7 +292,7 @@ export function PermissionRequestsPage({
                   tone="danger"
                   onClick={() => { setModal({ requestId: req.id, action: 'REJECTED' }); setReason(''); }}
                 >
-                  Reject
+                  {isOwnOrderRequest(req, viewerId) ? 'Withdraw' : 'Reject'}
                 </CompactTableActionButton>
               )}
             </div>
@@ -313,10 +322,13 @@ export function PermissionRequestsPage({
         title="Permission Requests"
         description="Review sensitive approval requests."
         mobileInlineActions
-        actions={<PageRefreshButton className="hidden md:inline-flex" />}
+        actions={
+          <>
+            <PageRefreshButton className="hidden md:inline-flex" />
+            <PageRefreshButton iconOnly className="md:hidden" />
+          </>
+        }
       />
-
-      <MobileDateFilterRow hideDate />
 
       {fetcherError && !dismissedError && modal == null && (
         <PageNotification
@@ -433,6 +445,8 @@ export function PermissionRequestsPage({
                         <span className="font-medium">{viewing.targetUserName}</span>
                         <span className="block text-xs text-app-fg-muted">{viewing.targetUserEmail ?? ''}</span>
                       </span>
+                    ) : targetSummary(viewing) !== '—' ? (
+                      <span className="font-medium">{targetSummary(viewing)}</span>
                     ) : (
                       '—'
                     ),
@@ -591,7 +605,11 @@ export function PermissionRequestsPage({
           contentClassName="p-6 flex flex-col max-h-[80dvh] overflow-hidden border border-app-border bg-app-elevated"
         >
               <h3 className="text-lg font-semibold text-app-fg shrink-0">
-                {modal.action === 'APPROVED' ? 'Approve Request' : 'Reject Request'}
+                {modal.action === 'APPROVED'
+                  ? 'Approve Request'
+                  : isOwnOrderRequest(requests.find((r) => r.id === modal.requestId), viewerId)
+                    ? 'Withdraw Request'
+                    : 'Reject Request'}
               </h3>
               <ModalFetcherInlineError message={permissionReqSurface.errorMatchingIntent(['approve', 'reject'])} />
               <div className="flex-1 min-h-0 overflow-y-auto space-y-4">
@@ -624,7 +642,11 @@ export function PermissionRequestsPage({
                   onChange={(e) => setReason(e.target.value)}
                   rows={3}
                   placeholder={
-                    modal.action === 'APPROVED' ? 'Reason for approval...' : 'Reason for rejection...'
+                    modal.action === 'APPROVED'
+                      ? 'Reason for approval...'
+                      : isOwnOrderRequest(requests.find((r) => r.id === modal.requestId), viewerId)
+                        ? 'Why are you withdrawing it?'
+                        : 'Reason for rejection...'
                   }
                 />
               </div>
@@ -684,6 +706,8 @@ interface OrderPayload {
   orderNo?: number | null;
   items?: OrderLineItemPayload[];
   totalAmount?: number;
+  /** Order total when the request was made (newer requests only). */
+  currentTotalAmount?: number | null;
   /** Frozen order currency (default NGN) for money display in the request preview. */
   currencyCode?: string | null;
 }
@@ -758,15 +782,14 @@ function OrderPayloadView({ payload, kind }: { payload: OrderPayload; kind: 'ORD
               <tr className="bg-app-hover text-xs uppercase tracking-wider text-app-fg-muted">
                 <th className="text-left font-medium px-3 py-2">Product</th>
                 <th className="text-right font-medium px-3 py-2 w-16">Qty</th>
-                <th className="text-right font-medium px-3 py-2 w-32">Unit price</th>
-                <th className="text-right font-medium px-3 py-2 w-32">Line total</th>
+                <th className="text-right font-medium px-3 py-2 w-32">Price</th>
               </tr>
             </thead>
             <tbody>
               {items.map((line, i) => {
                 const qty = Number(line.quantity) || 0;
-                const unit = Number(line.unitPrice) || 0;
-                const lineTotal = unit;
+                // unitPrice is the whole line's price (the offer total), not a per-unit price.
+                const linePrice = Number(line.unitPrice) || 0;
                 const productLabel =
                   line.productName?.trim() ||
                   (line.productId ? `Product · ${line.productId.slice(0, 8)}…` : '—');
@@ -785,20 +808,27 @@ function OrderPayloadView({ payload, kind }: { payload: OrderPayload; kind: 'ORD
                       )}
                     </td>
                     <td className="px-3 py-2 text-right tabular-nums">{qty}</td>
-                    <td className="px-3 py-2 text-right tabular-nums">
-                      <NairaPrice amount={unit} currencyCode={payload.currencyCode} />
-                    </td>
                     <td className="px-3 py-2 text-right tabular-nums font-medium">
-                      <NairaPrice amount={lineTotal} currencyCode={payload.currencyCode} />
+                      <NairaPrice amount={linePrice} currencyCode={payload.currencyCode} />
                     </td>
                   </tr>
                 );
               })}
             </tbody>
             <tfoot>
+              {typeof payload.currentTotalAmount === 'number' ? (
+                <tr className="border-t border-app-border">
+                  <td className="px-3 py-2 text-app-fg-muted text-xs uppercase tracking-wider" colSpan={2}>
+                    Total now
+                  </td>
+                  <td className="px-3 py-2 text-right tabular-nums text-app-fg-muted">
+                    <NairaPrice amount={payload.currentTotalAmount} currencyCode={payload.currencyCode} />
+                  </td>
+                </tr>
+              ) : null}
               <tr className="border-t border-app-border bg-app-hover/50">
-                <td className="px-3 py-2 text-app-fg-muted text-xs uppercase tracking-wider" colSpan={3}>
-                  Total
+                <td className="px-3 py-2 text-app-fg-muted text-xs uppercase tracking-wider" colSpan={2}>
+                  {typeof payload.currentTotalAmount === 'number' ? 'New total' : 'Total'}
                 </td>
                 <td className="px-3 py-2 text-right tabular-nums font-semibold text-app-fg">
                   <NairaPrice amount={total} currencyCode={payload.currencyCode} />
