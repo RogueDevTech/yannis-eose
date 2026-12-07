@@ -430,7 +430,7 @@ export async function loader({ request, params }: LoaderFunctionArgs) {
       return {
         loadError: extractApiErrorMessage(
           orderRes.data,
-          'This order could not be loaded. Try again in a moment. If it keeps failing, the API database may need pending migrations applied.',
+          'This order could not be loaded. Try again in a moment.',
         ),
       };
     }
@@ -1802,8 +1802,8 @@ export default function OrderDetailRoute() {
         <h2 className="text-xl font-bold text-app-fg">Could not load this order</h2>
         <p className="mt-2 text-sm text-app-fg-muted max-w-lg mx-auto">{orderDetail.loadError}</p>
         <p className="mt-3 text-xs text-app-fg-muted max-w-md mx-auto">
-          A server or database error can look like a missing order. If you just deployed, run pending
-          migrations on the API database, then redeploy the API.
+          If the order belongs to another company or branch, switch to it in the top bar. If it keeps
+          failing, tell your admin.
         </p>
         <a href="/admin/sales/orders" className="btn-primary mt-6 inline-block">
           Back to Orders

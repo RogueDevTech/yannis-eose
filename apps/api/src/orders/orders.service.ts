@@ -24,7 +24,7 @@ import {
   FORM_PRODUCT_PLACEHOLDER,
   z,
 } from '@yannis/shared';
-import { EDGE_FORM_ACTOR_ID, SYSTEM_ACTOR_ID, canonicalPermissionCode, formatOrderNumber, buildOrderClipboardSummaryText, formatPhoneForClipboardPaste, formatOrderCustomerPhoneDisplay, formatCustomerPhoneForDisplay, toInternationalPhone, type CallablePhone, resolveOrderClipboardPhone, retrackCategoryLabel, normalizePhoneForHash, phoneSearchVariants, symbolForCurrencyCode, STRICT_PHONE_MODE_KEY, isStrictPhoneModeOn, isStrictPhoneModeRole, resolveDuplicateRules, type DuplicateRules, STOCK_HOLDING_STATUSES, fallbackDeliveryState, type StaffStatusFilter } from '@yannis/shared';
+import { EDGE_FORM_ACTOR_ID, SYSTEM_ACTOR_ID, canonicalPermissionCode, formatOrderNumber, buildOrderClipboardSummaryText, formatPhoneForClipboardPaste, formatOrderCustomerPhoneDisplay, formatCustomerPhoneForDisplay, toInternationalPhone, hasForeignDialCode, type CallablePhone, resolveOrderClipboardPhone, retrackCategoryLabel, normalizePhoneForHash, phoneSearchVariants, symbolForCurrencyCode, STRICT_PHONE_MODE_KEY, isStrictPhoneModeOn, isStrictPhoneModeRole, resolveDuplicateRules, type DuplicateRules, STOCK_HOLDING_STATUSES, fallbackDeliveryState, type StaffStatusFilter } from '@yannis/shared';
 import { DRIZZLE, REDIS } from '../database/database.module';
 import { importStatusForAssignee } from './import-status';
 import { withActor, withActorAndBranch, type Tx } from '../common/db/with-actor';
@@ -207,7 +207,7 @@ function toCallablePhone(rawPhone: string, currencyCode: string | null | undefin
     phone: formatPhoneForClipboardPaste(rawPhone, currencyCode),
     isDialable: true,
     display: formatCustomerPhoneForDisplay(rawPhone, currencyCode),
-    prefixMismatch: intl ? !intl.prefixMatchesCountry : false,
+    prefixMismatch: intl ? !intl.prefixMatchesCountry : hasForeignDialCode(rawPhone, currencyCode),
   };
 }
 
