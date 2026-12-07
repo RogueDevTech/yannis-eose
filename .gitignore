@@ -49,3 +49,17 @@ coverage/
 **/.terraform/
 *.tfstate
 *.tfstate.*
+
+# Ops artifacts: never commit customer data, DB dumps, keys or real env tfvars
+*worksheet*.csv
+*worksheet*.xlsx
+*_dump.sql
+*-dump.sql
+*-key.json
+*.tfvars.prod
+*.tfvars.prod.save
+!*.tfvars.prod.example
+
+# Test reports
+apps/web/playwright-report/
+apps/web/test-results/
