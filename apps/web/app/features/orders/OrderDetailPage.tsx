@@ -3277,6 +3277,10 @@ export function OrderDetailPage({
                 deliveryAddress={order.deliveryAddress}
                 productName={order.orderItems[0]?.productName ?? null}
                 estimatedDate={order.preferredDeliveryDate ?? null}
+                orderNumberLabel={order.orderNumber != null ? formatOrderNumber(order.orderNumber, orderPrefix) : null}
+                quantity={order.orderItems[0]?.quantity ?? null}
+                totalAmountLabel={order.totalAmount != null ? formatOrderMoney(Number(order.totalAmount), order.currencyCode) : null}
+                paymentStatus={order.paymentStatus ?? null}
                 showCallTab={voipEnabled}
                 callContent={
                   voipEnabled && (order.status === 'CS_ENGAGED' || ((order.status === 'UNPROCESSED' || order.status === 'CS_ASSIGNED') && canTransitionTo('CS_ENGAGED'))) ? (

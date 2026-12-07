@@ -100,7 +100,7 @@ function assertSupportedTemplatePlaceholders(body: string) {
   const formatted = unsupported.map((key) => `{{${key}}}`).join(', ');
   throw new TRPCError({
     code: 'BAD_REQUEST',
-    message: 'Only customer_name, order_id, product_name, delivery_address, estimated_date are supported in templates. '
+    message: `Only ${Array.from(ALLOWED_TEMPLATE_PLACEHOLDERS).join(', ')} are supported in templates. `
       + `Remove: ${formatted}`,
   });
 }
