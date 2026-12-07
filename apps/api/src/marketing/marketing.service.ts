@@ -6752,8 +6752,9 @@ export class MarketingService {
       ...MarketingService.CONFIRMED_OR_BEYOND_STATUSES,
     ]);
 
-    // Follow-up orders count toward all MB metrics (CEO 2026-06-19) — the MB
-    // spent to acquire the lead even if it was later pulled into follow-up.
+    // Follow-up revenue never counts toward MB metrics or ROAS (owner decision
+    // 2026-12-07): `funnelOrdersWhere` keeps is_follow_up = false and leaves out
+    // delivered_follow_up copies. Do not add follow-ups back.
     const totalOrdersFilter =
       inCreatedPeriod.length > 0 ? (and(...inCreatedPeriod) ?? sql`true`) : sql`true`;
     const confirmedOrdersFilter =

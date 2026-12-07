@@ -45,6 +45,7 @@ function rollupSquadOverview(
   let deliveredThisMonth = 0;
   let funnelOrders = 0;
   let totalAdSpend = 0;
+  let deliveredRevenue = 0;
   let totalBalance = 0;
   let totalReceived = 0;
   let totalSpent = 0;
@@ -59,6 +60,7 @@ function rollupSquadOverview(
     deliveredOrders += m.deliveredOrders ?? 0;
     deliveredThisMonth += m.deliveredThisMonth ?? 0;
     totalAdSpend += m.adSpend ?? 0;
+    deliveredRevenue += m.deliveredRevenue ?? 0;
     totalBalance += Number(m.balance) || 0;
     totalReceived += Number(m.totalReceived) || 0;
     totalSpent += Number(m.totalSpend) || 0;
@@ -83,6 +85,9 @@ function rollupSquadOverview(
     avgCpa: totalOrders > 0 ? totalAdSpend / totalOrders : null,
     funnelOrders,
     funnelCpa: funnelOrders > 0 ? totalAdSpend / funnelOrders : null,
+    deliveredRevenue,
+    // Same formula as the API's trueRoas: ₦ delivered revenue / approved ad spend.
+    roas: totalAdSpend > 0 ? deliveredRevenue / totalAdSpend : null,
     totalBalance,
     totalReceived,
     totalSpent,
@@ -105,6 +110,8 @@ function computeMarketingTeamOverview(
     deliveredThisMonth?: number;
     /** Front-end orders only — Funnel CPA's denominator. */
     funnelOrders?: number;
+    /** ₦ delivered revenue (FX-converted). ROAS numerator. */
+    deliveredRevenue?: number;
   }>,
 ): MarketingTeamOverviewStats {
   const mbMembers = teamMembers.filter((m) => m.role === 'MEDIA_BUYER');
@@ -121,6 +128,7 @@ function computeMarketingTeamOverview(
       acc.confirmedOrders += entry.confirmedOrders;
       acc.deliveredOrders += entry.deliveredOrders;
       acc.totalAdSpend += entry.totalSpend;
+      acc.totalDeliveredRevenue += entry.deliveredRevenue ?? 0;
       acc.totalCarryOver += entry.deliveredThisMonth ?? 0;
       if (activeMemberIds.has(entry.mediaBuyerId)) {
         acc.activeOrders += entry.totalOrders;
@@ -129,7 +137,7 @@ function computeMarketingTeamOverview(
       }
       return acc;
     },
-    { totalOrders: 0, funnelOrders: 0, confirmedOrders: 0, deliveredOrders: 0, totalAdSpend: 0, totalCarryOver: 0, activeOrders: 0, inactiveOrders: 0 },
+    { totalOrders: 0, funnelOrders: 0, confirmedOrders: 0, deliveredOrders: 0, totalAdSpend: 0, totalDeliveredRevenue: 0, totalCarryOver: 0, activeOrders: 0, inactiveOrders: 0 },
   );
 
   const totalDisbursed = mbMembers.reduce((s, m) => s + Number(m.totalReceived), 0);
@@ -151,6 +159,9 @@ function computeMarketingTeamOverview(
     // Team-level Funnel CPA: same ad spend over front-end orders only.
     funnelCpa: totals.funnelOrders > 0 ? totals.totalAdSpend / totals.funnelOrders : 0,
     funnelOrders: totals.funnelOrders,
+    totalDeliveredRevenue: totals.totalDeliveredRevenue,
+    // Team ROAS: summed ₦ revenue / summed approved ad spend (never an average of ratios).
+    roas: totals.totalAdSpend > 0 ? totals.totalDeliveredRevenue / totals.totalAdSpend : null,
     totalDisbursed,
     mbUnspentBalance,
     mbCount: mbMembers.length,
@@ -328,6 +339,7 @@ export async function loader({ request }: LoaderFunctionArgs) {
     'delivery',
     'cpa',
     'funnelCpa',
+    'roas',
     'profitability',
   ]);
   const q = (url.searchParams.get('q') ?? '').trim();
@@ -406,9 +418,11 @@ export async function loader({ request }: LoaderFunctionArgs) {
       ) {
         return sortDir === 'asc' ? num(a) - num(b) : num(b) - num(a);
       }
-      if (sortBy === 'profitability') {
-        const av = a.profitabilityScore;
-        const bv = b.profitabilityScore;
+      if (sortBy === 'profitability' || sortBy === 'roas') {
+        // ROAS only exists with ad spend; buyers without spend sort last.
+        const roasOf = (m: FundingBalanceRow) => ((m.adSpend ?? 0) > 0 ? (m.trueRoas ?? null) : null);
+        const av = sortBy === 'roas' ? roasOf(a) : a.profitabilityScore;
+        const bv = sortBy === 'roas' ? roasOf(b) : b.profitabilityScore;
         const aNull = av == null;
         const bNull = bv == null;
         if (aNull && bNull) return 0;

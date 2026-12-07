@@ -1,4 +1,5 @@
 import {
+  collectedCustomerEmail,
   createOrderSchema,
   createOfflineOrderSchema,
   createDeliveredFollowUpOrderSchema,
@@ -631,7 +632,7 @@ export const ordersRouter = router({
         customerGender: z.string().max(50).optional(),
         preferredDeliveryDate: z.string().max(100).optional(),
         paymentMethod: z.enum(['PAY_ON_DELIVERY', 'PAY_ONLINE']).optional(),
-        customerEmail: z.string().email().max(255).optional(),
+        customerEmail: collectedCustomerEmail,
         items: z.array(orderItemSchema).optional(),
         totalAmount: z.coerce.number().min(0).optional(),
       }),
