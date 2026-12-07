@@ -323,6 +323,20 @@ export interface OrderStatusCountsOptions {
 }
 
 /** "2026-12-08" → "8 Dec 2026" for timeline text. Date-only values are read as UTC so the day never shifts. */
+/** Timeline date and time, same style as formatTimelineDate: "7 Dec 2026, 21:34" (Lagos time). */
+function formatTimelineDateTime(value: Date): string {
+  if (Number.isNaN(value.getTime())) return value.toISOString();
+  return value.toLocaleString('en-NG', {
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+    timeZone: 'Africa/Lagos',
+  });
+}
+
 function formatTimelineDate(value: string | Date): string {
   const raw = typeof value === 'string' ? value : value.toISOString();
   const dateOnly = /^\d{4}-\d{2}-\d{2}$/.test(raw);
@@ -12519,7 +12533,7 @@ export class OrdersService {
       eventType: 'CALLBACK_SCHEDULED',
       actorId: actor.id,
       actorName: actor.name ?? null,
-      description: `Callback scheduled for ${scheduledAt.toLocaleString('en-NG')}${noteSuffix}`,
+      description: `Callback scheduled for ${formatTimelineDateTime(scheduledAt)}${noteSuffix}`,
       metadata: { scheduledAt: scheduledAt.toISOString(), delayMinutes },
       branchId: order.branchId ?? null,
     });

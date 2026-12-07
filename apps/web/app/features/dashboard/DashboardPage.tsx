@@ -1436,7 +1436,8 @@ function getQuickActions(role: string, unprocessed: number) {
       ];
     case 'CS_CLOSER':
       return [
-        { href: '/admin/sales/queue', label: 'Live Queue', description: unprocessed > 0 ? `${unprocessed} pending` : 'Take new orders', icon: 'pending', bg: 'bg-warning-50 dark:bg-warning-700/20 text-warning-600 dark:text-warning-400' },
+        // Not the Live Queue: closers lack cs.team.overview.view and landed on "unauthorized".
+        { href: '/admin/sales/orders?status=CS_ASSIGNED', label: 'To call', description: unprocessed > 0 ? `${unprocessed} waiting for a first call` : 'Nothing waiting', icon: 'pending', bg: 'bg-warning-50 dark:bg-warning-700/20 text-warning-600 dark:text-warning-400' },
         { href: '/admin/sales/orders', label: 'My Orders', description: 'Orders assigned to you', icon: 'orders', bg: 'bg-brand-50 dark:bg-brand-700/20 text-brand-600 dark:text-brand-400' },
         { href: '/admin/sales/leaderboard', label: 'Leaderboard', description: 'See your ranking', icon: 'revenue', bg: 'bg-info-50 dark:bg-info-700/20 text-info-600 dark:text-info-400' },
       ];

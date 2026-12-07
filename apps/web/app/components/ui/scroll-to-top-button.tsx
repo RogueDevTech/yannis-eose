@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
+import { useLocation } from '@remix-run/react';
 import { useIsMobile } from '~/hooks/useIsMobile';
 
 const SCROLL_THRESHOLD = 300;
@@ -9,8 +10,12 @@ function nextScrollY(current: number): number {
   return Math.max(0, current - step);
 }
 
+/** Pages inside DashboardLayout (admin/route.tsx, hr/route.tsx), which draws its own ScrollToTop. */
+const DASHBOARD_PATH = /^\/(admin|hr)(\/|$)/;
+
 export function ScrollToTopButton() {
   const isMobile = useIsMobile();
+  const { pathname } = useLocation();
   const [visible, setVisible] = useState(false);
   const rafIdRef = useRef<number | null>(null);
   const isScrollingToTopRef = useRef(false);
@@ -70,6 +75,8 @@ export function ScrollToTopButton() {
   }, []);
 
   if (!isMobile) return null;
+  // The dashboard layout has its own button; both showed stacked on phones.
+  if (DASHBOARD_PATH.test(pathname)) return null;
 
   return (
     <button

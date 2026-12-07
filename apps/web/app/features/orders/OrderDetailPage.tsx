@@ -309,6 +309,18 @@ const DETAIL_CURRENCY_CLASS = 'font-semibold text-success-600 dark:text-success-
  * (module-level context has no React hooks) — resolves the symbol from the
  * shared static map, so NGN stays ₦ and e.g. GHS renders GH₵.
  */
+/** Call History labels: plain words instead of the call_status enum. */
+const CALL_STATUS_LABEL: Record<string, string> = {
+  INITIATED: 'Calling',
+  RINGING: 'Ringing',
+  IN_PROGRESS: 'On the call',
+  COMPLETED: 'Call completed',
+  FAILED: 'Call failed',
+  NO_ANSWER: 'No answer',
+  BUSY: 'Line busy',
+  MANUAL_CALL: 'Called on own phone',
+};
+
 function formatOrderMoney(amount: number, currencyCode: string | null | undefined): string {
   return formatMoney(amount, { symbol: symbolForCurrencyCode(currencyCode), precision: 2 });
 }
@@ -2654,7 +2666,7 @@ export function OrderDetailPage({
                         </div>
                         <div>
                           <p className="text-sm font-medium text-app-fg">
-                            {call.callStatus}
+                            {CALL_STATUS_LABEL[call.callStatus] ?? call.callStatus}
                             {call.callStatus === 'COMPLETED' && (call.durationSeconds ?? 0) >= 15 && (
                               <span className="ml-2 text-xs text-success-600 dark:text-success-400 font-normal">
                                 Confirm gate met
@@ -2662,13 +2674,16 @@ export function OrderDetailPage({
                             )}
                           </p>
                           <p className="text-xs text-app-fg-muted">
-                            {new Date(call.startedAt).toLocaleString('en-NG')}
+                            {formatOrderTimestamp(call.startedAt)}
                           </p>
                         </div>
                       </div>
-                      <span className="text-sm font-mono text-app-fg-muted">
-                        {call.durationSeconds ?? 0}s
-                      </span>
+                      {/* A call on the closer's own phone has no measured length. */}
+                      {call.callStatus !== 'MANUAL_CALL' && (
+                        <span className="text-sm font-mono text-app-fg-muted">
+                          {call.durationSeconds ?? 0}s
+                        </span>
+                      )}
                     </div>
                   ))}
                 </div>
