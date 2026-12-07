@@ -12,6 +12,7 @@ import { TableLoadingOverlay } from '~/components/ui/table-loading-overlay';
 import { useState } from 'react';
 import { useSearchParams } from '@remix-run/react';
 import { useLoaderRefetchBusy } from '~/hooks/use-loader-refetch-busy';
+import { InactiveStaffBadge, StaffStatusFilterSelect, useStaffStatusFilter } from '~/components/ui/staff-status-filter';
 import type { CSLeaderboardEntry } from '~/features/cs/types';
 
 interface CSLeaderboardPageProps {
@@ -40,6 +41,7 @@ export function CSLeaderboardPage({
   const page = Number.isFinite(pageParam) && pageParam > 0 ? Math.floor(pageParam) : 1;
   const [pageSize, setPageSize] = useState(100);
   const [peekEntry, setPeekEntry] = useState<(CSLeaderboardEntry & { rank: number }) | null>(null);
+  const [staffStatus] = useStaffStatusFilter();
 
   const goToPage = (nextPage: number) => {
     const next = new URLSearchParams(searchParams);
@@ -60,9 +62,12 @@ export function CSLeaderboardPage({
             saveFilterKey
             desktopActions
             desktopActionsLabel="Actions"
+            filtersBadgeCount={staffStatus === 'active' ? 0 : 1}
+            filters={<StaffStatusFilterSelect layout="sheet-box" />}
             desktop={
               <>
                 <PageRefreshButton />
+                <StaffStatusFilterSelect />
                 <DateFilterBar
                     startDate={dateFilters.startDate}
                     endDate={dateFilters.endDate}
@@ -123,6 +128,7 @@ export function CSLeaderboardPage({
                             }`}
                           >
                             {e.agentName}
+                            {e.isActive === false && <InactiveStaffBadge className="ml-1.5 align-middle" />}
                           </p>
                         </div>
                       </div>
@@ -174,6 +180,7 @@ export function CSLeaderboardPage({
                           </span>
                           {isTopThree && <LeaderboardTrophy rank={rank as 1 | 2 | 3} />}
                           <span className="min-w-0 flex-1 truncate text-sm font-semibold text-app-fg">{e.agentName}</span>
+                          {e.isActive === false && <InactiveStaffBadge />}
                           <span className={`shrink-0 rounded-full px-2 py-0.5 text-xs font-bold ${deliveryPillClass}`}>
                             {e.deliveryRate.toFixed(1)}%
                           </span>
@@ -239,6 +246,7 @@ export function CSLeaderboardPage({
                 {e.rank <= 3 && <LeaderboardTrophy rank={e.rank as 1 | 2 | 3} />}
                 <div className="min-w-0 flex-1">
                   <p className="text-sm font-semibold text-app-fg truncate">{e.agentName}</p>
+                  {e.isActive === false && <InactiveStaffBadge />}
                 </div>
                 <span className={`shrink-0 rounded-full px-2.5 py-1 text-xs font-bold ${deliveryPillClass}`}>
                   {e.deliveryRate.toFixed(1)}% del.

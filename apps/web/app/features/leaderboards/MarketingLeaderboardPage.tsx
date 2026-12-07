@@ -2,6 +2,7 @@ import { DeferredSection } from '~/components/ui/deferred-section';
 import { DateFilterBar } from '~/components/ui/date-filter-bar';
 import { MobileDateFilterRow } from '~/components/ui/mobile-date-filter-row';
 import { PageHeaderMobileTools } from '~/components/ui/page-header-mobile-tools';
+import { InactiveStaffBadge, StaffStatusFilterSelect, useStaffStatusFilter } from '~/components/ui/staff-status-filter';
 import { CompareButton } from '~/features/compare/CompareButton';
 import { LeaderboardTrophy } from '~/components/ui/leaderboard-trophy';
 import { PageHeader } from '~/components/ui/page-header';
@@ -45,6 +46,7 @@ export function MarketingLeaderboardPage({
   const page = Number.isFinite(pageParam) && pageParam > 0 ? Math.floor(pageParam) : 1;
   const [pageSize, setPageSize] = useState(100);
   const [peekEntry, setPeekEntry] = useState<(LeaderboardEntry & { rank: number }) | null>(null);
+  const [staffStatus] = useStaffStatusFilter();
 
   const goToPage = (nextPage: number) => {
     const next = new URLSearchParams(searchParams);
@@ -64,9 +66,12 @@ export function MarketingLeaderboardPage({
             triggerAriaLabel="Marketing leaderboard actions"
             saveFilterKey
             desktopActions
+            filtersBadgeCount={staffStatus === 'active' ? 0 : 1}
+            filters={<StaffStatusFilterSelect layout="sheet-box" />}
             desktop={
               <>
                 <PageRefreshButton />
+                <StaffStatusFilterSelect />
                 <DateFilterBar
                     startDate={dateFilters.startDate}
                     endDate={dateFilters.endDate}
@@ -125,6 +130,7 @@ export function MarketingLeaderboardPage({
                             }`}
                           >
                             {b.name}
+                            {b.isActive === false && <InactiveStaffBadge className="ml-1.5 align-middle" />}
                           </p>
                         </div>
                       </div>
@@ -185,6 +191,7 @@ export function MarketingLeaderboardPage({
                           </span>
                           {isTopThree && <LeaderboardTrophy rank={rank as 1 | 2 | 3} />}
                           <span className="min-w-0 flex-1 truncate text-sm font-semibold text-app-fg">{b.name}</span>
+                          {b.isActive === false && <InactiveStaffBadge />}
                           <span className={`shrink-0 rounded-full px-2 py-0.5 text-xs font-bold ${roasClass}`}>
                             {b.trueRoas.toFixed(2)}x
                           </span>
@@ -246,6 +253,7 @@ export function MarketingLeaderboardPage({
                 {b.rank <= 3 && <LeaderboardTrophy rank={b.rank as 1 | 2 | 3} />}
                 <div className="min-w-0 flex-1">
                   <p className="text-sm font-semibold text-app-fg truncate">{b.name}</p>
+                  {b.isActive === false && <InactiveStaffBadge />}
                 </div>
                 <span className={`shrink-0 rounded-full px-2.5 py-1 text-xs font-bold ${roasClass}`}>
                   {b.trueRoas.toFixed(2)}x ROAS

@@ -16,6 +16,7 @@ import { OverviewStatStrip } from '~/components/ui/overview-stat-strip';
 import { DateFilterBar } from '~/components/ui/date-filter-bar';
 import { MobileDateFilterRow } from '~/components/ui/mobile-date-filter-row';
 import { FilterDismiss } from '~/components/ui/filter-dismiss';
+import { InactiveStaffBadge, StaffStatusFilterSelect, useStaffStatusFilter } from '~/components/ui/staff-status-filter';
 import { ToolbarFiltersCollapsible } from '~/components/ui/toolbar-filters-collapsible';
 import { Button } from '~/components/ui/button';
 import { ExportModal } from '~/components/ui/export-modal';
@@ -368,6 +369,7 @@ function CSTeamMemberCard({ member, embedded }: { member: CSTeamMemberOverview; 
                 {roleLabel}
               </p>
             </div>
+            {member.isInactive && <InactiveStaffBadge />}
             {isAgent && member.isIdle && (
               <span className="shrink-0 rounded-full bg-warning-500/10 px-2 py-0.5 text-micro font-semibold uppercase tracking-wide text-warning-700 dark:text-warning-300">
                 Idle
@@ -567,17 +569,20 @@ export function CSTeamPage({
 
   const hasCategoryFilter = categories.length > 0;
 
+  const [staffStatus] = useStaffStatusFilter();
   const filtersBadgeCount = useMemo(() => {
     let count = 0;
+    if (staffStatus !== 'active') count += 1;
     if (activityFilter !== 'ALL') count += 1;
     if (backlogFilter !== 'ALL') count += 1;
     if (sort !== 'total-desc') count += 1;
     if (hasCategoryFilter) count += 1;
     return count;
-  }, [activityFilter, backlogFilter, sort, hasCategoryFilter]);
+  }, [activityFilter, backlogFilter, sort, hasCategoryFilter, staffStatus]);
 
   const showFilteredEmpty = unfilteredCount > 0 && totalCount === 0;
-  const hasActiveFilters = q.length > 0 || activityFilter !== 'ALL' || backlogFilter !== 'ALL' || hasCategoryFilter;
+  const hasActiveFilters =
+    q.length > 0 || activityFilter !== 'ALL' || backlogFilter !== 'ALL' || hasCategoryFilter || staffStatus !== 'active';
 
   const teamColumns = useMemo<CompactTableColumn<CSTeamMemberOverview>[]>(
     () => [
@@ -585,7 +590,10 @@ export function CSTeamPage({
         key: 'member',
         header: 'Member',
         render: (member) => (
-          <span className="font-medium text-app-fg truncate">{member.name}</span>
+          <span className="inline-flex min-w-0 items-center gap-1.5">
+            <span className="font-medium text-app-fg truncate">{member.name}</span>
+            {member.isInactive && <InactiveStaffBadge />}
+          </span>
         ),
       },
       {
@@ -756,6 +764,7 @@ export function CSTeamPage({
                       onChange={(next) => mergeListParams({ categories: next, page: 1 })}
                     />
                   </div>
+                  <StaffStatusFilterSelect layout="sheet-box" />
                   <div className="relative flex h-12 w-full items-center justify-center rounded-md border border-app-border bg-app-hover px-2.5">
                     <FormSelect
                       value={activityFilter}
@@ -1067,6 +1076,7 @@ export function CSTeamPage({
                   onChange={(next) => mergeListParams({ categories: next, page: 1 })}
                 />
               </div>
+              <StaffStatusFilterSelect />
               <div className="relative">
                 {activityFilter !== 'ALL' && (
                   <FilterDismiss onClear={() => mergeListParams({ activity: 'ALL', page: 1 })} />
@@ -1116,6 +1126,7 @@ export function CSTeamPage({
                   />
                 </div>
               </div>
+              <StaffStatusFilterSelect layout="sheet" />
               <div className="space-y-1.5">
                 <span className="text-xs font-medium text-app-fg-muted">Activity</span>
                 <div className="relative">
@@ -1167,6 +1178,7 @@ export function CSTeamPage({
             {totalCount} closer{totalCount === 1 ? '' : 's'}
             {q ? ` matching "${q}"` : ''}
             {hasCategoryFilter ? ` · ${categories.map((c) => CS_CATEGORY_OPTIONS.find((o) => o.value === c)?.label).filter(Boolean).join(', ')}` : ''}
+            {staffStatus !== 'active' ? ` · ${staffStatus === 'all' ? 'All staff' : 'Inactive staff'}` : ''}
             {activityFilter !== 'ALL' ? ` · ${CS_ACTIVITY_OPTIONS.find((option) => option.value === activityFilter)?.label}` : ''}
             {backlogFilter !== 'ALL' ? ` · ${CS_BACKLOG_OPTIONS.find((option) => option.value === backlogFilter)?.label}` : ''}
           </p>
@@ -1208,7 +1220,9 @@ export function CSTeamPage({
                     <div className="flex items-center gap-2.5">
                       <CompactUserAvatar name={m.name} />
                       <span className="min-w-0 flex-1 truncate text-sm font-semibold text-app-fg">{m.name}</span>
-                      {m.isIdle ? (
+                      {m.isInactive ? (
+                        <InactiveStaffBadge />
+                      ) : m.isIdle ? (
                         <span className="shrink-0 text-xs font-semibold text-warning-600 dark:text-warning-400">Idle</span>
                       ) : workload ? (
                         <span className="shrink-0 text-xs tabular-nums text-app-fg-muted">

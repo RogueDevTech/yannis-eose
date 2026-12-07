@@ -43,7 +43,7 @@ import {
 import { selectedCountryCode } from '../context';
 import { z } from 'zod';
 import { TRPCError } from '@trpc/server';
-import { canonicalPermissionCode } from '@yannis/shared';
+import { canonicalPermissionCode, staffStatusFilterSchema } from '@yannis/shared';
 import { router, authedProcedure, permissionProcedure, publicProcedure } from '../trpc';
 import { getBranchTeamsService } from './branches.router';
 import { getUsersService } from './users.router';
@@ -1617,6 +1617,8 @@ export const ordersRouter = router({
         period: z.enum(['this_month', 'all_time']).optional().default('this_month'),
         startDate: dateOrDateTimeOptional,
         endDate: dateOrDateTimeOptional,
+        /** Which closer accounts get a row. Default: active only. */
+        staffStatus: staffStatusFilterSchema.optional(),
       }),
     )
     .query(async ({ input, ctx }) =>
@@ -1628,6 +1630,7 @@ export const ordersRouter = router({
         ctx.effectiveBranchIds,
         undefined,
         ctx.effectiveCurrencyCodes,
+        { staffStatus: input.staffStatus },
       ),
     ),
 
@@ -1983,7 +1986,9 @@ export const ordersRouter = router({
           eIds,
           cats,
           ctx.effectiveCurrencyCodes,
-          { includePipelineTables: true },
+          // Every closer who worked in the period, active or not: the team
+          // totals stay whole and the page filters rows by the Staff filter.
+          { includePipelineTables: true, staffStatus: 'all' },
         ),
         getOrdersService().getInactiveAgents(input.inactiveThresholdMinutes, branchId, eIds, ctx.effectiveCurrencyCodes),
         getOrdersService().getSupplementaryCounts(

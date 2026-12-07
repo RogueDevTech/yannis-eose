@@ -72,6 +72,8 @@ export interface DuplicatePair {
 }
 
 export interface CSLeaderboardEntry {
+  /** False for a deactivated closer shown for the period they worked. */
+  isActive?: boolean;
   agentId: string;
   agentName: string;
   ordersEngaged: number;
@@ -101,6 +103,8 @@ export interface CSTeamMemberOverview {
   workload?: AgentWorkload;
   leaderboardEntry?: CSLeaderboardEntry;
   isIdle: boolean;
+  /** Deactivated closer listed for the period they worked (no workload, no actions). */
+  isInactive?: boolean;
 }
 
 export interface CSDashboardLoaderData {

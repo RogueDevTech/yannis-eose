@@ -3,6 +3,7 @@ import { CachedAwait } from '~/components/ui/cached-await';
 import { cachedClientLoader } from '~/lib/loader-cache';
 import { defer, type LoaderFunctionArgs, MetaFunction } from '@remix-run/node';
 import { apiRequest, getSessionCookie, requirePermissionOrRoles, redirectIfUnauthorized } from '~/lib/api.server';
+import { matchesStaffStatus, parseStaffStatusParam } from '@yannis/shared';
 import { MarketingTeamPage } from '~/features/marketing/MarketingTeamPage';
 import { MarketingTeamLoadingShell } from '~/features/marketing/MarketingDeferredLoadingShells';
 import type { FundingBalanceRow, MarketingTeamOverviewStats, MarketingSquadOverview } from '~/features/marketing/types';
@@ -117,7 +118,7 @@ function computeMarketingTeamOverview(
   const mbMembers = teamMembers.filter((m) => m.role === 'MEDIA_BUYER');
   // All team members (MBs + HoMs) are "active" — only leaderboard entries
   // not in teamMembers are truly inactive/deactivated.
-  const activeMemberIds = new Set(teamMembers.map((m) => m.userId));
+  const activeMemberIds = new Set(teamMembers.filter((m) => m.isActive !== false).map((m) => m.userId));
 
   const totals = leaderboard.reduce(
     (acc, entry) => {
@@ -278,7 +279,7 @@ export async function loader({ request }: LoaderFunctionArgs) {
     return metrics
       ? {
           ...m,
-          userStatus: 'ACTIVE' as const,
+          userStatus: m.isActive === false ? ('INACTIVE' as const) : ('ACTIVE' as const),
           adSpend: metrics.adSpend,
           totalOrders: metrics.totalOrders,
           confirmedOrders: metrics.confirmedOrders,
@@ -295,12 +296,12 @@ export async function loader({ request }: LoaderFunctionArgs) {
           trueRoas: metrics.trueRoas,
           profitabilityScore: metrics.profitabilityScore,
         }
-      : { ...m, userStatus: 'ACTIVE' as const };
+      : { ...m, userStatus: m.isActive === false ? ('INACTIVE' as const) : ('ACTIVE' as const) };
   });
 
   // Add inactive MBs with orders in the period as rows so their data is visible.
   const inactiveMbRows: FundingBalanceRow[] = leaderboard
-    .filter((e) => !teamMemberIds.has(e.mediaBuyerId) && e.totalOrders > 0)
+    .filter((e) => !teamMemberIds.has(e.mediaBuyerId) && (e.totalOrders > 0 || e.totalSpend > 0))
     .map((e) => ({
       userId: e.mediaBuyerId,
       name: e.name,
@@ -328,6 +329,13 @@ export async function loader({ request }: LoaderFunctionArgs) {
     }));
   teamMembersWithMetrics.push(...inactiveMbRows);
 
+  // Staff filter (default Active). The overview strip above keeps every buyer,
+  // active or not, so team totals stay whole whichever rows are listed.
+  const staffStatus = parseStaffStatusParam(url.searchParams.get('staff'));
+  const listedMembers = teamMembersWithMetrics.filter((m) =>
+    matchesStaffStatus(m.userStatus !== 'INACTIVE', staffStatus),
+  );
+
   const SORT_BY_VALUES = new Set([
     'name',
     'balance',
@@ -354,13 +362,13 @@ export async function loader({ request }: LoaderFunctionArgs) {
         ? 'asc'
         : 'desc';
 
-  const unfilteredCount = teamMembersWithMetrics.length;
+  const unfilteredCount = listedMembers.length;
   const teamIdParam = (url.searchParams.get('teamId') ?? '').trim();
   const marketingTeamsRaw = bundle?.marketingTeams ?? [];
   const selectedTeam = marketingTeamsRaw.find((t) => t.id === teamIdParam) ?? null;
   const selectedTeamMemberIds = selectedTeam ? new Set(selectedTeam.memberIds) : null;
 
-  let afterSearch = teamMembersWithMetrics;
+  let afterSearch = listedMembers;
   if (selectedTeamMemberIds) {
     afterSearch = afterSearch.filter((m) => selectedTeamMemberIds.has(m.userId));
   }
@@ -447,7 +455,7 @@ export async function loader({ request }: LoaderFunctionArgs) {
   // Full id+name list for the Media Buyer SearchableSelect — derived from the
   // pre-search set so the dropdown shows every team member, not just whoever
   // happens to match the current `q` search.
-  const allMembersForFilter = teamMembersWithMetrics
+  const allMembersForFilter = listedMembers
     .map((m) => ({ id: m.userId, name: m.name }))
     .sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }));
 

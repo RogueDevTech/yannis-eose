@@ -3,6 +3,7 @@ import { CachedAwait } from '~/components/ui/cached-await';
 import { cachedClientLoader } from '~/lib/loader-cache';
 import { defer, type LoaderFunctionArgs, MetaFunction } from '@remix-run/node';
 import { apiRequest, getSessionCookie, requirePermission, defaultThisMonthRange } from '~/lib/api.server';
+import { parseStaffStatusParam, type StaffStatusFilter } from '@yannis/shared';
 import { CSLeaderboardPage } from '~/features/leaderboards/CSLeaderboardPage';
 import { CSLeaderboardLoadingShell } from '~/features/cs/CSDeferredLoadingShells';
 import type { CSLeaderboardEntry } from '~/features/cs/types';
@@ -38,8 +39,15 @@ export async function loader({ request }: LoaderFunctionArgs) {
   const leaderboardPeriodResolved = (periodAllTime ? 'all_time' : 'this_month') as 'this_month' | 'all_time';
   const filters = { startDate: startDate ?? '', endDate: endDate ?? '', periodAllTime };
 
-  const input: { period: 'this_month' | 'all_time'; startDate?: string; endDate?: string } = {
+  const staffStatus = parseStaffStatusParam(url.searchParams.get('staff'));
+  const input: {
+    period: 'this_month' | 'all_time';
+    startDate?: string;
+    endDate?: string;
+    staffStatus: StaffStatusFilter;
+  } = {
     period: leaderboardPeriodResolved,
+    staffStatus,
   };
   if (startDate) input.startDate = startDate;
   if (endDate) input.endDate = endDate;

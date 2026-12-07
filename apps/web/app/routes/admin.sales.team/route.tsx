@@ -4,6 +4,7 @@ import { cachedClientLoader } from '~/lib/loader-cache';
 import { defer, json, type ActionFunctionArgs, type LoaderFunctionArgs, MetaFunction } from '@remix-run/node';
 import { apiRequest, getSessionCookie, requirePermissionOrRoles, redirectIfUnauthorized, safeStatus } from '~/lib/api.server';
 import { extractApiErrorMessage } from '~/lib/api-error';
+import { matchesStaffStatus, parseStaffStatusParam } from '@yannis/shared';
 import type { CloserCountryGap } from '~/features/cs/CloserCountryGapsNotice';
 import { resolveMarketingDateFilters, buildLeaderboardInput } from '~/lib/marketing-pages.server';
 import { CSTeamPage } from '~/features/cs/CSTeamPage';
@@ -162,6 +163,26 @@ export async function loader({ request }: LoaderFunctionArgs) {
       leaderboardEntry: leaderboardById.get(m.id),
       isIdle: inactiveAgentIds.has(m.id),
     }));
+    // Deactivated closers who worked in the period: the team list only holds
+    // active accounts, so they come from the leaderboard (which returns them).
+    const listedIds = new Set(list.map((m) => m.id));
+    for (const e of leaderboard) {
+      if (e.isActive !== false || listedIds.has(e.agentId)) continue;
+      teamMembers.push({
+        id: e.agentId,
+        name: e.agentName,
+        role: 'CS_CLOSER',
+        branchMemberships: [],
+        workload: undefined,
+        leaderboardEntry: e,
+        isIdle: false,
+        isInactive: true,
+      });
+    }
+    // Staff filter (default Active). Team totals below still use the full
+    // leaderboard, so the overview counts every closer who worked.
+    const staffStatus = parseStaffStatusParam(url.searchParams.get('staff'));
+    const staffMembers = teamMembers.filter((m) => matchesStaffStatus(!m.isInactive, staffStatus));
 
     const q = (url.searchParams.get('q') ?? '').trim();
     const qLower = q.toLowerCase();
@@ -170,7 +191,7 @@ export async function loader({ request }: LoaderFunctionArgs) {
     const activityFilter = CS_ACTIVITY_FILTERS.has(activityRaw) ? activityRaw : 'ALL';
     const backlogFilter = CS_BACKLOG_FILTERS.has(backlogRaw) ? backlogRaw : 'ALL';
 
-    let filteredMembers = teamMembers;
+    let filteredMembers = staffMembers;
     if (qLower.length > 0) {
       filteredMembers = filteredMembers.filter((member) => {
         const branchText = (member.branchMemberships ?? [])
@@ -257,7 +278,7 @@ export async function loader({ request }: LoaderFunctionArgs) {
     const avgCallDuration =
       teamTotals.callsMade > 0 ? Math.round(teamTotals.totalCallDuration / teamTotals.callsMade) : null;
 
-    const unfilteredCount = teamMembers.length;
+    const unfilteredCount = staffMembers.length;
     const totalCount = filteredMembers.length;
 
     return {
