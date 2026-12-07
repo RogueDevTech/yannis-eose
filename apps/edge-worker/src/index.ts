@@ -315,8 +315,13 @@ interface CampaignConfig {
 
 // ── Constants ──────────────────────────────────────────────────
 
-const RATE_LIMIT_WINDOW_SECONDS = 300; // 5 minutes
-const RATE_LIMIT_MAX_REQUESTS = 5;
+const RATE_LIMIT_WINDOW_SECONDS = 300; // 5 minutes, fixed window (see checkRateLimit)
+// 30, not 5: one IP is often many real customers (Nigerian mobile carriers share
+// IPs) or a media buyer typing customers' orders on a hosted form. At 5, real
+// orders were rejected with 429, which is never buffered, so they were lost
+// (prod Nov 23 to Dec 7 2026: ~20 customers, most on "by shols" hosted forms).
+// Bots are stopped by the honeypot; repeat taps by the double-tap guard.
+const RATE_LIMIT_MAX_REQUESTS = 30;
 const RATE_LIMIT_CAPTCHA_THRESHOLD = 3; // After 3 submissions, require CAPTCHA
 const CIRCUIT_BREAKER_TIMEOUT_MS = 20000; // 20s production (slow API/cold start still completes; short timeout caused false "busy" after successful creates)
 const CIRCUIT_BREAKER_TIMEOUT_LOCAL_MS = 30000; // 30s for localhost (cold starts, slow DB)
@@ -513,7 +518,11 @@ type RateLimitResult = 'allowed' | 'captcha_required' | 'blocked';
 
 async function checkRateLimit(ip: string, env: Env): Promise<RateLimitResult> {
   if (!env.RATE_LIMIT_CACHE) return 'allowed'; // KV not bound (local dev)
-  const key = `rate:${ip}`;
+  // Fixed window: the key names its 5-minute slot. With one key per IP, every
+  // allowed submit re-wrote the TTL, so the window kept sliding forward and a
+  // steady typist never got back under the cap.
+  const windowSlot = Math.floor(Date.now() / (RATE_LIMIT_WINDOW_SECONDS * 1000));
+  const key = `rate:${ip}:${windowSlot}`;
   const current = await env.RATE_LIMIT_CACHE.get(key);
   const count = current ? parseInt(current, 10) : 0;
 
@@ -3820,7 +3829,7 @@ async function handleSubmission(request: Request, env: Env): Promise<Response> {
 
   // CAPTCHA path is intentionally disabled — we use a honeypot field for bot protection
   // instead (see step 1a). The rate limiter still hard-blocks at RATE_LIMIT_MAX_REQUESTS,
-  // so abusive IPs get 429 once they cross 5 submissions in 5 minutes. The intermediate
+  // so abusive IPs get 429 once they cross RATE_LIMIT_MAX_REQUESTS submissions in one 5-minute window. The intermediate
   // 'captcha_required' state now falls through to normal processing because we'd otherwise
   // have to ship a CAPTCHA widget, and we don't want to register for one. If you ever wire
   // up Turnstile or hCaptcha later, restore the verification block here.
