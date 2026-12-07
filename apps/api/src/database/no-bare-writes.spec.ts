@@ -14,7 +14,10 @@
  * Fix a failure by wrapping the write: `withActor(this.db, actor, (tx) => tx.insert(...))`,
  * with the caller's user, or `{ id: SYSTEM_ACTOR_ID }` for crons and webhooks.
  *
- * Static scan of apps/api/src (no DB), so it runs with the normal unit tests.
+ * Static scan of apps/api/src (no DB), so it runs with the normal unit tests. It is a
+ * tripwire for the two common patterns, not a proof: it does not see raw
+ * `this.db.execute(sql`UPDATE ...`)`, `this.pg.unsafe(...)`, writes on a `tx` from a
+ * bare `this.db.transaction(...)`, or writes through a local alias of the pool.
  */
 import { readdirSync, readFileSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';

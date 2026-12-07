@@ -146,8 +146,8 @@ export class CartOrdersService {
     // Cart orders that can't be attributed to a specific campaign/MB via Pass 1
     // or Pass 2 are left with media_buyer_id=NULL. This is correct — unattributed
     // is better than misattributed.
-    const total = ((r1 as unknown as { rowCount?: number })?.rowCount ?? 0)
-      + ((r2 as unknown as { rowCount?: number })?.rowCount ?? 0);
+    const total = ((r1 as unknown as { count?: number })?.count ?? 0)
+      + ((r2 as unknown as { count?: number })?.count ?? 0);
     if (total > 0) {
       this.logger.log(`Backfilled media_buyer_id/campaign_id on ${total} cart orders`);
     }
@@ -181,7 +181,7 @@ export class CartOrdersService {
       WHERE servicing_branch_id IS NULL
         AND COALESCE(currency_code, 'NGN') = 'NGN'
     `));
-    const backfilled = (result as unknown as { rowCount?: number })?.rowCount ?? 0;
+    const backfilled = (result as unknown as { count?: number })?.count ?? 0;
     if (backfilled > 0) {
       this.logger.log(`Set default Lagos branch on ${backfilled} unrouted NGN cart order(s)`);
     }

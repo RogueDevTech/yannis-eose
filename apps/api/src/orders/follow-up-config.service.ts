@@ -93,7 +93,7 @@ export class FollowUpConfigService implements OnApplicationBootstrap {
       SET status = 'REJECTED', updated_at = NOW()
       WHERE type = 'ORDER_STATUS_RETRACK' AND status = 'PENDING'
     `)).then((res) => {
-      const count = (res as unknown as { rowCount?: number }).rowCount ?? 0;
+      const count = (res as unknown as { count?: number }).count ?? 0;
       if (count > 0) this.logger.log(`Cancelled ${count} pending retrack permission requests (Finance now has direct access)`);
     }).catch(() => {});
 
@@ -124,7 +124,7 @@ export class FollowUpConfigService implements OnApplicationBootstrap {
         AND src.id = o.follow_up_source_order_id
         AND src.media_buyer_id IS NOT NULL
     `);
-    const count = (result as any)?.rowCount ?? (result as any)?.length ?? 0;
+    const count = (result as any)?.count ?? (result as any)?.length ?? 0;
     if (count > 0) {
       this.logger.log(`Backfilled MB attribution on ${count} graduated follow-up orders`);
     }
