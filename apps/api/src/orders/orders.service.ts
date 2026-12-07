@@ -273,6 +273,50 @@ function cartOrderStageLabel(status: string): string {
   }
 }
 
+/** Options for OrdersService.getStatusCounts. Every field is optional; omitted = no filter. */
+export interface OrderStatusCountsOptions {
+  mediaBuyerId?: string;
+  startDate?: string;
+  endDate?: string;
+  assignedCsId?: string;
+  logisticsLocationId?: string;
+  branchId?: string | null;
+  statuses?: Array<(typeof schema.orders.$inferSelect)['status']>;
+  supervisorScope?: OrdersAggregateSupervisorScope;
+  branchScope?: 'servicing' | 'marketing';
+  effectiveBranchIds?: string[] | null;
+  /** When true, count only follow-up orders. When false, exclude them. When undefined, count all. */
+  isFollowUp?: boolean;
+  /** When true, exclude offline-created orders from counts. Marketing surfaces pass true.
+   *  When 'include-imports', exclude offline but include import-source orders. */
+  excludeOffline?: boolean | 'include-imports';
+  /** When true, exclude graduated follow-up orders (is_follow_up=true).
+   *  Cart-graduated orders (order_source='online') are real MB sales and
+   *  remain unless excludeCartGraduated is also true. */
+  excludeGraduated?: boolean;
+  /** When true, also exclude cart-graduated orders (order_source='online').
+   *  CS funnel passes true (cart orders have their own strip). */
+  excludeCartGraduated?: boolean;
+  /** When true, only count offline orders (order_source='offline'). String overload scopes to any orderSource value. */
+  onlyOffline?: boolean | string;
+  /** Optional servicingBranchId filters to that servicing branch (for Logistics Orders page branch filter). */
+  servicingBranchId?: string;
+  /** Team filter: only count orders assigned to these user IDs. */
+  teamMemberIds?: string[];
+  /**
+   * When true, the Total strip logic: marketing orders (edge-form / NULL source)
+   * are counted at all statuses (full funnel), while non-marketing orders
+   * (offline, follow-up, cart, delivered_follow_up) only contribute their
+   * DELIVERED/REMITTED counts. This gives a "marketing + graduated" total.
+   */
+  onlyGraduateNonMarketing?: boolean;
+  /** Multi-currency filter — mirror the list's currency filter so strip == list. */
+  currencyCode?: string;
+  /** Multi-country data-scope (`ctx.effectiveCurrencyCodes`). Stacks on branch
+   *  scope. `null`/undefined = no country filter. See `countryScopeCondition`. */
+  effectiveCurrencyCodes?: string[] | null;
+}
+
 @Injectable()
 export class OrdersService {
   private readonly logger = new Logger(OrdersService.name);
@@ -9218,48 +9262,29 @@ export class OrdersService {
    * Optional startDate/endDate filter by orders.createdAt (when provided: counts = orders created in period).
    * `branchScope` — see `orderBranchScopeCondition`. Marketing viewers pass `'marketing'`.
    */
-  async getStatusCounts(
-    mediaBuyerId?: string,
-    startDate?: string,
-    endDate?: string,
-    assignedCsId?: string,
-    logisticsLocationId?: string,
-    branchId?: string | null,
-    statuses?: Array<(typeof schema.orders.$inferSelect)['status']>,
-    supervisorScope?: OrdersAggregateSupervisorScope,
-    branchScope: 'servicing' | 'marketing' = 'servicing',
-    effectiveBranchIds?: string[] | null,
-    /** When true, count only follow-up orders. When false, exclude them. When undefined, count all. */
-    isFollowUp?: boolean,
-    /** When true, exclude offline-created orders from counts. Marketing surfaces pass true.
-     *  When 'include-imports', exclude offline but include import-source orders. */
-    excludeOffline?: boolean | 'include-imports',
-    /** When true, exclude graduated follow-up orders (is_follow_up=true).
-     *  Cart-graduated orders (order_source='online') are real MB sales and
-     *  remain unless excludeCartGraduated is also true. */
-    excludeGraduated?: boolean,
-    /** When true, also exclude cart-graduated orders (order_source='online').
-     *  CS funnel passes true (cart orders have their own strip). */
-    excludeCartGraduated?: boolean,
-    /** When true, only count offline orders (order_source='offline'). String overload scopes to any orderSource value. */
-    onlyOffline?: boolean | string,
-    /** Optional servicingBranchId filters to that servicing branch (for Logistics Orders page branch filter). */
-    servicingBranchId?: string,
-    /** Team filter: only count orders assigned to these user IDs. */
-    teamMemberIds?: string[],
-    /**
-     * When true, the Total strip logic: marketing orders (edge-form / NULL source)
-     * are counted at all statuses (full funnel), while non-marketing orders
-     * (offline, follow-up, cart, delivered_follow_up) only contribute their
-     * DELIVERED/REMITTED counts. This gives a "marketing + graduated" total.
-     */
-    onlyGraduateNonMarketing?: boolean,
-    /** Multi-currency filter — mirror the list's currency filter so strip == list. */
-    currencyCode?: string,
-    /** Multi-country data-scope (`ctx.effectiveCurrencyCodes`). Stacks on branch
-     *  scope. `null`/undefined = no country filter. See `countryScopeCondition`. */
-    effectiveCurrencyCodes?: string[] | null,
-  ) {
+  async getStatusCounts(opts: OrderStatusCountsOptions = {}) {
+    const {
+      mediaBuyerId,
+      startDate,
+      endDate,
+      assignedCsId,
+      logisticsLocationId,
+      branchId,
+      statuses,
+      supervisorScope,
+      branchScope = 'servicing',
+      effectiveBranchIds,
+      isFollowUp,
+      excludeOffline,
+      excludeGraduated,
+      excludeCartGraduated,
+      onlyOffline,
+      servicingBranchId,
+      teamMemberIds,
+      onlyGraduateNonMarketing,
+      currencyCode,
+      effectiveCurrencyCodes,
+    } = opts;
     // Match orders.list: soft-deleted rows (deletedAt IS NOT NULL) must only
     // count under DELETED/CANCELLED, never inflate other status buckets.
     // Legacy CANCELLED is merged into DELETED post-query (CEO directive 2026-05-23).
@@ -9496,28 +9521,14 @@ export class OrdersService {
     logisticsDistributed: number;
     delivered: number;
   }> {
-    const counts = await this.getStatusCounts(
-      undefined,
+    const counts = await this.getStatusCounts({
       startDate,
       endDate,
-      undefined,
-      undefined,
       branchId,
-      undefined,
-      undefined,
-      'servicing',
+      branchScope: 'servicing',
       effectiveBranchIds,
-      undefined, // isFollowUp
-      undefined, // excludeOffline
-      undefined, // excludeGraduated
-      undefined, // excludeCartGraduated
-      undefined, // onlyOffline
-      undefined, // servicingBranchId
-      undefined, // teamMemberIds
-      undefined, // onlyGraduateNonMarketing
-      undefined, // currencyCode
       effectiveCurrencyCodes,
-    );
+    });
     // `volume` is the funnel's top-of-stack count. DELETED orders are editorial
     // removals (test/fake/mistake), never real business volume — exclude them.
     // `getStatusCounts` intentionally returns DELETED so the strip can show its

@@ -124,18 +124,13 @@ export async function executeTool(
         const startDate = (params.startDate as string) || monthStartStr();
         const endDate = (params.endDate as string) || todayStr();
         const branchId = (params.branchId as string) || ctx.branchId;
-        result = await services.ordersService.getStatusCounts(
-          undefined, // mediaBuyerId
+        result = await services.ordersService.getStatusCounts({
           startDate,
           endDate,
-          undefined, // assignedCsId
-          undefined, // logisticsLocationId
           branchId,
-          undefined, // statuses
-          undefined, // supervisorScope
-          'servicing', // branchScope
-          ctx.effectiveBranchIds,
-        );
+          branchScope: 'servicing',
+          effectiveBranchIds: ctx.effectiveBranchIds,
+        });
         break;
       }
 

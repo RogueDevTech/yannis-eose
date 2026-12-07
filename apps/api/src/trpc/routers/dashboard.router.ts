@@ -88,13 +88,44 @@ async function _ceoOverviewFetch(params: {
       : financeService!.getFastProfitReport(startDate, endDate).catch(() => null),
     (hasDateRange || isBranchScoped)
       // Marketing funnel: excludes offline, graduated follow-ups, AND cart-graduated orders.
-      ? ordersService!.getStatusCounts(undefined, startDate, endDate, undefined, undefined, branchId, undefined, undefined, 'marketing', effectiveBranchIds, false, 'include-imports', true, true).catch(logErr('statusCounts'))
+      ? ordersService!.getStatusCounts({
+        startDate,
+        endDate,
+        branchId,
+        branchScope: 'marketing',
+        effectiveBranchIds,
+        isFollowUp: false,
+        excludeOffline: 'include-imports',
+        excludeGraduated: true,
+        excludeCartGraduated: true,
+      }).catch(logErr('statusCounts'))
       : Promise.resolve(undefined),
     // CS funnel: servicing branch scope, excludes offline + graduated follow-up + cart orders.
-    ordersService!.getStatusCounts(undefined, startDate, endDate, undefined, undefined, branchId, undefined, undefined, 'servicing', effectiveBranchIds, false, 'include-imports', true, true).catch(logErr('csStatusCounts')),
+    ordersService!.getStatusCounts({
+      startDate,
+      endDate,
+      branchId,
+      branchScope: 'servicing',
+      effectiveBranchIds,
+      isFollowUp: false,
+      excludeOffline: 'include-imports',
+      excludeGraduated: true,
+      excludeCartGraduated: true,
+    }).catch(logErr('csStatusCounts')),
     ordersService!.getSupplementaryCounts(undefined, startDate, endDate, undefined, branchId, undefined, 'servicing', effectiveBranchIds).catch(() => ({ offlineCount: 0, offlineDeliveredCount: 0, duplicateCount: 0 })),
     // Offline orders — separate funnel on dashboard.
-    ordersService!.getStatusCounts(undefined, startDate, endDate, undefined, undefined, branchId, undefined, undefined, 'servicing', effectiveBranchIds, false, false, false, false, true).catch(logErr('offlineStatusCounts')),
+    ordersService!.getStatusCounts({
+      startDate,
+      endDate,
+      branchId,
+      branchScope: 'servicing',
+      effectiveBranchIds,
+      isFollowUp: false,
+      excludeOffline: false,
+      excludeGraduated: false,
+      excludeCartGraduated: false,
+      onlyOffline: true,
+    }).catch(logErr('offlineStatusCounts')),
     financeService!.getInvoiceSummary(branchId, effectiveBranchIds, { startDate, endDate }).catch(logErr('invoiceSummary')),
     marketingService!.getPerformanceMetrics(undefined, hasDateRange ? 'this_month' : 'all_time', startDate, endDate, branchId, undefined, undefined, effectiveBranchIds).catch(logErr('marketingMetrics')),
     hrService!.getPayoutSummary(effectiveBranchIds, { startDate, endDate }).catch(logErr('payoutSummary')),
@@ -111,20 +142,27 @@ async function _ceoOverviewFetch(params: {
     // orders (offline, follow-up graduated, cart graduated) only count at DELIVERED/REMITTED.
     // This prevents double-counting with the Cart/Follow-Up strips that count from
     // their own tables (cart_orders, follow_up_orders).
-    ordersService!.getStatusCounts(
-      undefined, startDate, endDate, undefined, undefined, branchId, undefined, undefined,
-      'servicing', effectiveBranchIds,
-      undefined, // isFollowUp
-      undefined, // excludeOffline
-      undefined, // excludeGraduated
-      undefined, // excludeCartGraduated
-      undefined, // onlyOffline
-      undefined, // servicingBranchId
-      undefined, // teamMemberIds
-      true,      // onlyGraduateNonMarketing — the key fix
-    ).catch(() => ({})),
+    ordersService!.getStatusCounts({
+      startDate,
+      endDate,
+      branchId,
+      branchScope: 'servicing',
+      effectiveBranchIds,
+      onlyGraduateNonMarketing: true, // the key fix
+    }).catch(() => ({})),
     // Delivered follow-up orders — separate funnel on dashboard.
-    ordersService!.getStatusCounts(undefined, startDate, endDate, undefined, undefined, branchId, undefined, undefined, 'servicing', effectiveBranchIds, false, false, false, false, 'delivered_follow_up').catch(() => ({})),
+    ordersService!.getStatusCounts({
+      startDate,
+      endDate,
+      branchId,
+      branchScope: 'servicing',
+      effectiveBranchIds,
+      isFollowUp: false,
+      excludeOffline: false,
+      excludeGraduated: false,
+      excludeCartGraduated: false,
+      onlyOffline: 'delivered_follow_up',
+    }).catch(() => ({})),
     // Per-source delivered breakdown for the Total Delivered info modal.
     ordersService!.getDeliveredBySource(startDate, endDate, branchId, effectiveBranchIds).catch(() => ({ delivered: {}, remitted: {} })),
   ]);
@@ -171,7 +209,15 @@ async function _ceoOverviewFetch(params: {
   if (hasDateRange || isBranchScoped) {
     statusCounts = (statusCountsWhenDated ?? {}) as Record<string, number>;
   } else {
-    const allTimeCounts = await ordersService!.getStatusCounts(undefined, undefined, undefined, undefined, undefined, branchId, undefined, undefined, 'marketing', effectiveBranchIds, false, 'include-imports', true, true).catch(logErr('statusCounts'));
+    const allTimeCounts = await ordersService!.getStatusCounts({
+      branchId,
+      branchScope: 'marketing',
+      effectiveBranchIds,
+      isFollowUp: false,
+      excludeOffline: 'include-imports',
+      excludeGraduated: true,
+      excludeCartGraduated: true,
+    }).catch(logErr('statusCounts'));
     statusCounts = (allTimeCounts ?? {}) as Record<string, number>;
   }
 
@@ -552,7 +598,17 @@ export const dashboardRouter = router({
     const fetchQuickOverview = async () => {
     const [todayCounts, supplementary, pendingApprovals, followUpCounts, cartOrdersCounts] = await Promise.all([
       // CS funnel — excludes offline + graduated follow-up + cart orders
-      ordersService!.getStatusCounts(undefined, startIso, endIso, undefined, undefined, ctx.currentBranchId, undefined, undefined, 'servicing', ctx.effectiveBranchIds, false, 'include-imports', true, true).catch(() => ({})),
+      ordersService!.getStatusCounts({
+        startDate: startIso,
+        endDate: endIso,
+        branchId: ctx.currentBranchId,
+        branchScope: 'servicing',
+        effectiveBranchIds: ctx.effectiveBranchIds,
+        isFollowUp: false,
+        excludeOffline: 'include-imports',
+        excludeGraduated: true,
+        excludeCartGraduated: true,
+      }).catch(() => ({})),
       ordersService!.getSupplementaryCounts(undefined, startIso, endIso, undefined, ctx.currentBranchId, undefined, 'servicing', ctx.effectiveBranchIds).catch(() => ({ offlineCount: 0, offlineDeliveredCount: 0, duplicateCount: 0 })),
       financeService!.countPendingApprovalRequests(ctx.effectiveBranchIds).catch(() => 0),
       getFollowUpConfigService().getFollowUpOrderStatusCounts(ctx.currentBranchId, undefined, startIso, endIso, ctx.effectiveBranchIds).catch(() => ({})),
