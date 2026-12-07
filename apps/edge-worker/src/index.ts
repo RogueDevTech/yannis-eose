@@ -2756,7 +2756,7 @@ function renderStandardField(
         : ['Lagos', 'Abuja (FCT)', 'Rivers', 'Oyo', 'Kano', 'Delta', 'Edo', 'Ogun', 'Anambra', 'Enugu', 'Kaduna', 'Imo', 'Abia', 'Kwara', 'Osun', 'Ondo', 'Ekiti', 'Bayelsa', 'Cross River', 'Akwa Ibom', 'Plateau', 'Benue', 'Nasarawa', 'Niger', 'Kogi', 'Taraba', 'Adamawa', 'Bauchi', 'Gombe', 'Borno', 'Yobe', 'Jigawa', 'Zamfara', 'Sokoto', 'Kebbi', 'Katsina', 'Ebonyi']
       ).map((o) => ({ value: o, label: o }));
       return `<label for="deliveryState">${escapeHtml(field.label)}${requiredField('deliveryState') ? ' <span class="required">*</span>' : ''}</label>
-      ${renderCustomDropdown('deliveryState', 'deliveryState', 'Select state...', stateOpts, { required: requiredField('deliveryState'), searchable: true })}`;
+      ${renderCustomDropdown('deliveryState', 'deliveryState', 'Select state...', stateOpts, { required: false, searchable: true })}`;
     }
     case 'deliveryAddress':
       return `<label for="deliveryAddress">${escapeHtml(field.label)}${requiredField('deliveryAddress') ? ' <span class="required">*</span>' : ''}</label>

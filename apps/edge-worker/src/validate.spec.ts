@@ -93,8 +93,11 @@ describe('validateSubmission', () => {
     expectError(validPayload({ deliveryAddress: '   ' }), 'Delivery address is required.');
   });
 
-  it('rejects a missing delivery state', () => {
-    expectError(validPayload({ deliveryState: undefined }), 'Delivery state is required.');
+  it('accepts a missing delivery state (the API fills in the country main state)', () => {
+    for (const deliveryState of [undefined, '', '   ']) {
+      const result = validateSubmission(validPayload({ deliveryState }));
+      expect(result.valid).toBe(true);
+    }
   });
 
   it('rejects PAY_ONLINE without an email', () => {

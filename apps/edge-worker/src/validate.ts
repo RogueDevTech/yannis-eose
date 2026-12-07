@@ -98,15 +98,15 @@ export function validateSubmission(body: unknown): { valid: true; data: Submissi
     unitPrice: String(item['unitPrice']),
   }));
 
-  // Delivery address and state are always required (CEO directive 2026-05-26).
+  // Delivery address is always required (CEO directive 2026-05-26).
   const deliveryAddress = typeof b['deliveryAddress'] === 'string' ? (b['deliveryAddress'] as string).trim() : '';
   if (!deliveryAddress) {
     return { valid: false, error: 'Delivery address is required.' };
   }
-  const deliveryState = typeof b['deliveryState'] === 'string' ? (b['deliveryState'] as string).trim() : '';
-  if (!deliveryState) {
-    return { valid: false, error: 'Delivery state is required.' };
-  }
+  // Delivery state never blocks a submit (owner decision 2026-12-07): when the
+  // customer did not choose one, orders.create fills in the country's main
+  // state (Nigeria = Lagos) and leaves CS a note to confirm it. Blocking here
+  // sent ~283 customers in two weeks to Carts.
 
   const paymentMethod = typeof b['paymentMethod'] === 'string' && (b['paymentMethod'] === 'PAY_ON_DELIVERY' || b['paymentMethod'] === 'PAY_ONLINE')
     ? b['paymentMethod']
