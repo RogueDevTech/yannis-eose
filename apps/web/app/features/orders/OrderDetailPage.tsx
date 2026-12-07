@@ -5022,7 +5022,9 @@ function EditOrderDetailsModal({
         <TextInput
           label="Customer email"
           name="customerEmail"
-          type="email"
+          type="text"
+          inputMode="email"
+          autoComplete="email"
           value={customerEmail}
           onChange={(e) => setCustomerEmail(e.target.value)}
           placeholder="Optional"
