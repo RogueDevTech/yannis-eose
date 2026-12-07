@@ -5663,7 +5663,9 @@ export class LogisticsService implements OnModuleInit {
         COALESCE(SUM(CASE WHEN sm.movement_type = 'WRITE_OFF' THEN ABS(sm.quantity) ELSE 0 END), 0)::int AS "writtenOff",
         COALESCE(SUM(CASE WHEN sm.movement_type = 'DISPATCH' THEN ABS(sm.quantity) ELSE 0 END), 0)::int AS "dispatched"
       FROM stock_movements sm
-      INNER JOIN logistics_locations ll ON ll.id = COALESCE(sm.from_location_id, sm.to_location_id)
+      -- A movement belongs to the location it happened at. TRANSFER_IN rows carry both ends
+      -- (from = sender), so they belong to the receiving location, not the sender.
+      INNER JOIN logistics_locations ll ON ll.id = (CASE WHEN sm.movement_type = 'TRANSFER_IN' THEN sm.to_location_id ELSE COALESCE(sm.from_location_id, sm.to_location_id) END)
       LEFT JOIN logistics_locations ll_from ON ll_from.id = sm.from_location_id
       LEFT JOIN logistics_locations ll_to ON ll_to.id = sm.to_location_id
       WHERE sm.movement_type IN ('INTAKE','TRANSFER_IN','RESTOCK','DELIVERY','TRANSFER_OUT','ADJUSTMENT','WRITE_OFF','DISPATCH')
@@ -5999,7 +6001,7 @@ export class LogisticsService implements OnModuleInit {
       locationId: string; received: number; sold: number; transferredOut: number; adjusted: number; writtenOff: number; dispatched: number;
     }>(sql`
       SELECT
-        COALESCE(sm.from_location_id, sm.to_location_id) AS "locationId",
+        (CASE WHEN sm.movement_type = 'TRANSFER_IN' THEN sm.to_location_id ELSE COALESCE(sm.from_location_id, sm.to_location_id) END) AS "locationId",
         COALESCE(SUM(CASE WHEN sm.movement_type IN ('INTAKE','TRANSFER_IN','RESTOCK') THEN ABS(sm.quantity) ELSE 0 END), 0)::int AS "received",
         COALESCE(SUM(CASE WHEN sm.movement_type = 'DELIVERY' THEN ABS(sm.quantity) ELSE 0 END), 0)::int AS "sold",
         COALESCE(SUM(CASE WHEN sm.movement_type = 'TRANSFER_OUT' THEN ABS(sm.quantity) ELSE 0 END), 0)::int AS "transferredOut",
@@ -6009,7 +6011,7 @@ export class LogisticsService implements OnModuleInit {
       FROM stock_movements sm
       WHERE sm.movement_type IN ('INTAKE','TRANSFER_IN','RESTOCK','DELIVERY','TRANSFER_OUT','ADJUSTMENT','WRITE_OFF','DISPATCH')
         ${productId ? sql`AND sm.product_id = ${productId}::uuid` : sql``}
-      GROUP BY COALESCE(sm.from_location_id, sm.to_location_id)
+      GROUP BY (CASE WHEN sm.movement_type = 'TRANSFER_IN' THEN sm.to_location_id ELSE COALESCE(sm.from_location_id, sm.to_location_id) END)
     `);
     const reconByLoc = new Map<string, { received: number; sold: number; transferredOut: number; adjusted: number; writtenOff: number; dispatched: number }>();
     for (const r of reconRows) if (r.locationId) reconByLoc.set(r.locationId, r);
