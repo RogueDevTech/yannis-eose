@@ -139,4 +139,17 @@ describe.skipIf(!url)('history table drift', () => {
     `;
     expectExactly(rows.map((r) => `${r.table_name}.${r.column_name}`), KNOWN_NOT_NULL, 'NOT NULL history columns');
   });
+
+  it('history tables have no unique index (one row per old version, same id many times)', async () => {
+    const rows = await sql<{ index_name: string }[]>`
+      SELECT i.relname AS index_name
+      FROM pg_index x
+      JOIN pg_class t ON t.oid = x.indrelid
+      JOIN pg_class i ON i.oid = x.indexrelid
+      WHERE t.relnamespace = 'public'::regnamespace
+        AND t.relname LIKE '%\\_history'
+        AND x.indisunique
+    `;
+    expect(rows.map((r) => r.index_name), 'Drop it: the second edit of a row fails on it (see 0364)').toEqual([]);
+  });
 });
