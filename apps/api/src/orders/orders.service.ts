@@ -4413,14 +4413,16 @@ export class OrdersService {
     }
 
     // 6. Timeline event — record that this order was recovered from an abandoned cart.
-    await this.db.insert(schema.orderTimelineEvents).values({
-      orderId: result.id,
-      eventType: 'ORDER_RESTORED' as const,
-      actorId,
-      actorName: null,
-      description: `Order recovered from abandoned cart.`,
-      metadata: { cartId, customerName: cart.customerName },
-      branchId: null,
+    await withActor(this.db, { id: actorId }, async (tx) => {
+      await tx.insert(schema.orderTimelineEvents).values({
+        orderId: result.id!,
+        eventType: 'ORDER_RESTORED' as const,
+        actorId,
+        actorName: null,
+        description: `Order recovered from abandoned cart.`,
+        metadata: { cartId, customerName: cart.customerName },
+        branchId: null,
+      });
     });
 
     return { id: result.id };
@@ -10365,9 +10367,7 @@ export class OrdersService {
         )
         .returning();
 
-    const released = actorId
-      ? await withActor(this.db, { id: actorId }, run)
-      : await run(this.db);
+    const released = await withActor(this.db, { id: actorId ?? SYSTEM_ACTOR_ID }, run);
 
     return { releasedCount: released.length };
   }
@@ -10950,10 +10950,12 @@ export class OrdersService {
     const targetAgent = available[0];
     if (!targetAgent) return false;
 
-    await this.db
-      .update(schema.orders)
-      .set({ assignedCsId: targetAgent.agentId, status: 'CS_ASSIGNED', updatedAt: new Date() })
-      .where(eq(schema.orders.id, orderId));
+    await withActor(this.db, { id: SYSTEM_ACTOR_ID }, async (tx) => {
+      await tx
+        .update(schema.orders)
+        .set({ assignedCsId: targetAgent.agentId, status: 'CS_ASSIGNED', updatedAt: new Date() })
+        .where(eq(schema.orders.id, orderId));
+    });
 
     this.events.emitToUser(targetAgent.agentId, 'order:assigned', { orderId });
     this.events.emitToRoom('cs-all', 'order:assigned', { orderId }, servicingBranchId ?? null);
@@ -12560,10 +12562,12 @@ export class OrdersService {
 
         if (sent >= MAX_REMINDERS) {
           // Max reminders reached — clear the callback so cron stops picking it up.
-          await this.db
-            .update(schema.orders)
-            .set({ callbackScheduledAt: null })
-            .where(eq(schema.orders.id, order.id));
+          await withActor(this.db, { id: SYSTEM_ACTOR_ID }, async (tx) => {
+            await tx
+              .update(schema.orders)
+              .set({ callbackScheduledAt: null })
+              .where(eq(schema.orders.id, order.id));
+          });
           await this.redis.del(counterKey);
           continue;
         }
@@ -14161,32 +14165,36 @@ export class OrdersService {
     assignmentMode?: 'EQUAL' | 'MANUAL';
   }) {
     const mode = input.assignmentMode ?? 'MANUAL';
-    const [batch] = await this.db
-      .insert(schema.followUpBatches)
-      .values({
-        name: input.name,
-        source: input.source,
-        branchId: input.branchId ?? null,
-        createdById: input.createdById,
-        orderCount: input.items.length,
-        groupId: input.groupId ?? null,
-        assignmentMode: mode,
-      })
-      .returning({ id: schema.followUpBatches.id });
+    const actor = { id: input.createdById };
+    const batch = await withActor(this.db, actor, async (tx) => {
+      const [created] = await tx
+        .insert(schema.followUpBatches)
+        .values({
+          name: input.name,
+          source: input.source,
+          branchId: input.branchId ?? null,
+          createdById: input.createdById,
+          orderCount: input.items.length,
+          groupId: input.groupId ?? null,
+          assignmentMode: mode,
+        })
+        .returning({ id: schema.followUpBatches.id });
 
-    if (input.items.length > 0) {
-      await this.db.insert(schema.followUpBatchItems).values(
-        input.items.map((item) => ({
-          batchId: batch!.id,
-          orderId: item.orderId,
-          originalStatus: item.originalStatus,
-        })),
-      );
-    }
+      if (input.items.length > 0) {
+        await tx.insert(schema.followUpBatchItems).values(
+          input.items.map((item) => ({
+            batchId: created!.id,
+            orderId: item.orderId,
+            originalStatus: item.originalStatus,
+          })),
+        );
+      }
+      return created;
+    });
 
     // Auto-assign if mode is EQUAL and a group is set
     if (mode === 'EQUAL' && input.groupId) {
-      await this.autoAssignBatchItems(batch!.id, input.groupId);
+      await this.autoAssignBatchItems(batch!.id, input.groupId, actor);
     }
 
     return batch!;
@@ -14448,7 +14456,7 @@ export class OrdersService {
    * (not originals), we soft-delete untouched copies and keep worked ones.
    * Original orders are NEVER touched.
    */
-  async deleteFollowUpBatch(batchId: string) {
+  async deleteFollowUpBatch(batchId: string, actor: { id: string }) {
     const [batch] = await this.db
       .select()
       .from(schema.followUpBatches)
@@ -14492,10 +14500,12 @@ export class OrdersService {
     // Worked copies stay as-is — work remains with the closer
 
     // Mark batch as REVERTED
-    await this.db
-      .update(schema.followUpBatches)
-      .set({ status: 'REVERTED' })
-      .where(eq(schema.followUpBatches.id, batchId));
+    await withActor(this.db, actor, async (tx) => {
+      await tx
+        .update(schema.followUpBatches)
+        .set({ status: 'REVERTED' })
+        .where(eq(schema.followUpBatches.id, batchId));
+    });
 
     return { deleted: untouched.length, kept: worked.length };
   }
@@ -14503,77 +14513,88 @@ export class OrdersService {
   // ── Follow-Up Groups ────────────────────────────────────────
 
   async createFollowUpGroup(input: { name: string; memberIds: string[]; createdById: string }) {
-    const [group] = await this.db
-      .insert(schema.followUpGroups)
-      .values({ name: input.name, createdById: input.createdById })
-      .returning({ id: schema.followUpGroups.id, name: schema.followUpGroups.name });
+    const group = await withActor(this.db, { id: input.createdById }, async (tx) => {
+      const [created] = await tx
+        .insert(schema.followUpGroups)
+        .values({ name: input.name, createdById: input.createdById })
+        .returning({ id: schema.followUpGroups.id, name: schema.followUpGroups.name });
 
-    if (input.memberIds.length > 0) {
-      await this.db.insert(schema.followUpGroupMembers).values(
-        input.memberIds.map((userId) => ({ groupId: group!.id, userId })),
-      );
-    }
+      if (input.memberIds.length > 0) {
+        await tx.insert(schema.followUpGroupMembers).values(
+          input.memberIds.map((userId) => ({ groupId: created!.id, userId })),
+        );
+      }
+      return created;
+    });
 
     return { ...group!, memberCount: input.memberIds.length };
   }
 
-  async updateFollowUpGroup(groupId: string, input: { name?: string; memberIds?: string[] }) {
-    if (input.name) {
-      await this.db
-        .update(schema.followUpGroups)
-        .set({ name: input.name, updatedAt: new Date() })
-        .where(eq(schema.followUpGroups.id, groupId));
-    }
-
-    if (input.memberIds !== undefined) {
-      // Replace all members
-      await this.db.delete(schema.followUpGroupMembers).where(eq(schema.followUpGroupMembers.groupId, groupId));
-      if (input.memberIds.length > 0) {
-        await this.db.insert(schema.followUpGroupMembers).values(
-          input.memberIds.map((userId) => ({ groupId, userId })),
-        );
+  async updateFollowUpGroup(groupId: string, input: { name?: string; memberIds?: string[] }, actor: { id: string }) {
+    await withActor(this.db, actor, async (tx) => {
+      if (input.name) {
+        await tx
+          .update(schema.followUpGroups)
+          .set({ name: input.name, updatedAt: new Date() })
+          .where(eq(schema.followUpGroups.id, groupId));
       }
-    }
+
+      if (input.memberIds !== undefined) {
+        // Replace all members
+        await tx.delete(schema.followUpGroupMembers).where(eq(schema.followUpGroupMembers.groupId, groupId));
+        if (input.memberIds.length > 0) {
+          await tx.insert(schema.followUpGroupMembers).values(
+            input.memberIds.map((userId) => ({ groupId, userId })),
+          );
+        }
+      }
+    });
 
     return { success: true };
   }
 
-  async deleteFollowUpGroup(groupId: string, transferTo?: { branchId?: string; groupId?: string }) {
+  async deleteFollowUpGroup(
+    groupId: string,
+    transferTo: { branchId?: string; groupId?: string } | undefined,
+    actor: { id: string },
+  ) {
     // Check if any rules target this group
     const rulesUsingGroup = await this.db
       .select({ id: schema.followUpRules.id })
       .from(schema.followUpRules)
       .where(eq(schema.followUpRules.targetGroupId, groupId));
 
-    if (rulesUsingGroup.length > 0) {
-      if (transferTo?.branchId) {
-        // Transfer rules to target a branch instead
-        await this.db
-          .update(schema.followUpRules)
-          .set({ targetGroupId: null, targetBranchId: transferTo.branchId })
-          .where(eq(schema.followUpRules.targetGroupId, groupId));
-      } else if (transferTo?.groupId) {
-        // Transfer rules to another group
-        await this.db
-          .update(schema.followUpRules)
-          .set({ targetGroupId: transferTo.groupId })
-          .where(eq(schema.followUpRules.targetGroupId, groupId));
-      } else {
-        // Clear the group target — rules become "All branches"
-        await this.db
-          .update(schema.followUpRules)
-          .set({ targetGroupId: null, targetBranchId: null })
-          .where(eq(schema.followUpRules.targetGroupId, groupId));
+    await withActor(this.db, actor, async (tx) => {
+      if (rulesUsingGroup.length > 0) {
+        if (transferTo?.branchId) {
+          // Transfer rules to target a branch instead
+          await tx
+            .update(schema.followUpRules)
+            .set({ targetGroupId: null, targetBranchId: transferTo.branchId })
+            .where(eq(schema.followUpRules.targetGroupId, groupId));
+        } else if (transferTo?.groupId) {
+          // Transfer rules to another group
+          await tx
+            .update(schema.followUpRules)
+            .set({ targetGroupId: transferTo.groupId })
+            .where(eq(schema.followUpRules.targetGroupId, groupId));
+        } else {
+          // Clear the group target — rules become "All branches"
+          await tx
+            .update(schema.followUpRules)
+            .set({ targetGroupId: null, targetBranchId: null })
+            .where(eq(schema.followUpRules.targetGroupId, groupId));
+        }
       }
-    }
 
-    // Clear group reference on any batches
-    await this.db
-      .update(schema.followUpBatches)
-      .set({ groupId: null })
-      .where(eq(schema.followUpBatches.groupId, groupId));
+      // Clear group reference on any batches
+      await tx
+        .update(schema.followUpBatches)
+        .set({ groupId: null })
+        .where(eq(schema.followUpBatches.groupId, groupId));
 
-    await this.db.delete(schema.followUpGroups).where(eq(schema.followUpGroups.id, groupId));
+      await tx.delete(schema.followUpGroups).where(eq(schema.followUpGroups.id, groupId));
+    });
     return { success: true };
   }
 
@@ -14670,7 +14691,7 @@ export class OrdersService {
   }
 
   /** Auto-assign batch items equally to group members (round-robin). */
-  async autoAssignBatchItems(batchId: string, groupId: string) {
+  async autoAssignBatchItems(batchId: string, groupId: string, actor: { id: string }) {
     const members = await this.db
       .select({ userId: schema.followUpGroupMembers.userId })
       .from(schema.followUpGroupMembers)
@@ -14689,21 +14710,23 @@ export class OrdersService {
     // Round-robin assignment
     for (let i = 0; i < items.length; i++) {
       const member = members[i % members.length]!;
-      await this.db
-        .update(schema.followUpBatchItems)
-        .set({ assignedCsId: member.userId })
-        .where(eq(schema.followUpBatchItems.id, items[i]!.id));
+      await withActor(this.db, actor, async (tx) => {
+        await tx
+          .update(schema.followUpBatchItems)
+          .set({ assignedCsId: member.userId })
+          .where(eq(schema.followUpBatchItems.id, items[i]!.id));
 
-      // Also set assignedCsId on the order itself so CS sees it in their queue
-      await this.db
-        .update(schema.orders)
-        .set({ assignedCsId: member.userId, status: 'CS_ASSIGNED' })
-        .where(eq(schema.orders.id, items[i]!.orderId));
+        // Also set assignedCsId on the order itself so CS sees it in their queue
+        await tx
+          .update(schema.orders)
+          .set({ assignedCsId: member.userId, status: 'CS_ASSIGNED' })
+          .where(eq(schema.orders.id, items[i]!.orderId));
+      });
     }
   }
 
   /** Manually assign a batch item to a CS closer. */
-  async assignBatchItem(batchItemId: string, csCloserId: string) {
+  async assignBatchItem(batchItemId: string, csCloserId: string, actor: { id: string }) {
     const [item] = await this.db
       .select({ id: schema.followUpBatchItems.id, orderId: schema.followUpBatchItems.orderId })
       .from(schema.followUpBatchItems)
@@ -14711,21 +14734,23 @@ export class OrdersService {
       .limit(1);
     if (!item) throw new TRPCError({ code: 'NOT_FOUND', message: 'Batch item not found' });
 
-    await this.db
-      .update(schema.followUpBatchItems)
-      .set({ assignedCsId: csCloserId })
-      .where(eq(schema.followUpBatchItems.id, batchItemId));
+    await withActor(this.db, actor, async (tx) => {
+      await tx
+        .update(schema.followUpBatchItems)
+        .set({ assignedCsId: csCloserId })
+        .where(eq(schema.followUpBatchItems.id, batchItemId));
 
-    await this.db
-      .update(schema.orders)
-      .set({ assignedCsId: csCloserId, status: 'CS_ASSIGNED' })
-      .where(eq(schema.orders.id, item.orderId));
+      await tx
+        .update(schema.orders)
+        .set({ assignedCsId: csCloserId, status: 'CS_ASSIGNED' })
+        .where(eq(schema.orders.id, item.orderId));
+    });
 
     return { success: true };
   }
 
   /** Bulk assign batch items to CS closers (round-robin across provided closerIds). */
-  async bulkAssignBatchItems(itemIds: string[], csCloserIds: string[]) {
+  async bulkAssignBatchItems(itemIds: string[], csCloserIds: string[], actor: { id: string }) {
     if (csCloserIds.length === 0) throw new TRPCError({ code: 'BAD_REQUEST', message: 'No closers provided' });
 
     const items = await this.db
@@ -14735,15 +14760,17 @@ export class OrdersService {
 
     for (let i = 0; i < items.length; i++) {
       const closerId = csCloserIds[i % csCloserIds.length]!;
-      await this.db
-        .update(schema.followUpBatchItems)
-        .set({ assignedCsId: closerId })
-        .where(eq(schema.followUpBatchItems.id, items[i]!.id));
+      await withActor(this.db, actor, async (tx) => {
+        await tx
+          .update(schema.followUpBatchItems)
+          .set({ assignedCsId: closerId })
+          .where(eq(schema.followUpBatchItems.id, items[i]!.id));
 
-      await this.db
-        .update(schema.orders)
-        .set({ assignedCsId: closerId, status: 'CS_ASSIGNED' })
-        .where(eq(schema.orders.id, items[i]!.orderId));
+        await tx
+          .update(schema.orders)
+          .set({ assignedCsId: closerId, status: 'CS_ASSIGNED' })
+          .where(eq(schema.orders.id, items[i]!.orderId));
+      });
     }
 
     return { succeeded: items.length };

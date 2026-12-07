@@ -2899,8 +2899,8 @@ export const ordersRouter = router({
 
   deleteFollowUpBatch: permissionProcedure('orders.followUp')
     .input(z.object({ batchId: z.string().uuid() }))
-    .mutation(async ({ input }) => {
-      const result = await getOrdersService().deleteFollowUpBatch(input.batchId);
+    .mutation(async ({ input, ctx }) => {
+      const result = await getOrdersService().deleteFollowUpBatch(input.batchId, ctx.user);
       await invalidateOrdersAggregatesCache();
       return result;
     }),
@@ -2925,11 +2925,11 @@ export const ordersRouter = router({
       name: z.string().min(1).max(200).optional(),
       memberIds: z.array(z.string().uuid()).max(100).optional(),
     }))
-    .mutation(async ({ input }) => {
+    .mutation(async ({ input, ctx }) => {
       return getOrdersService().updateFollowUpGroup(input.groupId, {
         name: input.name,
         memberIds: input.memberIds,
-      });
+      }, ctx.user);
     }),
 
   deleteFollowUpGroup: permissionProcedure('orders.followUp')
@@ -2938,11 +2938,11 @@ export const ordersRouter = router({
       transferToBranchId: z.string().uuid().optional(),
       transferToGroupId: z.string().uuid().optional(),
     }))
-    .mutation(async ({ input }) => {
+    .mutation(async ({ input, ctx }) => {
       return getOrdersService().deleteFollowUpGroup(input.groupId, {
         branchId: input.transferToBranchId,
         groupId: input.transferToGroupId,
-      });
+      }, ctx.user);
     }),
 
   listFollowUpGroups: permissionProcedure('orders.followUp')
@@ -2961,8 +2961,8 @@ export const ordersRouter = router({
       batchItemId: z.string().uuid(),
       csCloserId: z.string().uuid(),
     }))
-    .mutation(async ({ input }) => {
-      return getOrdersService().assignBatchItem(input.batchItemId, input.csCloserId);
+    .mutation(async ({ input, ctx }) => {
+      return getOrdersService().assignBatchItem(input.batchItemId, input.csCloserId, ctx.user);
     }),
 
   bulkAssignBatchItems: permissionProcedure('orders.followUp')
@@ -2970,8 +2970,8 @@ export const ordersRouter = router({
       itemIds: z.array(z.string().uuid()).min(1).max(2000),
       csCloserIds: z.array(z.string().uuid()).min(1).max(50),
     }))
-    .mutation(async ({ input }) => {
-      return getOrdersService().bulkAssignBatchItems(input.itemIds, input.csCloserIds);
+    .mutation(async ({ input, ctx }) => {
+      return getOrdersService().bulkAssignBatchItems(input.itemIds, input.csCloserIds, ctx.user);
     }),
 
   // ── Follow-Up Config (Admin only) ─────────────────────────────────

@@ -8,6 +8,7 @@ import type { ListCartOrdersInput, UpdateCartOrderInput, CreateCartOrderRoutingR
 import { DRIZZLE, PG_CLIENT_RAW } from '../database/database.module';
 import type postgres from 'postgres';
 import { withActor } from '../common/db/with-actor';
+import { unsafeWithActor, uuidListLiteral } from '../common/db/unsafe-with-actor';
 import {
   cartRealOrderMatchesQuery,
   CART_SESSION_WINDOW_SQL,
@@ -163,23 +164,23 @@ export class CartOrdersService {
     // NGN scope + rename (it runs idempotently on boot). The currency-scoping of
     // this rule is thus owned by 0337, not the seeder. `updated_at`/`created_at`
     // default in-DB.
-    await this.db.execute(sql`
+    await withActor(this.db, { id: SYSTEM_ACTOR_ID }, (tx) => tx.execute(sql`
       INSERT INTO cart_order_routing_rules (id, name, source_branch_id, target_branch_id, priority, enabled)
       VALUES (${RULE_ID}, 'NGN carts → Lagos', NULL, ${LAGOS_BRANCH_ID}, 10, true)
       ON CONFLICT (id) DO NOTHING
-    `);
+    `));
     // NOTE: the previous per-boot backfill that force-moved EVERY cart order to
     // Lagos was REMOVED — it would clobber the servicing branch of non-NGN carts
     // (and any cart correctly routed by a country rule) on every restart. Cart
     // servicing branch is now set once at pull time by resolveRoutingBranch,
     // which honours currency-scoped rules. Only NULL (never-routed) carts are
     // given the NGN default, and only when they are NGN.
-    const result = await this.db.execute(sql`
+    const result = await withActor(this.db, { id: SYSTEM_ACTOR_ID }, (tx) => tx.execute(sql`
       UPDATE cart_orders
       SET servicing_branch_id = ${LAGOS_BRANCH_ID}, updated_at = now()
       WHERE servicing_branch_id IS NULL
         AND COALESCE(currency_code, 'NGN') = 'NGN'
-    `);
+    `));
     const backfilled = (result as unknown as { rowCount?: number })?.rowCount ?? 0;
     if (backfilled > 0) {
       this.logger.log(`Set default Lagos branch on ${backfilled} unrouted NGN cart order(s)`);
@@ -194,7 +195,9 @@ export class CartOrdersService {
    */
   async backfillMissingCartOrderItems(): Promise<number> {
     // Use pg.unsafe() to bypass Drizzle — simple protocol avoids trigger conflict.
-    const result = await this.pg.unsafe(`
+    // RETURNING id: the system-actor prefix makes this a two-statement query, whose
+    // command count postgres.js does not report reliably, so count returned rows.
+    const insertedRows = await unsafeWithActor<{ id: string }>(this.pg, { id: SYSTEM_ACTOR_ID }, `
       INSERT INTO cart_order_items (id, cart_order_id, product_id, quantity, unit_price, offer_label)
       SELECT
         uuidv7(), co.id, ca.product_id, COALESCE(ca.quantity, 1),
@@ -217,11 +220,12 @@ export class CartOrdersService {
         -- unit_price is NOT NULL: skip unpriced carts instead of aborting the
         -- batch or booking them free. They are retried once the catalog is priced.
         AND ${CART_LINE_PRICE_SQL} IS NOT NULL
+      RETURNING id
     `);
-    const inserted = result.count ?? 0;
+    const inserted = insertedRows.length;
     if (inserted > 0) {
       this.logger.log(`Backfilled ${inserted} missing cart_order_items from source carts`);
-      await this.pg.unsafe(`
+      await unsafeWithActor(this.pg, { id: SYSTEM_ACTOR_ID }, `
         UPDATE cart_orders co
         SET total_amount = sub.line_total, updated_at = now()
         FROM (
@@ -1585,18 +1589,20 @@ export class CartOrdersService {
     // autoCreateInvoiceForCartOrder above and the orders/follow-up builders.
     const totalAmount = gradItems.reduce((sum, it) => sum + Number(it.unitPrice), 0);
 
-    await this.db.insert(schema.invoices).values({
-      orderId,
-      recipientInfo: {
-        name: order.customerName,
-        address: order.customerAddress ?? undefined,
-      },
-      lineItems,
-      taxRate: null,
-      totalAmount: totalAmount.toFixed(2),
-      dueDate: null,
-      status: 'DRAFT',
-    }).onConflictDoNothing();
+    await withActor(this.db, { id: SYSTEM_ACTOR_ID }, async (tx) => {
+      await tx.insert(schema.invoices).values({
+        orderId,
+        recipientInfo: {
+          name: order.customerName,
+          address: order.customerAddress ?? undefined,
+        },
+        lineItems,
+        taxRate: null,
+        totalAmount: totalAmount.toFixed(2),
+        dueDate: null,
+        status: 'DRAFT',
+      }).onConflictDoNothing();
+    });
     return true;
   }
 
@@ -1662,10 +1668,12 @@ export class CartOrdersService {
           this.logger.warn(
             `Cart order ${cartOrderId} skipped graduation: duplicate delivery found (order ${dupeMatch.id}) for same phone+product+amount`,
           );
-          await this.db
-            .update(schema.cartOrders)
-            .set({ status: 'CONVERTED' })
-            .where(eq(schema.cartOrders.id, cartOrderId));
+          await withActor(this.db, { id: SYSTEM_ACTOR_ID }, async (tx) => {
+            await tx
+              .update(schema.cartOrders)
+              .set({ status: 'CONVERTED' })
+              .where(eq(schema.cartOrders.id, cartOrderId));
+          });
           return;
         }
 
@@ -1688,10 +1696,12 @@ export class CartOrdersService {
           this.logger.warn(
             `Cart order ${cartOrderId} skipped graduation: duplicate follow-up order found (${existingFu.id}) for same phone+product`,
           );
-          await this.db
-            .update(schema.cartOrders)
-            .set({ status: 'CONVERTED' })
-            .where(eq(schema.cartOrders.id, cartOrderId));
+          await withActor(this.db, { id: SYSTEM_ACTOR_ID }, async (tx) => {
+            await tx
+              .update(schema.cartOrders)
+              .set({ status: 'CONVERTED' })
+              .where(eq(schema.cartOrders.id, cartOrderId));
+          });
           return;
         }
 
@@ -1716,10 +1726,12 @@ export class CartOrdersService {
           this.logger.warn(
             `Cart order ${cartOrderId} skipped graduation: duplicate cart order found (${existingCo.id}) for same phone+product`,
           );
-          await this.db
-            .update(schema.cartOrders)
-            .set({ status: 'CONVERTED' })
-            .where(eq(schema.cartOrders.id, cartOrderId));
+          await withActor(this.db, { id: SYSTEM_ACTOR_ID }, async (tx) => {
+            await tx
+              .update(schema.cartOrders)
+              .set({ status: 'CONVERTED' })
+              .where(eq(schema.cartOrders.id, cartOrderId));
+          });
           return;
         }
       }
@@ -2437,7 +2449,7 @@ export class CartOrdersService {
     // its own resolved branch. (When targetBranchId IS set, the caller chose the
     // branch explicitly — no per-currency split needed.)
     if (!targetBranchId && cartIds.length > 1) {
-      const idListForGroup = cartIds.map((id) => `'${id}'`).join(', ');
+      const idListForGroup = uuidListLiteral(cartIds, 'cartIds');
       const rows = await this.pg.unsafe<Array<{ id: string; currency_code: string | null }>>(`
         SELECT ca.id, ca.currency_code FROM cart_abandonments ca
         WHERE ca.id IN (${idListForGroup})
@@ -2471,7 +2483,7 @@ export class CartOrdersService {
       // first cart's currency is representative. Currency (stamped at intake on
       // cart_abandonments, mig 0338) drives country-scoped routing; NULL is
       // treated as NGN so legacy carts match the NGN default rule.
-      const idList = cartIds.map((id) => `'${id}'`).join(', ');
+      const idList = uuidListLiteral(cartIds, 'cartIds');
       const [firstCart] = await this.pg.unsafe<Array<{ campaign_id: string | null; currency_code: string | null }>>(`
         SELECT ca.campaign_id, ca.currency_code FROM cart_abandonments ca
         WHERE ca.id IN (${idList}) AND ca.campaign_id IS NOT NULL
@@ -2504,7 +2516,7 @@ export class CartOrdersService {
     const branchLiteral = resolvedBranchId ? `'${resolvedBranchId}'` : 'NULL';
     const ruleLiteral = resolvedRuleId ? `'${resolvedRuleId}'` : 'NULL';
     const teamLiteral = resolvedTeamId ? `'${resolvedTeamId}'` : 'NULL';
-    const safeIdList = cartIds.map((id) => `'${id}'`).join(', ');
+    const safeIdList = uuidListLiteral(cartIds, 'cartIds');
 
     // ── 2. Standalone pg.unsafe() calls (simple protocol) ──────────────
     // pg.begin() uses extended protocol internally which triggers the
@@ -2513,9 +2525,11 @@ export class CartOrdersService {
     // The NOT IN / NOT EXISTS guards on each step prevent duplicates if a
     // partial failure leaves orphaned rows — the next cron run completes them.
 
-    // Inject audit actor for all pg.unsafe() calls. Simple-protocol multi-statement
-    // runs on the same connection, so set_config persists for the INSERT that follows.
-    const actorSetSql = `SELECT set_config('yannis.current_user_id', '${SYSTEM_ACTOR_ID}', false);`;
+    // Every write below goes through unsafeWithActor: the audit actor (the user for a
+    // manual pull, SYSTEM_ACTOR_ID for the cron) is set transaction-local inside the
+    // same simple-protocol query as the write, so it never leaks onto the pooled
+    // connection (see common/db/unsafe-with-actor.ts).
+    const pullActor = { id: _actor.id };
 
     // Step A: Insert cart_orders from eligible abandoned carts
     this.logger.log(`[pull] Step A: starting INSERT for ${cartIds.length} cart(s), branch=${branchLiteral}, rule=${ruleLiteral}`);
@@ -2583,8 +2597,7 @@ export class CartOrdersService {
         )
     ` : '';
 
-    const inserted = await this.pg.unsafe<Array<{ id: string; source_cart_id: string }>>(`
-      ${actorSetSql}
+    const inserted = await unsafeWithActor<{ id: string; source_cart_id: string }>(this.pg, pullActor, `
       WITH ${recentOrdersCte}
       INSERT INTO cart_orders (
         id, source_cart_id, campaign_id, media_buyer_id, status,
@@ -2652,10 +2665,10 @@ export class CartOrdersService {
     const insertedSourceIds = new Set(inserted.map((r) => r.source_cart_id));
     const skippedIds = cartIds.filter((id) => !insertedSourceIds.has(id));
     if (skippedIds.length > 0) {
-      const skippedIdList = skippedIds.map((id) => `'${id}'`).join(', ');
+      const skippedIdList = uuidListLiteral(skippedIds, 'skippedIds');
       if (pullGuard.enabled) {
         // Tag: duplicate in orders table
-        await this.pg.unsafe(`
+        await unsafeWithActor(this.pg, pullActor, `
           UPDATE cart_abandonments ca
           SET skip_reason = 'DUPLICATE_ORDER',
               duplicate_of_order_id = sub.order_id,
@@ -2676,7 +2689,7 @@ export class CartOrdersService {
         `).catch((e) => this.logger.warn(`[pull] skip-tag orders failed: ${e instanceof Error ? e.message : e}`));
 
         // Tag: duplicate in cart_orders table
-        await this.pg.unsafe(`
+        await unsafeWithActor(this.pg, pullActor, `
           UPDATE cart_abandonments ca
           SET skip_reason = 'DUPLICATE_CART_ORDER',
               duplicate_of_cart_order_id = sub.co_id,
@@ -2697,7 +2710,7 @@ export class CartOrdersService {
         `).catch((e) => this.logger.warn(`[pull] skip-tag cart_orders failed: ${e instanceof Error ? e.message : e}`));
 
         // Tag: duplicate in follow_up_orders table
-        await this.pg.unsafe(`
+        await unsafeWithActor(this.pg, pullActor, `
           UPDATE cart_abandonments ca
           SET skip_reason = 'DUPLICATE_FOLLOW_UP',
               duplicate_of_follow_up_order_id = sub.fu_id,
@@ -2719,7 +2732,7 @@ export class CartOrdersService {
       }
 
       // Tag: already pulled (source_cart_id exists in cart_orders)
-      await this.pg.unsafe(`
+      await unsafeWithActor(this.pg, pullActor, `
         UPDATE cart_abandonments ca
         SET skip_reason = 'ALREADY_PULLED',
             duplicate_of_cart_order_id = sub.co_id,
@@ -2737,7 +2750,7 @@ export class CartOrdersService {
       // Tag: real order by the wider match (cart_id link, raw-phone match, same
       // session). Every skipped cart must get a reason, or runAutoSync re-tries it
       // on every tick.
-      await this.pg.unsafe(`
+      await unsafeWithActor(this.pg, pullActor, `
         WITH ${recentOrdersCte}
         UPDATE cart_abandonments ca
         SET skip_reason = 'DUPLICATE_ORDER',
@@ -2761,7 +2774,7 @@ export class CartOrdersService {
 
       // Tag: customer already has a live cart order from this session (any product,
       // including one inserted by this batch).
-      await this.pg.unsafe(`
+      await unsafeWithActor(this.pg, pullActor, `
         UPDATE cart_abandonments ca
         SET skip_reason = 'DUPLICATE_CART_ORDER',
             duplicate_of_cart_order_id = sub.co_id,
@@ -2785,7 +2798,7 @@ export class CartOrdersService {
 
     if (inserted.length === 0) return { pulled: 0 };
 
-    const sourceIdList = inserted.map((r) => `'${r.source_cart_id}'`).join(', ');
+    const sourceIdList = uuidListLiteral(inserted.map((r) => r.source_cart_id), 'inserted.source_cart_id');
 
     // Step B: Create cart_order_items from product catalog.
     // INNER JOIN products to skip carts whose product was deleted — a dangling
@@ -2818,8 +2831,7 @@ export class CartOrdersService {
     // the cost of dropping the rest of the batch.
     let items: Array<{ id: string }> = [];
     try {
-      items = await this.pg.unsafe<Array<{ id: string }>>(`
-        ${actorSetSql}
+      items = await unsafeWithActor<{ id: string }>(this.pg, pullActor, `
         INSERT INTO cart_order_items (
           id, cart_order_id, product_id, quantity, unit_price, offer_label
         )
@@ -2866,8 +2878,7 @@ export class CartOrdersService {
 
     // Step C: Update total_amount from line items
     try {
-      await this.pg.unsafe(`
-        ${actorSetSql}
+      await unsafeWithActor(this.pg, pullActor, `
         UPDATE cart_orders co
         SET total_amount = sub.line_total, updated_at = now()
         FROM (
@@ -2888,8 +2899,7 @@ export class CartOrdersService {
 
     // Step D: Create timeline events
     try {
-      await this.pg.unsafe(`
-        ${actorSetSql}
+      await unsafeWithActor(this.pg, pullActor, `
         INSERT INTO cart_order_timeline_events (
           id, cart_order_id, event_type, actor_name, description, metadata, branch_id
         )
@@ -3262,13 +3272,15 @@ export class CartOrdersService {
 
     // Write sync log for observability (parameterized via Drizzle)
     try {
-      await this.db.insert(schema.cartOrderSyncLogs).values({
-        triggeredBy,
-        triggeredByUserId: actorId ?? null,
-        startedAt,
-        finishedAt: new Date(),
-        totalPulled,
-        errorMessage,
+      await withActor(this.db, { id: actorId ?? SYSTEM_ACTOR_ID }, async (tx) => {
+        await tx.insert(schema.cartOrderSyncLogs).values({
+          triggeredBy,
+          triggeredByUserId: actorId ?? null,
+          startedAt,
+          finishedAt: new Date(),
+          totalPulled,
+          errorMessage,
+        });
       });
     } catch (logErr) {
       this.logger.warn(`[runAutoSync] Failed to write sync log: ${logErr instanceof Error ? logErr.message : logErr}`);

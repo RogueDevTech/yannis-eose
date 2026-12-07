@@ -2,7 +2,7 @@ import { Injectable, Inject } from '@nestjs/common';
 import { and, asc, eq, inArray, ne, sql } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import type { PostgresJsDatabase } from 'drizzle-orm/postgres-js';
-import { db as schema } from '@yannis/shared';
+import { db as schema, SYSTEM_ACTOR_ID } from '@yannis/shared';
 
 /** Narrow executor so default-team seeding can run inside `db.transaction` callbacks. */
 type BranchTeamsDbExecutor = Pick<PostgresJsDatabase<typeof schema>, 'select' | 'insert'>;
@@ -315,7 +315,7 @@ export class BranchTeamsService {
       });
     });
     for (const row of supervisorRows) {
-      await this.syncUserSupervisorFlag(row.userId);
+      await this.syncUserSupervisorFlag(row.userId, actor);
     }
   }
 
@@ -401,7 +401,7 @@ export class BranchTeamsService {
    * state for UI surfaces (header chip, user-detail pill, Staff Accounts list/
    * filter) that don't want to JOIN.
    */
-  async syncUserSupervisorFlag(userId: string): Promise<void> {
+  async syncUserSupervisorFlag(userId: string, actor: { id: string } = { id: SYSTEM_ACTOR_ID }): Promise<void> {
     await this.safeBranchTeamsWrite(async () => {
       const supervisorRows = await this.db
         .select({ id: schema.branchTeamMembers.userId })
@@ -414,17 +414,19 @@ export class BranchTeamsService {
         )
         .limit(1);
       const shouldBeSupervisor = supervisorRows.length > 0;
-      await this.db
-        .update(schema.users)
-        .set({ isTeamSupervisor: shouldBeSupervisor })
-        .where(
-          and(
-            eq(schema.users.id, userId),
-            // Only update when the value actually changes — keeps the temporal
-            // history clean (no spurious rows for repeat sync calls).
-            ne(schema.users.isTeamSupervisor, shouldBeSupervisor),
-          ),
-        );
+      await withActor(this.db, actor, async (tx) => {
+        await tx
+          .update(schema.users)
+          .set({ isTeamSupervisor: shouldBeSupervisor })
+          .where(
+            and(
+              eq(schema.users.id, userId),
+              // Only update when the value actually changes — keeps the temporal
+              // history clean (no spurious rows for repeat sync calls).
+              ne(schema.users.isTeamSupervisor, shouldBeSupervisor),
+            ),
+          );
+      });
     });
     // Drop the per-branch supervisor-flag cache unconditionally: the branch-
     // scoped flag can flip even when the denormalised `users.is_team_supervisor`
@@ -454,33 +456,35 @@ export class BranchTeamsService {
         .from(schema.branchTeams)
         .where(eq(schema.branchTeams.branchDepartmentId, team.branchDepartmentId));
       const otherTeamIds = siblings.map((s) => s.id).filter((id) => id !== teamId);
-      if (otherTeamIds.length > 0) {
-        await this.db
-          .delete(schema.branchTeamMembers)
+      await withActor(this.db, _actor, async (tx) => {
+        if (otherTeamIds.length > 0) {
+          await tx
+            .delete(schema.branchTeamMembers)
+            .where(
+              and(
+                eq(schema.branchTeamMembers.userId, userId),
+                inArray(schema.branchTeamMembers.teamId, otherTeamIds),
+              ),
+            );
+        }
+        await tx
+          .delete(schema.branchDepartmentMembers)
           .where(
             and(
-              eq(schema.branchTeamMembers.userId, userId),
-              inArray(schema.branchTeamMembers.teamId, otherTeamIds),
+              eq(schema.branchDepartmentMembers.branchDepartmentId, team.branchDepartmentId),
+              eq(schema.branchDepartmentMembers.userId, userId),
             ),
           );
-      }
-      await this.db
-        .delete(schema.branchDepartmentMembers)
-        .where(
-          and(
-            eq(schema.branchDepartmentMembers.branchDepartmentId, team.branchDepartmentId),
-            eq(schema.branchDepartmentMembers.userId, userId),
-          ),
-        );
-      await this.db
-        .insert(schema.branchTeamMembers)
-        .values({ teamId, userId, isSupervisor })
-        .onConflictDoUpdate({
-          target: [schema.branchTeamMembers.teamId, schema.branchTeamMembers.userId],
-          set: { isSupervisor },
-        });
+        await tx
+          .insert(schema.branchTeamMembers)
+          .values({ teamId, userId, isSupervisor })
+          .onConflictDoUpdate({
+            target: [schema.branchTeamMembers.teamId, schema.branchTeamMembers.userId],
+            set: { isSupervisor },
+          });
+      });
     });
-    await this.syncUserSupervisorFlag(userId);
+    await this.syncUserSupervisorFlag(userId, _actor);
   }
 
   /**
@@ -554,8 +558,11 @@ export class BranchTeamsService {
             )
             .limit(1);
           wasOnOtherTeam = onOther.length > 0;
+        }
+
+        await withActor(this.db, _actor, async (tx) => {
           if (wasOnOtherTeam) {
-            await this.db
+            await tx
               .delete(schema.branchTeamMembers)
               .where(
                 and(
@@ -564,26 +571,26 @@ export class BranchTeamsService {
                 ),
               );
           }
-        }
 
-        // Always clear the dept roster row (a user shouldn't sit on both a
-        // team and the roster at once).
-        await this.db
-          .delete(schema.branchDepartmentMembers)
-          .where(
-            and(
-              eq(schema.branchDepartmentMembers.branchDepartmentId, team.branchDepartmentId),
-              eq(schema.branchDepartmentMembers.userId, userId),
-            ),
-          );
+          // Always clear the dept roster row (a user shouldn't sit on both a
+          // team and the roster at once).
+          await tx
+            .delete(schema.branchDepartmentMembers)
+            .where(
+              and(
+                eq(schema.branchDepartmentMembers.branchDepartmentId, team.branchDepartmentId),
+                eq(schema.branchDepartmentMembers.userId, userId),
+              ),
+            );
 
-        await this.db
-          .insert(schema.branchTeamMembers)
-          .values({ teamId, userId, isSupervisor })
-          .onConflictDoUpdate({
-            target: [schema.branchTeamMembers.teamId, schema.branchTeamMembers.userId],
-            set: { isSupervisor },
-          });
+          await tx
+            .insert(schema.branchTeamMembers)
+            .values({ teamId, userId, isSupervisor })
+            .onConflictDoUpdate({
+              target: [schema.branchTeamMembers.teamId, schema.branchTeamMembers.userId],
+              set: { isSupervisor },
+            });
+        });
 
         if (wasOnOtherTeam) moved += 1;
         else added += 1;
@@ -593,7 +600,7 @@ export class BranchTeamsService {
     // promote one supervisor at a time (validated above), so this only flips
     // the flag for that one user and is a no-op for the rest. Cheap either way.
     for (const userId of userIds) {
-      await this.syncUserSupervisorFlag(userId);
+      await this.syncUserSupervisorFlag(userId, _actor);
     }
     return { added, moved };
   }
@@ -613,75 +620,83 @@ export class BranchTeamsService {
         .from(schema.branchTeams)
         .where(eq(schema.branchTeams.branchDepartmentId, branchDepartmentId));
       const teamIds = teamsInDept.map((t) => t.id);
-      if (teamIds.length > 0) {
-        await this.db
-          .delete(schema.branchTeamMembers)
+      await withActor(this.db, _actor, async (tx) => {
+        if (teamIds.length > 0) {
+          await tx
+            .delete(schema.branchTeamMembers)
+            .where(
+              and(
+                eq(schema.branchTeamMembers.userId, userId),
+                inArray(schema.branchTeamMembers.teamId, teamIds),
+              ),
+            );
+        }
+
+        const already = await tx
+          .select({ one: sql`1` })
+          .from(schema.branchDepartmentMembers)
           .where(
             and(
-              eq(schema.branchTeamMembers.userId, userId),
-              inArray(schema.branchTeamMembers.teamId, teamIds),
+              eq(schema.branchDepartmentMembers.branchDepartmentId, branchDepartmentId),
+              eq(schema.branchDepartmentMembers.userId, userId),
             ),
-          );
-      }
-
-      const already = await this.db
-        .select({ one: sql`1` })
-        .from(schema.branchDepartmentMembers)
-        .where(
-          and(
-            eq(schema.branchDepartmentMembers.branchDepartmentId, branchDepartmentId),
-            eq(schema.branchDepartmentMembers.userId, userId),
-          ),
-        )
-        .limit(1);
-      if (!already[0]) {
-        await this.db.insert(schema.branchDepartmentMembers).values({ branchDepartmentId, userId });
-      }
+          )
+          .limit(1);
+        if (!already[0]) {
+          await tx.insert(schema.branchDepartmentMembers).values({ branchDepartmentId, userId });
+        }
+      });
     });
     // Moving a user to the teamless department roster removes their team
     // memberships above — invalidate in case they were a supervisor.
     await this.invalidateSupervisorFlags(userId);
   }
 
-  async removeDepartmentMember(branchDepartmentId: string, userId: string) {
+  async removeDepartmentMember(branchDepartmentId: string, userId: string, actor: { id: string }) {
     await this.safeBranchTeamsWrite(async () => {
-      await this.db
-        .delete(schema.branchDepartmentMembers)
-        .where(
-          and(
-            eq(schema.branchDepartmentMembers.branchDepartmentId, branchDepartmentId),
-            eq(schema.branchDepartmentMembers.userId, userId),
-          ),
-        );
+      await withActor(this.db, actor, async (tx) => {
+        await tx
+          .delete(schema.branchDepartmentMembers)
+          .where(
+            and(
+              eq(schema.branchDepartmentMembers.branchDepartmentId, branchDepartmentId),
+              eq(schema.branchDepartmentMembers.userId, userId),
+            ),
+          );
+      });
     });
   }
 
-  async removeTeamMember(teamId: string, userId: string) {
+  async removeTeamMember(teamId: string, userId: string, actor: { id: string }) {
     await this.safeBranchTeamsWrite(async () => {
-      await this.db
-        .delete(schema.branchTeamMembers)
-        .where(
-          and(eq(schema.branchTeamMembers.teamId, teamId), eq(schema.branchTeamMembers.userId, userId)),
-        );
+      await withActor(this.db, actor, async (tx) => {
+        await tx
+          .delete(schema.branchTeamMembers)
+          .where(
+            and(eq(schema.branchTeamMembers.teamId, teamId), eq(schema.branchTeamMembers.userId, userId)),
+          );
+      });
     });
-    await this.syncUserSupervisorFlag(userId);
+    await this.syncUserSupervisorFlag(userId, actor);
   }
 
-  async setMemberSupervisor(teamId: string, userId: string, isSupervisor: boolean) {
+  async setMemberSupervisor(teamId: string, userId: string, isSupervisor: boolean, actor: { id: string }) {
     await this.safeBranchTeamsWrite(async () => {
       if (isSupervisor) {
         await this.assertSingleSupervisor(teamId, [userId]);
       }
-      const updated = await this.db
-        .update(schema.branchTeamMembers)
-        .set({ isSupervisor })
-        .where(
-          and(eq(schema.branchTeamMembers.teamId, teamId), eq(schema.branchTeamMembers.userId, userId)),
-        )
-        .returning();
+      const updated = await withActor(this.db, actor, (tx) =>
+        tx
+          .update(schema.branchTeamMembers)
+          .set({ isSupervisor })
+          .where(
+            and(eq(schema.branchTeamMembers.teamId, teamId), eq(schema.branchTeamMembers.userId, userId)),
+          )
+          .returning(),
+      );
       if (!updated[0]) throw new TRPCError({ code: 'NOT_FOUND', message: 'Team member not found' });
     });
-    await this.syncUserSupervisorFlag(userId);
+    await this.syncUserSupervisorFlag(userId, actor);
   }
 
   /** Same team, CS department, actor is supervisor, supervisee is non-supervisor CS_CLOSER. */
@@ -1376,10 +1391,12 @@ export class BranchTeamsService {
     if (!dept) throw new TRPCError({ code: 'NOT_FOUND', message: 'Department not found' });
     if (dept.status === 'ACTIVE') throw new TRPCError({ code: 'BAD_REQUEST', message: 'Department is already active' });
 
-    await this.db
-      .update(schema.branchDepartments)
-      .set({ status: 'ACTIVE', deactivatedAt: null, deactivatedBy: null, updatedAt: new Date() })
-      .where(eq(schema.branchDepartments.id, branchDepartmentId));
+    await withActor(this.db, _actor, async (tx) => {
+      await tx
+        .update(schema.branchDepartments)
+        .set({ status: 'ACTIVE', deactivatedAt: null, deactivatedBy: null, updatedAt: new Date() })
+        .where(eq(schema.branchDepartments.id, branchDepartmentId));
+    });
 
     await this.cache.delPattern('cache:branchTeams:*').catch(() => {});
     await this.cache.delPattern('cache:branches:*').catch(() => {});

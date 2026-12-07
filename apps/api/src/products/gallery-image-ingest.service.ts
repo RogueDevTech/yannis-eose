@@ -4,8 +4,10 @@ import type { PostgresJsDatabase } from 'drizzle-orm/postgres-js';
 import {
   buildProductGalleryRehostKey,
   db as schema,
+  SYSTEM_ACTOR_ID,
 } from '@yannis/shared';
 import { DRIZZLE } from '../database/database.module';
+import { withActor } from '../common/db/with-actor';
 import {
   buildObjectStoragePublicUrl,
   getObjectStoragePublicOrigin,
@@ -115,14 +117,14 @@ export class GalleryImageIngestService {
 
     if (rehostedCount === 0) return; // Nothing changed — skip the write.
 
-    // Update the product row. The audit trigger will record this as a
-    // separate change attributed to the system user (no actor context set
-    // since this is a background job). That's fine — it tells the audit log
-    // "image rehost ran", which is the truth.
-    await this.db
-      .update(schema.products)
-      .set({ galleryImageUrls: finalUrls } as Partial<typeof schema.products.$inferInsert>)
-      .where(eq(schema.products.id, productId));
+    // Update the product row as the system actor: this is a background job, and
+    // the audit log should say "image rehost ran", which is the truth.
+    await withActor(this.db, { id: SYSTEM_ACTOR_ID }, async (tx) => {
+      await tx
+        .update(schema.products)
+        .set({ galleryImageUrls: finalUrls } as Partial<typeof schema.products.$inferInsert>)
+        .where(eq(schema.products.id, productId));
+    });
 
     this.logger.log(
       `gallery ingest done product=${productId} rehosted=${rehostedCount}/${urls.length}`,

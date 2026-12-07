@@ -3,6 +3,7 @@ import { eq, and, desc, sql, type SQL } from 'drizzle-orm';
 import type { PostgresJsDatabase } from 'drizzle-orm/postgres-js';
 import { db as schema } from '@yannis/shared';
 import { DRIZZLE } from '../database/database.module';
+import { withActor } from '../common/db/with-actor';
 
 type Drizzle = PostgresJsDatabase<typeof schema>;
 
@@ -41,19 +42,21 @@ export class ImportHistoryService {
    * Insert a single import-batch record after an import completes.
    */
   async recordImport(input: RecordImportInput) {
-    const [row] = await this.db
-      .insert(schema.importBatches)
-      .values({
-        resourceType: input.resourceType,
-        fileName: input.fileName ?? null,
-        totalRows: input.totalRows,
-        successCount: input.successCount,
-        failedCount: input.failedCount,
-        createdBy: input.createdBy,
-        branchId: input.branchId ?? null,
-        metadata: input.metadata ?? null,
-      })
-      .returning();
+    const [row] = await withActor(this.db, { id: input.createdBy }, (tx) =>
+      tx
+        .insert(schema.importBatches)
+        .values({
+          resourceType: input.resourceType,
+          fileName: input.fileName ?? null,
+          totalRows: input.totalRows,
+          successCount: input.successCount,
+          failedCount: input.failedCount,
+          createdBy: input.createdBy,
+          branchId: input.branchId ?? null,
+          metadata: input.metadata ?? null,
+        })
+        .returning(),
+    );
     return row!;
   }
 

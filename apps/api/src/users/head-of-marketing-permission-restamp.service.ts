@@ -9,6 +9,7 @@ import type { SessionUser } from '../common/decorators/current-user.decorator';
 import { CacheService } from '../common/cache/cache.service';
 import { DRIZZLE, PG_CLIENT } from '../database/database.tokens';
 import { UsersService } from './users.service';
+import { withActor } from '../common/db/with-actor';
 
 const STALE_HOM_GRANTED_CODES = ['marketing.scope.global', 'products.read'] as const;
 
@@ -125,10 +126,12 @@ export class HeadOfMarketingPermissionRestampService implements OnApplicationBoo
       permissions: [],
     };
 
-    await this.db
-      .update(schema.users)
-      .set({ scopeOrgWideHead: false })
-      .where(eq(schema.users.role, 'HEAD_OF_MARKETING'));
+    await withActor(this.db, bootstrapActor, async (tx) => {
+      await tx
+        .update(schema.users)
+        .set({ scopeOrgWideHead: false })
+        .where(eq(schema.users.role, 'HEAD_OF_MARKETING'));
+    });
 
     const homUsers = await this.db
       .select({ id: schema.users.id })

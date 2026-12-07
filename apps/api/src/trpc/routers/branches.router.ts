@@ -1061,7 +1061,7 @@ export const branchesRouter = router({
       if (removed[0]) {
         await invalidateBranchesListCache();
         // Supervisor team rows may have been deleted — resync the flag.
-        void branchTeams.syncUserSupervisorFlag(input.userId).catch(() => {});
+        void branchTeams.syncUserSupervisorFlag(input.userId, ctx.user).catch(() => {});
         // `branchIds` / `currentBranchId` are captured on the Redis session at
         // login and never refreshed live. Push the removal onto the user's
         // active sessions so access is revoked on their next request (their
@@ -1380,7 +1380,7 @@ export const branchesRouter = router({
       // themselves from the supervisor role via this path — that requires
       // setBranchTeamMemberSupervisor (Head-only).
       await assertCanManageTeamOrSupervisor(ctx.user, input.teamId, dept);
-      await getBranchTeamsService().removeTeamMember(input.teamId, input.userId);
+      await getBranchTeamsService().removeTeamMember(input.teamId, input.userId, ctx.user);
       return { success: true as const };
     }),
 
@@ -1399,6 +1399,7 @@ export const branchesRouter = router({
         input.teamId,
         input.userId,
         input.isSupervisor,
+        ctx.user,
       );
 
       // Notify the user that they were promoted to / removed from supervisor
@@ -1465,7 +1466,7 @@ export const branchesRouter = router({
     .mutation(async ({ input, ctx }) => {
       const dept = await loadBranchDepartmentDept(input.branchDepartmentId);
       assertCanManageTeamDept(ctx.user, dept);
-      await getBranchTeamsService().removeDepartmentMember(input.branchDepartmentId, input.userId);
+      await getBranchTeamsService().removeDepartmentMember(input.branchDepartmentId, input.userId, ctx.user);
       return { success: true as const };
     }),
 
