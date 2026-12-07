@@ -14756,6 +14756,30 @@ export class OrdersService {
     return { ...group, members };
   }
 
+  /**
+   * Batch assignment moves the order into the closer's queue only while nobody
+   * has worked it (UNPROCESSED / CS_ASSIGNED). Batches hold delivered and
+   * remitted orders: setting those to CS_ASSIGNED would move them backwards and
+   * take them out of remittance and closer credit. Other orders are untouched;
+   * the batch item itself still records the assignment.
+   */
+  private async assignUnworkedBatchOrder(
+    tx: Tx,
+    orderId: string,
+    csCloserId: string,
+  ): Promise<void> {
+    await tx
+      .update(schema.orders)
+      .set({ assignedCsId: csCloserId, status: 'CS_ASSIGNED', updatedAt: new Date() })
+      .where(
+        and(
+          eq(schema.orders.id, orderId),
+          inArray(schema.orders.status, ['UNPROCESSED', 'CS_ASSIGNED']),
+          isNull(schema.orders.deletedAt),
+        ),
+      );
+  }
+
   /** Auto-assign batch items equally to group members (round-robin). */
   async autoAssignBatchItems(batchId: string, groupId: string, actor: { id: string }) {
     const members = await this.db
@@ -14782,11 +14806,8 @@ export class OrdersService {
           .set({ assignedCsId: member.userId })
           .where(eq(schema.followUpBatchItems.id, items[i]!.id));
 
-        // Also set assignedCsId on the order itself so CS sees it in their queue
-        await tx
-          .update(schema.orders)
-          .set({ assignedCsId: member.userId, status: 'CS_ASSIGNED' })
-          .where(eq(schema.orders.id, items[i]!.orderId));
+        // Also put the order in the closer's queue, only if nobody has worked it yet.
+        await this.assignUnworkedBatchOrder(tx, items[i]!.orderId, member.userId);
       });
     }
   }
@@ -14806,10 +14827,7 @@ export class OrdersService {
         .set({ assignedCsId: csCloserId })
         .where(eq(schema.followUpBatchItems.id, batchItemId));
 
-      await tx
-        .update(schema.orders)
-        .set({ assignedCsId: csCloserId, status: 'CS_ASSIGNED' })
-        .where(eq(schema.orders.id, item.orderId));
+      await this.assignUnworkedBatchOrder(tx, item.orderId, csCloserId);
     });
 
     return { success: true };
@@ -14832,10 +14850,7 @@ export class OrdersService {
           .set({ assignedCsId: closerId })
           .where(eq(schema.followUpBatchItems.id, items[i]!.id));
 
-        await tx
-          .update(schema.orders)
-          .set({ assignedCsId: closerId, status: 'CS_ASSIGNED' })
-          .where(eq(schema.orders.id, items[i]!.orderId));
+        await this.assignUnworkedBatchOrder(tx, items[i]!.orderId, closerId);
       });
     }
 
