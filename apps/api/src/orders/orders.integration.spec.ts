@@ -153,16 +153,7 @@ describe.skipIf(SKIP_IF_NO_DB)('Order State Transitions — Integration', () => 
     expect(listResult.orders.every((o) => logisticsStatuses.includes(o.status as (typeof logisticsStatuses)[number]))).toBe(true);
     expect(listResult.orders.some((o) => o.status === 'CS_ENGAGED')).toBe(false);
 
-    const counts = await ordersService.getStatusCounts(
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-      branchId,
-      [...logisticsStatuses],
-      undefined,
-    );
+    const counts = await ordersService.getStatusCounts({ branchId, statuses: [...logisticsStatuses] });
     expect(counts['CS_ENGAGED'] ?? 0).toBe(0);
     expect((counts['CONFIRMED'] ?? 0) + (counts['AGENT_ASSIGNED'] ?? 0) + (counts['DELIVERED'] ?? 0)).toBeGreaterThan(0);
   });

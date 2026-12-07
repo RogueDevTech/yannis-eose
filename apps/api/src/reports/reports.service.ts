@@ -1762,22 +1762,17 @@ export class ReportsService {
         startDate: input.startDate ?? null,
         endDate: input.endDate ?? null,
       }),
-      this.ordersService.getStatusCounts(
-        undefined,
-        input.startDate,
-        input.endDate,
-        undefined,
-        undefined,
-        input.branchId ?? null,
-        undefined,
-        undefined,
-        'marketing',
+      this.ordersService.getStatusCounts({
+        startDate: input.startDate,
+        endDate: input.endDate,
+        branchId: input.branchId ?? null,
+        branchScope: 'marketing',
         effectiveBranchIds,
-        false, // isFollowUp=false
-        'include-imports', // exclude manual offline, keep edge-form + imports
-        true, // excludeGraduated
-        true, // excludeCartGraduated
-      ),
+        isFollowUp: false, // =false
+        excludeOffline: 'include-imports', // exclude manual offline, keep edge-form + imports
+        excludeGraduated: true,
+        excludeCartGraduated: true,
+      }),
     ]);
 
     const ordersCreated = metrics.totalOrders ?? 0;
@@ -2032,22 +2027,17 @@ export class ReportsService {
     effectiveBranchIds?: string[] | null,
   ): Promise<Array<{ status: string; count: number }>> {
     this.ensureReportsAccess(user);
-    const counts = await this.ordersService.getStatusCounts(
-      undefined,
-      input.startDate,
-      input.endDate,
-      undefined,
-      undefined,
-      input.branchId ?? null,
-      undefined,
-      undefined,
-      'marketing',
+    const counts = await this.ordersService.getStatusCounts({
+      startDate: input.startDate,
+      endDate: input.endDate,
+      branchId: input.branchId ?? null,
+      branchScope: 'marketing',
       effectiveBranchIds,
-      false, // isFollowUp=false
-      'include-imports',
-      true, // excludeGraduated
-      true, // excludeCartGraduated
-    );
+      isFollowUp: false, // =false
+      excludeOffline: 'include-imports',
+      excludeGraduated: true,
+      excludeCartGraduated: true,
+    });
     // getStatusCounts returns a Record<status, number>. Emit a stable, ordered
     // row per lifecycle status so the table reads top-to-bottom as the funnel.
     const ORDER_STATUS_SEQUENCE = [
