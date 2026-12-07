@@ -2733,8 +2733,8 @@ export class OrdersService {
     }
 
     // Set when the customer submitted without a delivery state and we filled in
-    // the country's main state (owner decision 2026-12-07). Written to the
-    // order timeline below so CS confirms the state on the call.
+    // the country's main state (owner decision 2026-12-07). No automated
+    // comment is posted on the order (owner 2026-12-07: CS saw it as spam).
     let deliveryStateFallback: string | null = null;
     // Required form questions the submit arrived without; noted for CS below.
     let missingCustomFormLabels: string[] = [];
@@ -3379,18 +3379,6 @@ export class OrdersService {
         actorName: 'System',
         description: `The order came in without these required answers: ${missingCustomFormLabels.join(', ')}. Ask the customer on the call.`,
         metadata: { reason: 'MISSING_REQUIRED_FORM_ANSWERS', labels: missingCustomFormLabels },
-        branchId: order.branchId ?? null,
-      });
-    }
-
-    if (deliveryStateFallback) {
-      void this.writeTimelineEvent({
-        orderId: order.id,
-        eventType: 'CS_ORDER_COMMENT',
-        actorId: null,
-        actorName: 'System',
-        description: `The customer did not choose a delivery state, so it was set to ${deliveryStateFallback}. Confirm the state with the customer.`,
-        metadata: { reason: 'DELIVERY_STATE_FALLBACK', deliveryState: deliveryStateFallback },
         branchId: order.branchId ?? null,
       });
     }
