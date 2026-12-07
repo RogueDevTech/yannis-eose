@@ -28,6 +28,7 @@ import { EventsService } from '../events/events.service';
 import { SettingsService } from '../settings/settings.service';
 import { CacheService } from '../common/cache/cache.service';
 import type webPushType from 'web-push';
+import { Exclusive } from '../common/jobs/run-exclusive';
 
 // Lazy-loaded web-push — avoids CJS interop issues at startup
 let webpush: typeof webPushType | null = null;
@@ -980,6 +981,7 @@ export class NotificationsService {
    * top-of-hour cron rush (mat-view refresh + push automations).
    */
   @Cron('0 15 3 * * *')
+  @Exclusive('notifications-cleanup')
   async cleanupOldNotifications(): Promise<void> {
     try {
       const now = Date.now();

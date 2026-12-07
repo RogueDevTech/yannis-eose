@@ -30,6 +30,7 @@ import { DuplicateRulesService } from '../settings/duplicate-rules.service';
 import { parseOrderNumberSearch } from '../common/utils/parse-order-number';
 import { loadCloserServicingBranchResolver } from '../common/db/closer-servicing-branch';
 import { randomUUID } from 'node:crypto';
+import { Exclusive } from '../common/jobs/run-exclusive';
 
 /** Valid values for the order_timeline_events.event_type enum.
  *  Follow-up order timeline uses plain text — filter before copying to orders. */
@@ -133,6 +134,7 @@ export class FollowUpConfigService implements OnApplicationBootstrap {
   // ── Cron ───────────────────────────────────────────────────────────
 
   @Cron('0 0 */2 * * *', { timeZone: 'Africa/Lagos' })
+  @Exclusive('follow-up-sync')
   async handleMidnightSync() {
     try {
       const result = await this.runSync('cron');

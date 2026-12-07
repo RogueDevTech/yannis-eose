@@ -11,6 +11,7 @@ import { SlackErrorBufferService } from './error-buffer.service';
 import { YANNIS_EOSE_CHANNEL } from './slack-channels';
 import { dailyReportTemplate } from './templates/daily-report.template';
 import type { DailyReportCompany } from './templates/daily-report.template';
+import { Exclusive } from '../jobs/run-exclusive';
 
 /**
  * A company (branch_groups row) plus the branches that belong to it. Branches
@@ -38,6 +39,7 @@ export class SlackDailyReportService {
   ) {}
 
   @Cron('0 59 23 * * *', { timeZone: 'Africa/Lagos' })
+  @Exclusive('slack-daily-report')
   async sendDailyReport(): Promise<void> {
     const reportDate = nigeriaToday();
     try {

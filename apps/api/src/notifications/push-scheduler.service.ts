@@ -2,6 +2,7 @@ import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import { SchedulerRegistry } from '@nestjs/schedule';
 import { CronJob } from 'cron';
 import { NotificationsService } from './notifications.service';
+import { runExclusive } from '../common/jobs/run-exclusive';
 
 /**
  * PushSchedulerService — registers and manages dynamic cron jobs for CRON-based
@@ -85,7 +86,8 @@ export class PushSchedulerService implements OnModuleInit {
 
     try {
       const job = new CronJob(cronExpr, () => {
-        this.notifications.fireAutomationRule(ruleId).catch((err: unknown) => {
+        // Single runner across processes/replicas (see common/jobs/run-exclusive.ts).
+        runExclusive(jobName, () => this.notifications.fireAutomationRule(ruleId)).catch((err: unknown) => {
           this.logger.error(
             `Failed to fire automation rule ${ruleId}: ${err}`,
           );
