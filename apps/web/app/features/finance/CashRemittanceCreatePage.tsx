@@ -1,3 +1,4 @@
+import { invalidateCachedLoader } from '~/lib/loader-cache';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useFetcher, useNavigate } from '@remix-run/react';
 import { Button } from '~/components/ui/button';
@@ -136,17 +137,23 @@ export function CashRemittanceCreatePage({
     );
   }, [deliveryFees, commitmentFee, posFee, failedDeliveryCost, discount, waybillCost, batchNote, markReceivedNow, selectedOrders]);
 
+  // How many orders went into the batch, taken when it is sent: after the action the loader
+  // re-runs and the remitted orders drop out of selectedOrders, so counting there said "0 order(s)".
+  const submittedCountRef = useRef(0);
   const handleSuccess = useCallback(() => {
     // Batch is now recorded — wipe the ongoing-batch selection + draft so the
     // list page banner clears and nothing re-checks on return.
     clearRemittanceBatch();
     toast.success(
       markReceivedNow
-        ? `Remittance created and ${selectedOrders.length} order(s) marked Remitted`
-        : `Remittance recorded with ${selectedOrders.length} order(s)`,
+        ? `Remittance created and ${submittedCountRef.current} order(s) marked Remitted`
+        : `Remittance recorded with ${submittedCountRef.current} order(s)`,
     );
+    // The list is cached client-side: drop it, or the orders just remitted still
+    // show under Awaiting remittance (with the old totals) until a reload.
+    invalidateCachedLoader('/admin/finance/delivery-remittances');
     navigate('/admin/finance/delivery-remittances');
-  }, [markReceivedNow, selectedOrders.length, navigate, toast]);
+  }, [markReceivedNow, navigate, toast]);
   useCloseOnFetcherSuccess(fetcher, handleSuccess);
 
   // Surface duplicate warnings from the backend (but not after a successful override)
@@ -226,11 +233,13 @@ export function CashRemittanceCreatePage({
     setInlineError(null);
     if (n === 0) { setInlineError('No orders selected.'); return; }
     if (multiLocationError) { setInlineError(multiLocationError); return; }
+    submittedCountRef.current = n;
     fetcher.submit(buildFormData(), { method: 'POST' });
   };
 
   const handleDuplicateOverride = () => {
     setDuplicateWarnings([]);
+    submittedCountRef.current = n;
     fetcher.submit(buildFormData(true), { method: 'POST' });
   };
 

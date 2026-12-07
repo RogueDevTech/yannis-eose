@@ -322,6 +322,20 @@ export interface OrderStatusCountsOptions {
   effectiveCurrencyCodes?: string[] | null;
 }
 
+/** "2026-12-08" → "8 Dec 2026" for timeline text. Date-only values are read as UTC so the day never shifts. */
+function formatTimelineDate(value: string | Date): string {
+  const raw = typeof value === 'string' ? value : value.toISOString();
+  const dateOnly = /^\d{4}-\d{2}-\d{2}$/.test(raw);
+  const d = new Date(dateOnly ? `${raw}T00:00:00Z` : raw);
+  if (Number.isNaN(d.getTime())) return raw;
+  return d.toLocaleDateString('en-NG', {
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+    ...(dateOnly ? { timeZone: 'UTC' } : { timeZone: 'Africa/Lagos' }),
+  });
+}
+
 @Injectable()
 export class OrdersService {
   private readonly logger = new Logger(OrdersService.name);
@@ -14026,7 +14040,7 @@ export class OrdersService {
         }
       case 'CONFIRMED':
         return options?.preferredDeliveryDate
-          ? `Order confirmed for delivery on ${options.preferredDeliveryDate}`
+          ? `Order confirmed for delivery on ${formatTimelineDate(options.preferredDeliveryDate)}`
           : 'Order confirmed';
       case 'CANCELLED':
         return `Order cancelled${reasonSuffix}`;

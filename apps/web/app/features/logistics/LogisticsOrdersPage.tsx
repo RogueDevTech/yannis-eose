@@ -221,7 +221,7 @@ function LogisticsOrdersPageImpl({
   canEditDeliveryDate = false,
   markInTransitLabel = 'Start Delivery',
   dailyCounts,
-  pageDescription = 'All orders across the funnel. Open a confirmed one to allocate, dispatch, or confirm delivery.',
+  pageDescription = 'Every order, with the delivery company it is assigned to and where it is.',
   deferredLoading = false,
 }: LogisticsOrdersPageProps & { deferredLoading?: boolean }) {
   const statusCounts = statusCountsProp ?? {};

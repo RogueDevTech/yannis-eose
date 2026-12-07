@@ -1834,12 +1834,15 @@ export function OrderDetailPage({
               Journey
             </Button>
           )}
-          {!canEditOrder && (
+          {/* Finance viewers get their own Order Actions card: "View only" beside it reads wrong. */}
+          {!canEditOrder && !isFinanceOnlyViewer && (
             <span className="inline-flex items-center rounded-full bg-app-hover px-2.5 py-1 text-xs font-medium text-app-fg-muted">
               View only
             </span>
           )}
-          <OrderStatusBadge status={order.status} />
+          {/* Logistics viewers get the granular stepper (Agent assigned…), so the badge
+              must name the same stage instead of collapsing it to "Confirmed". */}
+          <OrderStatusBadge status={order.status} expanded={isLogisticsViewer} />
           <OverdueAllocationBadge status={order.status} allocatedAt={order.allocatedAt} reservationReleasedAt={order.reservationReleasedAt} />
         </div>
       </div>
