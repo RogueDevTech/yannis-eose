@@ -938,11 +938,15 @@ export function LogisticsTeamPage({
           </div>
         ) : (
           <>
+            {/* The wide tables scroll sideways inside this box, so the page header and the
+                stat strip stay in place (a min-width table used to push the whole page). */}
+            <div className="overflow-x-auto">
             {viewType === 'company' ? (
             <CompactTable
               columns={providerColumns}
               rows={providers}
               rowKey={(p) => p.providerId}
+              stickyHeader={false}
               className="md:min-w-[1100px]"
               renderMobileCard={(p) => (
                 <button
@@ -972,6 +976,7 @@ export function LogisticsTeamPage({
               columns={locationColumns}
               rows={filteredLocations}
               rowKey={(l) => l.locationId}
+              stickyHeader={false}
               className="md:min-w-[900px]"
               renderMobileCard={(l) => (
                 <div className="space-y-1.5">
@@ -990,6 +995,7 @@ export function LogisticsTeamPage({
               )}
             />
             )}
+            </div>
 
             {totalPages > 1 && (
               <div className="mt-3 flex flex-col sm:flex-row items-center justify-between gap-3">
