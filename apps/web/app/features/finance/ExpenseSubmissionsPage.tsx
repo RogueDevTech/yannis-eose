@@ -112,9 +112,9 @@ export function ExpenseSubmissionsPage({
     });
   };
 
-  useFetcherToast(submitFetcher.data);
-  useFetcherToast(approveFetcher.data);
-  useFetcherToast(rejectFetcher.data);
+  useFetcherToast(submitFetcher.data, { successMessage: 'Expense submitted for approval' });
+  useFetcherToast(approveFetcher.data, { successMessage: 'Expense approved' });
+  useFetcherToast(rejectFetcher.data, { successMessage: 'Expense rejected' });
 
   useCloseOnFetcherSuccess(submitFetcher, () => {
     setShowSubmitModal(false);
