@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { collectedCustomerEmailNullable } from './orders';
 
 // ── Cart Order List ──────────────────────────────────────────────────
 
@@ -64,7 +65,7 @@ export const updateCartOrderSchema = z.object({
   deliveryAddress: z.string().optional().nullable(),
   deliveryState: z.string().max(100).optional().nullable(),
   deliveryNotes: z.string().optional().nullable(),
-  customerEmail: z.string().email().max(255).optional().nullable(),
+  customerEmail: collectedCustomerEmailNullable,
   preferredDeliveryDate: z.string().max(100).optional().nullable(),
 });
 

@@ -53,6 +53,31 @@ export const EDGE_FORM_ACTOR_ID = '00000000-0000-0000-0000-000000000001';
 export const SYSTEM_ACTOR_ID = '00000000-0000-0000-0000-000000000002';
 
 /**
+ * Customer email, collected exactly as typed (owner decision 2026-12-07).
+ * No format check anywhere: a badly formed email must never stop an order, an
+ * edit or a cart recovery. Trimmed; empty or non-string = no email; cut to 255
+ * characters instead of rejecting. A REQUIRED email only has to be non-empty
+ * (checked on the form). The one exception is Pay online: Paystack needs a real
+ * address, so OrdersService still checks the email when PAY_ONLINE is chosen.
+ *
+ * History: `z.string().email()` here threw "Invalid email" and orders.create
+ * returned a 4xx, which the edge worker does not buffer, so the order was lost.
+ */
+export const collectedCustomerEmail = z.preprocess((value) => {
+  if (typeof value !== 'string') return undefined;
+  const trimmed = value.trim();
+  return trimmed ? trimmed.slice(0, 255) : undefined;
+}, z.string().max(255).optional());
+
+/** Same as `collectedCustomerEmail`, but `null` passes through (clears the email on edit). */
+export const collectedCustomerEmailNullable = z.preprocess((value) => {
+  if (value === null) return null;
+  if (typeof value !== 'string') return undefined;
+  const trimmed = value.trim();
+  return trimmed ? trimmed.slice(0, 255) : undefined;
+}, z.string().max(255).nullable().optional());
+
+/**
  * Create order — used by Edge Worker or admin manual entry.
  * Phone number comes pre-hashed from the Edge Worker.
  * When source is 'edge-form', the audit trail uses EDGE_FORM_ACTOR_ID for traceability.
@@ -81,8 +106,9 @@ export const createOrderSchema = z.object({
   currencyCode: z.string().trim().toUpperCase().max(5).optional(),
   /** Payment method: PAY_ON_DELIVERY (default) or PAY_ONLINE (requires customerEmail for Paystack) */
   paymentMethod: z.enum(['PAY_ON_DELIVERY', 'PAY_ONLINE']).optional(),
-  /** Required when paymentMethod is PAY_ONLINE (for Paystack receipt and initialize) */
-  customerEmail: z.string().email().max(255).optional(),
+  /** Required when paymentMethod is PAY_ONLINE (for Paystack receipt and initialize).
+   *  Collected as typed, never format-checked (see `collectedCustomerEmail`). */
+  customerEmail: collectedCustomerEmail,
   /** Set by Edge Worker to identify order source in audit trail */
   source: z.enum(['edge-form']).optional(),
   /** Cart ID from prior cart save — marks cart as CONVERTED when order created */
@@ -143,7 +169,7 @@ export const createOfflineOrderSchema = z.object({
   /** Currency for the offline order (frozen). Absent → 'NGN'. */
   currencyCode: z.string().trim().toUpperCase().max(5).optional(),
   paymentMethod: z.enum(['PAY_ON_DELIVERY', 'PAY_ONLINE']).optional(),
-  customerEmail: z.string().email().max(255).optional(),
+  customerEmail: collectedCustomerEmail,
   /** Category for offline orders: 'website_order' or 'referrals'. */
   offlineOrderCategory: z.enum(['website_order', 'referrals']).optional(),
   /** Ad-hoc custom fields added by the CS rep during offline order creation. */
@@ -177,7 +203,7 @@ export const importOrderSchema = z.object({
   deliveryNotes: z.string().optional(),
   deliveryState: z.string().max(100).optional(),
   customerGender: z.string().max(50).optional(),
-  customerEmail: z.string().email().max(255).optional(),
+  customerEmail: collectedCustomerEmail,
   items: z.array(orderItemSchema).min(1, 'At least one item is required'),
   totalAmount: z.coerce.number().min(0).multipleOf(0.01).optional(),
   /** Target status for imported orders: maps CRM labels to system lifecycle states */
@@ -395,7 +421,7 @@ export const updateOrderSchema = z.object({
   items: z.array(orderItemSchema).min(1).optional(),
   totalAmount: z.coerce.number().min(0).multipleOf(0.01).optional(),
   paymentMethod: z.enum(['PAY_ON_DELIVERY', 'PAY_ONLINE']).optional(),
-  customerEmail: z.string().email().max(255).optional(),
+  customerEmail: collectedCustomerEmail,
 });
 
 export type UpdateOrderInput = z.infer<typeof updateOrderSchema>;
