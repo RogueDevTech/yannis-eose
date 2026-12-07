@@ -90,7 +90,10 @@ export async function loader({ request }: LoaderFunctionArgs) {
   const status = url.searchParams.get('status') || 'ALL';
   const isOverdueFilter = status === 'OVERDUE';
   const search = url.searchParams.get('search') || undefined;
-  const scopedStatuses = (status === 'ALL' || isOverdueFilter) ? [...LOGISTICS_STATUS_SCOPE] : undefined;
+  // Always send the full scope: the stat tiles count within it whichever tile is picked, so Total
+  // Orders does not change when you click a tile. A single `status` still narrows the list (the API
+  // ignores `statuses` when `status` is set).
+  const scopedStatuses = [...LOGISTICS_STATUS_SCOPE];
 
   let startDate = url.searchParams.get('startDate') ?? undefined;
   let endDate = url.searchParams.get('endDate') ?? undefined;
