@@ -47,7 +47,7 @@ describe.skipIf(SKIP_IF_NO_DB)('orders view over all_orders', () => {
     expect(v!.opts).toContain('security_invoker=true');
   });
 
-  it('only the orders view reads all_orders directly (materialized views read orders)', async () => {
+  it('only the orders view and the cart views read all_orders directly (materialized views read orders)', async () => {
     const rows = await pg<{ name: string }[]>`
       SELECT DISTINCT v.relname AS name
       FROM pg_depend d
@@ -55,7 +55,12 @@ describe.skipIf(SKIP_IF_NO_DB)('orders view over all_orders', () => {
       JOIN pg_class v ON v.oid = r.ev_class
       WHERE d.refobjid = 'public.all_orders'::regclass AND v.oid <> d.refobjid
       ORDER BY 1`;
-    expect(rows.map((r) => r.name)).toEqual(['orders']);
+    // 0371 (one orders table, cart cutover) adds cart_orders, cart_order_items and
+    // cart_order_timeline_events: views over all_orders / order rows with pipeline = 'cart'.
+    const allowed = ['cart_order_items', 'cart_order_timeline_events', 'cart_orders', 'orders'];
+    const names = rows.map((r) => r.name);
+    expect(names).toContain('orders');
+    expect(names.filter((n) => !allowed.includes(n))).toEqual([]);
   });
 
   it('writes through the view use the table defaults, triggers and history', async () => {

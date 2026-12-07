@@ -82,6 +82,13 @@ strip-vs-table bugs come from this.
 
 Old tables are renamed `*_legacy` at cutover (read-only), not dropped, until phase 6.
 
+### Phase 3 as built (cart cutover)
+Two releases, deployed separately (migrations run while the old build still serves):
+- **Release A (code, + 0370 enum values):** works on both structures; detects the move by `cart_orders_legacy` (`apps/api/src/cart-orders/cart-merge-mode.ts`). After the move: graduation marks the row (`graduated_order_id = own id` sets `graduated_at`), no copy, no mirror; a skipped graduation is DELETED (no CONVERTED on orders); old cart ids redirect via `cartOrders.resolveId`. Must be live on prod before release B.
+- **Release B (0371):** pairs: the copy row survives (FK target of remittances/stock/GL). Copy values win when it has a remittance, stock movement or ORDER_RETRACKED; otherwise the cart values win if they differ (prod 2026-12-07: 1,820 pairs, 1,793 copy wins, 0 cart wins, 27 identical). Other 13,058 cart rows move with the same id, hidden from `orders` (`pipeline='cart'`, `graduated_at` NULL); CONVERTED (1) becomes DELETED with a note. Items/events move with their ids. Old tables become read-only `*_legacy`; `cart_orders`, `cart_order_items`, `cart_order_timeline_events` become views with INSTEAD OF triggers, so cart code keeps working. `cutover_0371_cart_pairs` keeps old cart id -> row. Final checks (row counts, values of every moved row, fingerprint of every `orders` row and column, view columns = legacy columns) roll the whole migration back on any mismatch.
+- **Tests:** `scripts/ops/one-off/cart-cutover-test/run.sh <base> <scratch>` (fixtures C1-C8, 22 checks); `undo-test.sh` (move, writes after the move, undo, 13 checks, re-apply). All integration specs before vs after 0371: same results.
+- **Undo:** `scripts/ops/one-off/2026-12-cart-cutover-undo.sql` rebuilds the cart tables from the CURRENT rows (nothing written after the move is lost), API stopped, release A still deployed.
+
 ## Data to resolve before cutover (phase 0)
 - D1 Drifted pairs: cart 53 status / 22 total / 22 items / 7 servicing branch;
   follow-up 45 status / 6 total / 25 items. Mostly pipeline row REMITTED or

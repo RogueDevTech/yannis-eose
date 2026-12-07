@@ -24,6 +24,7 @@ Local dev: no Docker needed — Postgres + Redis via `.env` connection strings.
 - Numeric inserts: `sql\`${value}::numeric\``. Never `String()` or `.toFixed(2)`.
 - Altering a table → sync its `*_history` table in the same migration: same column, same position and type, and add it to any named `yannis_capture_history_insert_*` function for that table (orders keeps a named one on purpose). Enforced in CI by `apps/api/src/database/history-drift.integration.spec.ts`.
 - **`orders` is a VIEW over `all_orders` (migration 0369, 2026-12-07; plan `.claude/docs/one-orders-table-plan.md`).** Code keeps using `orders` / `schema.orders`. Migrations: ALTER TABLE, CREATE INDEX, triggers and VALIDATE target `all_orders` (history: `all_orders_history`). A new column on `all_orders` must also be added to the view in the same migration (`CREATE OR REPLACE VIEW orders WITH (security_invoker = true) AS SELECT * FROM all_orders WHERE pipeline = 'funnel' OR graduated_at IS NOT NULL`); CI: `orders-view.integration.spec.ts`.
+- **Cart orders live in `all_orders` (migration 0371): `cart_orders`, `cart_order_items`, `cart_order_timeline_events` are VIEWS** (`pipeline = 'cart'`) with INSTEAD OF triggers; the old tables are read-only `*_legacy` until phase 6. A cart order is ONE row: graduation sets `graduated_at` (in `orders` from then on), never a copy. A new cart column goes on `all_orders` and the `cart_orders` view.
 - Migrations auto-run on boot. RBAC catalog auto-seeds + auto-restamps user snapshots on boot.
 
 ## Order Lifecycle
