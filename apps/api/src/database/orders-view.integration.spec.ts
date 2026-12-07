@@ -57,9 +57,7 @@ describe.skipIf(SKIP_IF_NO_DB)('orders view over all_orders', () => {
       ORDER BY 1`;
     // 0371 (one orders table, cart cutover) adds cart_orders, cart_order_items and
     // cart_order_timeline_events: views over all_orders / order rows with pipeline = 'cart'.
-    // 0372 does the same for follow-up orders.
-    const allowed = ['cart_order_items', 'cart_order_timeline_events', 'cart_orders',
-      'follow_up_order_items', 'follow_up_order_timeline_events', 'follow_up_orders', 'orders'];
+    const allowed = ['cart_order_items', 'cart_order_timeline_events', 'cart_orders', 'orders'];
     const names = rows.map((r) => r.name);
     expect(names).toContain('orders');
     expect(names.filter((n) => !allowed.includes(n))).toEqual([]);
