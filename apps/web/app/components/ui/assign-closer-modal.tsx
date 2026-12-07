@@ -129,7 +129,7 @@ export function AssignCloserModal({
           {selectedCount} order{selectedCount !== 1 ? 's' : ''} selected
         </p>
         <p className="text-xs text-app-fg-muted mt-1.5">
-          Select one or more closers — selected orders are split among them at random.
+          Pick one or more closers. The selected orders are shared among them at random.
         </p>
       </div>
 
