@@ -300,7 +300,7 @@ export function CreateOfflineOrderModal({
             {showCurrency && (
               <FormSelect
                 id="offline-order-country"
-                label="Country *"
+                label="Country"
                 value={currencyCode}
                 onChange={(e) => setCurrencyCode(e.target.value)}
                 required
@@ -312,7 +312,7 @@ export function CreateOfflineOrderModal({
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <TextInput
                 type="text"
-                label="Customer name *"
+                label="Customer name"
                 required
                 minLength={2}
                 value={customerName}
@@ -371,7 +371,7 @@ export function CreateOfflineOrderModal({
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <FormSelect
                 id="offline-order-category"
-                label="Category *"
+                label="Category"
                 value={offlineOrderCategory}
                 onChange={(e) => setOfflineOrderCategory(e.target.value as 'website_order' | 'referrals' | '')}
                 options={[
@@ -406,7 +406,7 @@ export function CreateOfflineOrderModal({
             {paymentMethod === 'PAY_ONLINE' && (
               <TextInput
                 type="email"
-                label="Customer email *"
+                label="Customer email"
                 required={paymentMethod === 'PAY_ONLINE'}
                 value={customerEmail}
                 onChange={(e) => setCustomerEmail(e.target.value)}
@@ -418,7 +418,7 @@ export function CreateOfflineOrderModal({
             <div className="space-y-3">
               <SearchableSelect
                 id="offline-order-product"
-                label="Product *"
+                label="Product"
                 required
                 value={productId}
                 onChange={onProductChange}
