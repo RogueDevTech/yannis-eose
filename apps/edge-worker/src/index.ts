@@ -5,6 +5,7 @@ import {
   COUNTRY_NUMBER_SPECS,
   phoneRuleForCountry,
   normalizePhoneForHash,
+  FORM_PRODUCT_PLACEHOLDER,
 } from '@yannis/shared';
 import type { CountryPhoneRule } from '@yannis/shared';
 import { validateSubmission } from './validate';
@@ -321,6 +322,21 @@ function apiForwardHeaders(env: Env): Record<string, string> {
 // update, NOT a shorter TTL.
 const CAMPAIGN_CACHE_TTL = 300;
 
+// How long the LAST GOOD config is kept after it goes stale. When the API cannot
+// answer (outage, deploy, database locks), the form is drawn from this copy so
+// customers see the real form and their order is buffered like any other.
+// Dec 7 2026: a 52-minute database lock dropped every form to the backup form,
+// which could not submit, and ~15 to 20 orders were lost. Costs no extra KV
+// writes: a key is still written once per refresh (every 5 min while used).
+const CAMPAIGN_STALE_TTL = 30 * 24 * 60 * 60; // 30 days
+
+// While a stale copy is available, give up on the API sooner so the customer
+// is not left waiting on a blank page during an outage.
+const CAMPAIGN_REFRESH_TIMEOUT_WITH_STALE_MS = 5000;
+
+/** Stamp stored next to a cached config: when it was fetched (ms). */
+const CACHED_AT_FIELD = '__cachedAt';
+
 // ── CORS Headers ───────────────────────────────────────────────
 
 const CORS_HEADERS: Record<string, string> = {
@@ -364,13 +380,22 @@ async function hashPhone(phone: string): Promise<string> {
 // ── Campaign Config Fetcher ────────────────────────────────────
 
 async function getCampaignConfig(campaignId: string, env: Env): Promise<CampaignConfig | null> {
-  // Check KV cache first — best-effort read so a KV outage doesn't prevent
-  // the form from rendering (falls through to a live API call).
+  // KV first: fresh (< CAMPAIGN_CACHE_TTL) is served as is. A stale copy is
+  // kept for CAMPAIGN_STALE_TTL and served when the API cannot answer. Every
+  // KV call is best-effort so a KV outage never prevents the form rendering.
   const cacheKey = `campaign:${campaignId}`;
+  let stale: CampaignConfig | null = null;
   try {
     const cached = env.CAMPAIGN_CACHE ? await env.CAMPAIGN_CACHE.get(cacheKey) : null;
     if (cached) {
-      return JSON.parse(cached) as CampaignConfig;
+      const parsed = JSON.parse(cached) as CampaignConfig & { [CACHED_AT_FIELD]?: number };
+      const cachedAt = typeof parsed[CACHED_AT_FIELD] === 'number' ? parsed[CACHED_AT_FIELD] : null;
+      delete parsed[CACHED_AT_FIELD];
+      // No stamp = written before this change with a 5 min expiry: still fresh.
+      if (cachedAt === null || Date.now() - cachedAt < CAMPAIGN_CACHE_TTL * 1000) {
+        return parsed;
+      }
+      stale = parsed;
     }
   } catch (cacheReadErr) {
     console.error(
@@ -378,12 +403,20 @@ async function getCampaignConfig(campaignId: string, env: Env): Promise<Campaign
     );
   }
 
+  const serveStale = (why: string): CampaignConfig | null => {
+    if (stale) console.error(`[campaign] ${campaignId}: ${why}; serving the last good config`);
+    return stale;
+  };
+
   // Fetch from API
   const encodedInput = encodeURIComponent(JSON.stringify({ campaignId }));
   const apiUrl = `${env.API_URL}/trpc/marketing.getPublic?input=${encodedInput}`;
   try {
     const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), getApiTimeoutMs(env.API_URL));
+    const timeoutMs = stale
+      ? Math.min(CAMPAIGN_REFRESH_TIMEOUT_WITH_STALE_MS, getApiTimeoutMs(env.API_URL))
+      : getApiTimeoutMs(env.API_URL);
+    const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
 
     const response = await fetch(apiUrl, {
       headers: { 'Content-Type': 'application/json' },
@@ -394,14 +427,17 @@ async function getCampaignConfig(campaignId: string, env: Env): Promise<Campaign
     if (!response.ok) {
       const body = await response.text().catch(() => '');
       console.error(`[campaign] ${apiUrl} -> HTTP ${response.status}; body: ${body.slice(0, 240)}`);
-      return null;
+      // 404 = the form was deactivated or deleted: never bring it back from the
+      // stale copy. Anything else (5xx, 429, gateway errors) is an outage.
+      if (response.status === 404) return null;
+      return serveStale(`HTTP ${response.status}`);
     }
 
     const result = await response.json() as { result?: { data?: CampaignConfig } };
     const config = result?.result?.data;
     if (!config) {
       console.error(`[campaign] ${apiUrl} -> 200 but no result.data in body`);
-      return null;
+      return serveStale('empty API answer');
     }
 
     // Cache successful configs — STRICTLY best-effort. A KV write failure
@@ -411,8 +447,8 @@ async function getCampaignConfig(campaignId: string, env: Env): Promise<Campaign
     // call worked. Isolated catch so a cache miss can't abort the render path.
     if (env.CAMPAIGN_CACHE) {
       try {
-        await env.CAMPAIGN_CACHE.put(cacheKey, JSON.stringify(config), {
-          expirationTtl: CAMPAIGN_CACHE_TTL,
+        await env.CAMPAIGN_CACHE.put(cacheKey, JSON.stringify({ ...config, [CACHED_AT_FIELD]: Date.now() }), {
+          expirationTtl: CAMPAIGN_STALE_TTL,
         });
       } catch (cacheErr) {
         console.error(
@@ -426,7 +462,7 @@ async function getCampaignConfig(campaignId: string, env: Env): Promise<Campaign
     console.error(
       `[campaign] ${apiUrl} -> fetch threw: ${err instanceof Error ? `${err.name}: ${err.message}` : String(err)}`,
     );
-    return null;
+    return serveStale('API unreachable');
   }
 }
 
@@ -1277,6 +1313,7 @@ function getFormScript(
         selectedOffer = null;
         offerUserChosen = false;
         selectedProduct = singleProductId || null;
+        ensureBackupFormOffer();
         document.querySelectorAll('.product-option').forEach(function(o) { o.classList.remove('selected'); });
         document.querySelectorAll('.offer-option').forEach(function(o) { o.classList.remove('selected'); });
         // Hide all offer groups, then re-show the one for the active product so the user
@@ -1415,6 +1452,17 @@ function getFormScript(
         } catch (e) { selectedOffer = null; }
       }
       preselectFirstOffer();
+
+      // Backup form (settings could not load): there is no product list, so the
+      // order is sent with the form placeholder and orders.create fills in the
+      // form's own product, flagged "Check price" for CS. Without this the
+      // backup form could never submit (Dec 7 2026 outage).
+      function ensureBackupFormOffer() {
+        if (form && form.dataset.backupForm === 'true' && !selectedOffer) {
+          selectedOffer = { label: '', qty: 1, price: '0' };
+        }
+      }
+      ensureBackupFormOffer();
 
       // Currency switcher — re-price the visible offers on change. Additive: only
       // present when the API supplied 2+ currencies and the MB enabled it.
@@ -1699,7 +1747,7 @@ function getFormScript(
             customerPhone: phoneEl.value
           };
           // Progressive — include product/offer only once the customer selected them.
-          if (selectedProduct) payload.productId = selectedProduct;
+          if (selectedProduct && selectedProduct !== ${JSON.stringify(FORM_PRODUCT_PLACEHOLDER)}) payload.productId = selectedProduct;
           if (selectedOffer && selectedOffer.label && offerUserChosen) payload.offerLabel = selectedOffer.label;
           // Name is optional — phone alone captures the cart.
           if (name.length >= 1) payload.customerName = name;
@@ -2936,7 +2984,7 @@ function formatPrice(price: string): string {
 // ── Fallback Form (no campaign data) ──────────────────────────
 
 const FALLBACK_PRODUCTS: CampaignConfig['products'] = [
-  { id: 'from-campaign', name: 'Product', price: '0', offers: [] },
+  { id: FORM_PRODUCT_PLACEHOLDER, name: 'Product', price: '0', offers: [] },
 ];
 
 function renderFallbackForm(campaignId: string, workerUrl: string): Response {
@@ -2956,13 +3004,13 @@ function renderFallbackForm(campaignId: string, workerUrl: string): Response {
   <div class="yannis-form-card">
     <h2>Place Your Order</h2>
     <div id="yannisMsg" class="msg hidden"></div>
-    <form id="yannisOrderForm">
+    <form id="yannisOrderForm" data-backup-form="true" data-single-product="${FORM_PRODUCT_PLACEHOLDER}" data-btn-text="Submit Order">
       <label for="customerName">Full Name</label>
       <input id="customerName" name="customerName" type="text" required minlength="2" placeholder="Your full name" autocomplete="one-time-code">
       <label for="customerPhone">Phone Number</label>
-      <input id="customerPhone" name="customerPhone" type="tel" inputmode="tel" required placeholder="08012345678" maxlength="14" pattern="^(0[789][0-9]{9}|\\+?234[789][0-9]{9})$" title="Enter a valid Nigerian phone number, e.g. 08012345678 or +2348012345678" autocomplete="tel-national">
+      <input id="customerPhone" name="customerPhone" type="tel" inputmode="tel" required placeholder="08012345678" maxlength="18" pattern="^\\+?[0-9 ]{7,17}$" title="Enter a valid phone number." autocomplete="tel">
       <label for="deliveryAddress">Delivery Address</label>
-      <textarea id="deliveryAddress" name="deliveryAddress" placeholder="Your delivery address"></textarea>
+      <textarea id="deliveryAddress" name="deliveryAddress" required placeholder="Your delivery address"></textarea>
       <label for="deliveryNotes">Delivery Notes (optional)</label>
       <input id="deliveryNotes" name="deliveryNotes" type="text" placeholder="Any special instructions">
       <button type="submit" class="btn" id="yannisSubmitBtn">Submit Order</button>

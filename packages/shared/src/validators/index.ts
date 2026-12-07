@@ -13,6 +13,8 @@ export {
   SYSTEM_ACTOR_ID,
   orderStatusSchema,
   orderItemSchema,
+  createOrderItemSchema,
+  FORM_PRODUCT_PLACEHOLDER,
   createOrderSchema,
   createOfflineOrderSchema,
   createDeliveredFollowUpOrderSchema,

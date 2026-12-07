@@ -21,6 +21,7 @@ import {
   type OrderStatus,
   customFormFieldSchema,
   getMissingRequiredCustomFormLabels,
+  FORM_PRODUCT_PLACEHOLDER,
   z,
 } from '@yannis/shared';
 import { EDGE_FORM_ACTOR_ID, SYSTEM_ACTOR_ID, canonicalPermissionCode, formatOrderNumber, buildOrderClipboardSummaryText, formatPhoneForClipboardPaste, formatOrderCustomerPhoneDisplay, formatCustomerPhoneForDisplay, toInternationalPhone, type CallablePhone, resolveOrderClipboardPhone, retrackCategoryLabel, normalizePhoneForHash, phoneSearchVariants, symbolForCurrencyCode, STRICT_PHONE_MODE_KEY, isStrictPhoneModeOn, isStrictPhoneModeRole, resolveDuplicateRules, type DuplicateRules, STOCK_HOLDING_STATUSES, fallbackDeliveryState } from '@yannis/shared';
@@ -1813,6 +1814,82 @@ export class OrdersService {
    * orders.offer_check set and CS must clear it ("Price checked") before
    * CONFIRMED. An error inside the check returns CHECK_UNAVAILABLE.
    */
+  /**
+   * The order form's BACKUP form (served by the edge when the form's settings
+   * cannot load) sends `FORM_PRODUCT_PLACEHOLDER` instead of a product. Replace
+   * it with the form's first active offer (offer group), else its first product
+   * at the product's sale price. Returns true when it did, so the caller flags
+   * the order "Check price". Mutates `orderInput.items` / `totalAmount`.
+   *
+   * Throws only when the form has no product at all: such a form cannot take an
+   * order from the normal form either.
+   */
+  private async resolveBackupFormItems(orderInput: CreateOrderInput): Promise<boolean> {
+    if (!orderInput.items.some((it) => it.productId === FORM_PRODUCT_PLACEHOLDER)) return false;
+
+    let resolved: { productId: string; quantity: number; unitPrice: number; offerLabel?: string } | null = null;
+    if (orderInput.campaignId) {
+      const [camp] = await this.db
+        .select({ productIds: schema.campaigns.productIds, offerGroupId: schema.campaigns.offerGroupId })
+        .from(schema.campaigns)
+        .where(eq(schema.campaigns.id, orderInput.campaignId))
+        .limit(1);
+
+      if (camp?.offerGroupId) {
+        const [item] = await this.db
+          .select({
+            productId: schema.offerGroupItems.productId,
+            label: schema.offerGroupItems.label,
+            quantity: schema.offerGroupItems.quantity,
+            price: schema.offerGroupItems.price,
+          })
+          .from(schema.offerGroupItems)
+          .where(
+            and(
+              eq(schema.offerGroupItems.offerGroupId, camp.offerGroupId),
+              eq(schema.offerGroupItems.status, 'ACTIVE'),
+            ),
+          )
+          .orderBy(schema.offerGroupItems.sortOrder)
+          .limit(1);
+        if (item) {
+          resolved = {
+            productId: item.productId,
+            quantity: item.quantity ?? 1,
+            unitPrice: Number(item.price),
+            offerLabel: item.label ?? undefined,
+          };
+        }
+      }
+
+      const firstProductId = ((camp?.productIds ?? []) as string[])[0];
+      if (!resolved && firstProductId) {
+        const [product] = await this.db
+          .select({ id: schema.products.id, baseSalePrice: schema.products.baseSalePrice })
+          .from(schema.products)
+          .where(eq(schema.products.id, firstProductId))
+          .limit(1);
+        if (product) {
+          resolved = { productId: product.id, quantity: 1, unitPrice: Number(product.baseSalePrice) };
+        }
+      }
+    }
+
+    if (!resolved) {
+      this.logger.error(
+        { campaignId: orderInput.campaignId ?? null },
+        'backup order form submit: the form has no product to fill in',
+      );
+      throw new TRPCError({ code: 'BAD_REQUEST', message: 'This order form has no product. Please try again later.' });
+    }
+
+    // The form's price is in the base currency (NGN); CS fixes it on the call.
+    orderInput.items = [resolved];
+    orderInput.totalAmount = resolved.unitPrice * resolved.quantity;
+    orderInput.currencyCode = undefined;
+    return true;
+  }
+
   private async checkEdgeFormLineItems(orderInput: CreateOrderInput): Promise<OfferCheckResult | null> {
     try {
       return await this.runEdgeFormLineItemCheck(orderInput);
@@ -2564,6 +2641,12 @@ export class OrdersService {
     const { cartId, ...orderInput } = input;
     const paymentMethod = orderInput.paymentMethod ?? 'PAY_ON_DELIVERY';
 
+    // Backup order form (shown when the form's settings could not load): the
+    // customer could not pick a product, so use the form's own first product
+    // and offer. The order is flagged "Check price" below so CS confirms
+    // product, quantity and price on the call. Never rejects.
+    const fromBackupForm = await this.resolveBackupFormItems(orderInput);
+
     if (paymentMethod === 'PAY_ONLINE' && (!orderInput.customerEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(orderInput.customerEmail))) {
       throw new TRPCError({
         code: 'BAD_REQUEST',
@@ -2974,6 +3057,14 @@ export class OrdersService {
     // CONFIRMED.
     if (orderSource === 'edge-form' && orderInput.campaignId) {
       offerCheck = await this.checkEdgeFormLineItems(orderInput);
+    }
+    if (fromBackupForm) {
+      offerCheck = {
+        code: 'CHECK_UNAVAILABLE',
+        detail:
+          'Sent from the backup order form while the system was down, so the customer could not choose a product or offer. ' +
+          'Confirm the product, quantity and price with the customer.',
+      };
     }
 
     // Strip null bytes (\0) from all string fields — Postgres rejects 0x00 in
@@ -5013,6 +5104,13 @@ export class OrdersService {
       throw new TRPCError({
         code: 'BAD_REQUEST',
         message: 'preparePaystackOrder is only for PAY_ONLINE. Use orders.create for Pay on delivery.',
+      });
+    }
+    // The backup order form has no price to charge (and never offers Pay online).
+    if (input.items.some((it) => it.productId === FORM_PRODUCT_PLACEHOLDER)) {
+      throw new TRPCError({
+        code: 'BAD_REQUEST',
+        message: 'Pay online is not available right now. Please use Pay on delivery.',
       });
     }
     if (!input.customerEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(input.customerEmail)) {
