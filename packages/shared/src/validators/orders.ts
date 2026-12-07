@@ -41,6 +41,21 @@ export const orderItemSchema = z.object({
 });
 
 /**
+ * Product id the order form's BACKUP form sends. The backup form is shown when
+ * the form's settings cannot load (API or database down) and it has no product
+ * list, so the customer cannot pick one. orders.create replaces this with the
+ * form's own first product and offer and flags the order "Check price" so CS
+ * confirms product and price on the call (Dec 7 2026: the backup form could
+ * not submit at all, ~15 to 20 orders lost in a 52-minute outage).
+ */
+export const FORM_PRODUCT_PLACEHOLDER = 'from-campaign';
+
+/** Order-form line item: a product id, or the backup form's placeholder. */
+export const createOrderItemSchema = orderItemSchema.extend({
+  productId: z.union([z.string().uuid(), z.literal(FORM_PRODUCT_PLACEHOLDER)]),
+});
+
+/**
  * Reserved system actor ID for Edge Form order creation.
  * Stored in audit trail to distinguish from generic "System" (null) and other actors.
  */
@@ -96,7 +111,7 @@ export const createOrderSchema = z.object({
   /** Edge forms may send configurable dropdown labels (see campaign formConfig.genderOptions). */
   customerGender: z.string().max(50).optional(),
   preferredDeliveryDate: z.string().max(100).optional(),
-  items: z.array(orderItemSchema).min(1, 'At least one item is required'),
+  items: z.array(createOrderItemSchema).min(1, 'At least one item is required'),
   totalAmount: z.coerce.number().min(0).multipleOf(0.01).optional(),
   /**
    * Currency the order was placed in (frozen). OPTIONAL + never-reject: absent →
