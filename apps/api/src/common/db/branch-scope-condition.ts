@@ -39,19 +39,22 @@ export interface BranchScope {
  *          branch filter is required (global user with "All branches").
  */
 export function branchScopeCondition(
-  column: Column,
+  column: Column | SQL,
   scope: BranchScope,
 ): SQL | null;
 export function branchScopeCondition(
-  column: Column,
+  column: Column | SQL,
   branchId: string | null | undefined,
   effectiveBranchIds?: string[] | null | undefined,
 ): SQL | null;
 export function branchScopeCondition(
-  column: Column,
+  columnOrExpr: Column | SQL,
   branchIdOrScope: string | null | undefined | BranchScope,
   effectiveBranchIds?: string[] | null | undefined,
 ): SQL | null {
+  // eq / inArray accept a SQL expression too (e.g. `adSpendBranchSql()`); the
+  // cast only picks one of their overloads.
+  const column = columnOrExpr as Column;
   let branchId: string | null | undefined;
   let eIds: string[] | null | undefined;
 

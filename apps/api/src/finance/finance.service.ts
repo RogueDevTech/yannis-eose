@@ -22,6 +22,7 @@ import { NotificationsService } from '../notifications/notifications.service';
 import { withActor } from '../common/db/with-actor';
 import { assertEntityInScopeAny, assertGroupInScope } from '../common/db/assert-entity-in-scope';
 import { branchScopeCondition } from '../common/db/branch-scope-condition';
+import { adSpendBranchScopeCondition } from '../marketing/ad-spend-branch-scope';
 import { nigeriaDayStart, nigeriaDayEnd } from '../common/utils/date-range';
 import { uuidv7 } from 'uuidv7';
 
@@ -506,26 +507,12 @@ export class FinanceService {
 
     // ── Branch-group scoping helpers ──────────────────────
     // When effectiveBranchIds is set, ad spend and commission must be scoped
-    // to the active company group. Ad spend goes through campaigns.branchId;
+    // to the active company group. Ad spend goes through adSpendBranchSql();
     // commissions go through user_branches.branchId; write-offs/shrinkage go
     // through products.groupId.
     const branchIds: string[] | null =
       input.branchId ? [input.branchId]
         : (effectiveBranchIds && effectiveBranchIds.length > 0 ? effectiveBranchIds : null);
-
-    // Pre-resolve campaign IDs scoped to the active branches (ad spend filter)
-    let scopedCampaignIds: string[] | null = null;
-    if (branchIds) {
-      const cRows = await this.db
-        .select({ id: schema.campaigns.id })
-        .from(schema.campaigns)
-        .where(
-          branchIds.length === 1
-            ? eq(schema.campaigns.branchId, branchIds[0]!)
-            : inArray(schema.campaigns.branchId, branchIds),
-        );
-      scopedCampaignIds = cRows.map((r) => r.id);
-    }
 
     // Pre-resolve staff IDs scoped to the active branches (commission filter)
     let scopedStaffIds: string[] | null = null;
@@ -565,13 +552,13 @@ export class FinanceService {
     if (input.mediaBuyerId) {
       adSpendConditions.push(eq(schema.adSpendLogs.mediaBuyerId, input.mediaBuyerId));
     }
-    if (scopedCampaignIds) {
-      if (scopedCampaignIds.length === 0) {
-        // No campaigns in this group → zero ad spend
-        adSpendConditions.push(sql`false`);
-      } else {
-        adSpendConditions.push(inArray(schema.adSpendLogs.campaignId, scopedCampaignIds));
-      }
+    // Ad spend belongs to a branch through `adSpendBranchSql()` (stamped branch,
+    // else form branch, else the MB's branch). Filtering on campaign ids alone
+    // dropped every daily-flow row (campaign_id NULL), so branch and company
+    // views showed no ad spend and overstated profit.
+    {
+      const spendBranchCond = adSpendBranchScopeCondition(input.branchId, effectiveBranchIds);
+      if (spendBranchCond) adSpendConditions.push(spendBranchCond);
     }
     const adSpendWhere = and(...adSpendConditions);
 

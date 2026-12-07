@@ -338,9 +338,12 @@ export function MarketingOverviewPage({
     : (filters?.startDate && filters?.endDate)
       ? `${filters.startDate} – ${filters.endDate}`
       : 'this month';
-  const avgCpa = leaderboard.length > 0
-    ? leaderboard.reduce((sum, b) => sum + b.cpa, 0) / leaderboard.length
-    : 0;
+  // Blended CPA over the leaderboard rows: total approved spend ÷ total orders,
+  // the same definition as each buyer's `cpa` (spend / totalOrders). A mean of
+  // per-buyer CPAs let a buyer with 1 order weigh as much as one with 500.
+  const leaderboardSpend = leaderboard.reduce((sum, b) => sum + (b.totalSpend ?? 0), 0);
+  const leaderboardOrders = leaderboard.reduce((sum, b) => sum + (b.totalOrders ?? 0), 0);
+  const avgCpa = leaderboardOrders > 0 ? leaderboardSpend / leaderboardOrders : 0;
 
   // Ad spend is NGN-only, so ROAS needs ₦ revenue. The API converts every
   // country's delivered revenue to ₦ at its FX rate (`deliveredRevenue`) and
