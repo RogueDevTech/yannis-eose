@@ -11,7 +11,15 @@ import { resolveMarketingDateFilters } from '~/lib/marketing-pages.server';
 export const meta: MetaFunction = () => [{ title: 'Funding Ledger — Marketing — Yannis EOSE' }];
 
 export async function loader({ request }: LoaderFunctionArgs) {
-  const user = await requirePermission(request, 'marketing.read');
+  // Same codes as the API (marketing.fundingLedger). 'marketing.read' alone shut out Finance, whose
+  // Disbursements > Recipient balances links here (Finance holds users.read and
+  // marketing.funding.reconcile, not marketing.read).
+  const user = await requirePermission(request, [
+    'marketing.read',
+    'marketing.fundingSummary',
+    'users.read',
+    'marketing.funding.reconcile',
+  ]);
   const cookie = getSessionCookie(request);
   const url = new URL(request.url);
   const { startDate, endDate, periodAllTime, filters } = resolveMarketingDateFilters(url, 'all_time');
