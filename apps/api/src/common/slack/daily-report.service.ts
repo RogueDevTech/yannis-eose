@@ -12,6 +12,7 @@ import { YANNIS_EOSE_CHANNEL } from './slack-channels';
 import { dailyReportTemplate } from './templates/daily-report.template';
 import type { DailyReportCompany } from './templates/daily-report.template';
 import { Exclusive, SEND_JOB_MIN_HOLD_MS } from '../jobs/run-exclusive';
+import { adSpendBranchScopeCondition } from '../../marketing/ad-spend-branch-scope';
 
 /**
  * A company (branch_groups row) plus the branches that belong to it. Branches
@@ -194,11 +195,9 @@ export class SlackDailyReportService {
 
     // Ad spend today: AD_SPEND rows only (the sole category that feeds CPA/ROAS),
     // PENDING + APPROVED, matching the marketing service's spend conventions.
-    // Company scope follows the same convention as MarketingService.listAdSpend:
-    // campaign-linked rows via the company's campaigns, campaign-less rows via
-    // the logging media buyer's branch membership.
-    const companyCampaignIds = await this.getCompanyCampaignIds(branchIds);
-    const spendInCompany = this.buildSpendScope(companyCampaignIds, companyUserIds);
+    // Company scope uses the one spend-branch rule (`adSpendBranchSql()`), so a
+    // media buyer in two companies never has the same spend counted in both.
+    const spendInCompany = adSpendBranchScopeCondition(null, branchIds) ?? sql`false`;
 
     const [spendRow] = await this.db
       .select({ total: sql<string>`coalesce(sum(${schema.adSpendLogs.spendAmount}), 0)::text` })
@@ -248,29 +247,6 @@ export class SlackDailyReportService {
     };
   }
 
-  /**
-   * Spend scope for one company. Campaign-linked rows belong to the company that
-   * owns the campaign; campaign-less rows (simple expenses) belong to the company
-   * of the media buyer who logged them, so they never leak across companies.
-   */
-  private buildSpendScope(campaignIds: string[], userIds: string[]): SQL {
-    const campaignScope = campaignIds.length > 0
-      ? inArray(schema.adSpendLogs.campaignId, campaignIds)
-      : null;
-    const nullCampaignScope = userIds.length > 0
-      ? and(
-          isNull(schema.adSpendLogs.campaignId),
-          inArray(schema.adSpendLogs.mediaBuyerId, userIds),
-        )
-      : null;
-
-    if (campaignScope && nullCampaignScope) return or(campaignScope, nullCampaignScope) as SQL;
-    if (campaignScope) return campaignScope;
-    if (nullCampaignScope) return nullCampaignScope;
-    // No campaigns and no members: this company can own no spend row.
-    return sql`false`;
-  }
-
   private async getCompanyUserIds(branchIds: string[]): Promise<string[]> {
     const [junctionRows, primaryRows] = await Promise.all([
       this.db
@@ -285,14 +261,6 @@ export class SlackDailyReportService {
     const ids = new Set(junctionRows.map((r) => r.userId));
     for (const r of primaryRows) ids.add(r.userId);
     return [...ids];
-  }
-
-  private async getCompanyCampaignIds(branchIds: string[]): Promise<string[]> {
-    const rows = await this.db
-      .select({ id: schema.campaigns.id })
-      .from(schema.campaigns)
-      .where(inArray(schema.campaigns.branchId, branchIds));
-    return rows.map((row) => row.id);
   }
 
   private async checkDbHealth(): Promise<{ dbHealthy: boolean; dbLatencyMs: number | null }> {
