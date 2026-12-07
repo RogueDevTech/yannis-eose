@@ -2757,7 +2757,10 @@ export class MarketingService {
         return branchUserIdSet.has(r.id);
       })
       .map((r) => {
-        const isFinance = hasFinanceAccess(r);
+        // Finance = the Finance Officer role (see the doc comment above). hasFinanceAccess() is
+        // also true for SUPER_ADMIN, so a Super Admin was labelled "Finance", preselected, and
+        // sorted first by name: a Head of Marketing's request went to an admin, not Finance.
+        const isFinance = r.role === 'FINANCE_OFFICER';
         const isHoM = r.role === 'HEAD_OF_MARKETING';
         const isSupervisor = supervisorIdsSet.has(r.id);
         // Preferred / preselected order:
