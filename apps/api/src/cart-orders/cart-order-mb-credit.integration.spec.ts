@@ -15,7 +15,7 @@
 
 import { describe, it, expect, afterAll } from 'vitest';
 import { randomUUID } from 'crypto';
-import { eq } from 'drizzle-orm';
+import { eq, or } from 'drizzle-orm';
 import { Logger } from '@nestjs/common';
 import { db as schema, SYSTEM_ACTOR_ID } from '@yannis/shared';
 import { getDb, closeConnections } from '../test/setup-integration';
@@ -213,7 +213,8 @@ describe.skipIf(SKIP_IF_NO_DB)('cart order MB credit', () => {
       const [order] = await tx
         .select({ id: schema.orders.id, mediaBuyerId: schema.orders.mediaBuyerId })
         .from(schema.orders)
-        .where(eq(schema.orders.sourceCartOrderId, coId));
+        // Before 0371 a copy points at the cart order; after it the cart order IS the row.
+        .where(or(eq(schema.orders.sourceCartOrderId, coId), eq(schema.orders.id, coId)));
       expect(order?.mediaBuyerId).toBe(s.formMb.id);
       expect((await cartOrderMb(tx, coId)).mediaBuyerId).toBe(s.formMb.id);
     });
@@ -236,7 +237,8 @@ describe.skipIf(SKIP_IF_NO_DB)('cart order MB credit', () => {
       const [order] = await tx
         .select({ mediaBuyerId: schema.orders.mediaBuyerId })
         .from(schema.orders)
-        .where(eq(schema.orders.sourceCartOrderId, coId));
+        // Before 0371 a copy points at the cart order; after it the cart order IS the row.
+        .where(or(eq(schema.orders.sourceCartOrderId, coId), eq(schema.orders.id, coId)));
       expect(order?.mediaBuyerId).toBe(ownMb);
     });
   });

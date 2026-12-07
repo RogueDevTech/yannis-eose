@@ -61,6 +61,7 @@ const DELETABLE_CONFIRMED = sql`o.status::text = 'CONFIRMED'
   AND o.payment_status IS DISTINCT FROM 'PAID'
   AND o.source_cart_order_id IS NULL
   AND o.source_follow_up_order_id IS NULL
+  AND o.pipeline = 'funnel' -- after 0371 graduated cart orders are orders rows with no source link
   AND NOT o.frozen_for_follow_up
   AND NOT EXISTS (
     SELECT 1 FROM invoices i
