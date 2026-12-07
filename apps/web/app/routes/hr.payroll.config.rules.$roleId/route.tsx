@@ -27,6 +27,29 @@ export const meta: MetaFunction = ({ params }) => [
 
 const VIEWER_ROLES = ['SUPER_ADMIN', 'ADMIN', 'HR_MANAGER', 'FINANCE_OFFICER', 'HEAD_OF_CS'];
 
+type DuplicateSource = { payRole: PayRole; plan: CommissionPlan | null };
+
+/** Both loader branches return this union so `data.mode` narrows correctly in the route. */
+type PayRolePageData =
+  | {
+      mode: 'create';
+      payRole: null;
+      plan: null;
+      duplicateSource: DuplicateSource | null;
+      assignedStaff: AssignedStaffRow[];
+      assignedContractors: AssignedContractorRow[];
+      canWrite: boolean;
+    }
+  | {
+      mode: 'view';
+      payRole: PayRole;
+      plan: CommissionPlan | null;
+      duplicateSource: DuplicateSource | null;
+      assignedStaff: AssignedStaffRow[];
+      assignedContractors: AssignedContractorRow[];
+      canWrite: boolean;
+    };
+
 export async function loader({ request, params }: LoaderFunctionArgs) {
   await requirePermissionOrRoles(request, { roles: VIEWER_ROLES, permission: 'payroll.config.read' });
   const user = await getCurrentUser(request);
@@ -65,26 +88,23 @@ export async function loader({ request, params }: LoaderFunctionArgs) {
       // A bad/inaccessible source id just falls through to a blank create form.
     }
 
-    // NOTE: this create branch returns a sync object while the view branch below
-    // returns a promise; TS widens the union and mis-narrows `data.mode` (a
-    // long-standing quirk in this file, harmless at runtime). Kept as-is to
-    // avoid churning the deferred typing.
-    return defer({
-      pageData: {
-        mode: 'create' as const,
-        payRole: null,
-        plan: null,
-        duplicateSource,
-        assignedStaff: [],
-        assignedContractors: [],
-        canWrite,
-      },
-    });
+    // This branch returns a sync object while the view branch returns a promise;
+    // both are typed as PayRolePageData so the route narrows on `data.mode`.
+    const createData: PayRolePageData = {
+      mode: 'create',
+      payRole: null,
+      plan: null,
+      duplicateSource,
+      assignedStaff: [],
+      assignedContractors: [],
+      canWrite,
+    };
+    return defer({ pageData: createData });
   }
 
   const cookie = getSessionCookie(request);
 
-  const pageData = (async () => {
+  const pageData = (async (): Promise<PayRolePageData> => {
     const detailRes = await apiRequest<unknown>(
       `/trpc/hr.getPayRoleWithFormula?input=${encodeURIComponent(JSON.stringify({ payRoleId: roleId }))}`,
       { method: 'GET', cookie },
@@ -105,10 +125,10 @@ export async function loader({ request, params }: LoaderFunctionArgs) {
     if (!detail?.payRole) throw redirect('/hr/payroll/config/roles');
 
     return {
-      mode: 'view' as const,
+      mode: 'view',
       payRole: detail.payRole,
       plan: detail.plan ?? null,
-      duplicateSource: null as { payRole: PayRole; plan: CommissionPlan | null } | null,
+      duplicateSource: null,
       assignedStaff: detail.assignedStaff ?? [],
       assignedContractors: detail.assignedContractors ?? [],
       canWrite,

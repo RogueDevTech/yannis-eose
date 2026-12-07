@@ -4,6 +4,7 @@ import { eq } from 'drizzle-orm';
 import type { PostgresJsDatabase } from 'drizzle-orm/postgres-js';
 import { db as schema } from '@yannis/shared';
 import { DRIZZLE } from '../../database/database.module';
+import { withActor } from '../../common/db/with-actor';
 import { EventsService } from '../../events/events.service';
 import type {
   CallLog,
@@ -192,10 +193,13 @@ export class AfricasTalkingProvider implements VoipProvider {
    * after `initiateCall` returns, so this update propagates to the UI immediately.
    */
   private async markFailed(callLog: CallLog): Promise<void> {
-    await this.db
-      .update(schema.callLogs)
-      .set({ callStatus: 'FAILED' })
-      .where(eq(schema.callLogs.id, callLog.id));
+    // The agent who placed the call is the actor of its failure.
+    await withActor(this.db, { id: callLog.agentId }, async (tx) => {
+      await tx
+        .update(schema.callLogs)
+        .set({ callStatus: 'FAILED' })
+        .where(eq(schema.callLogs.id, callLog.id));
+    });
     this.events.emitToRoom(`order:${callLog.orderId}`, 'call:status_changed', {
       callLogId: callLog.id,
       orderId: callLog.orderId,

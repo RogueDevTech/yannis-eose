@@ -3,7 +3,8 @@ import type { OnApplicationBootstrap } from '@nestjs/common';
 import { eq, and, isNull, ne, inArray, sql } from 'drizzle-orm';
 import type { PostgresJsDatabase } from 'drizzle-orm/postgres-js';
 import { db as schema } from '@yannis/shared';
-import { canonicalPermissionCode } from '@yannis/shared';
+import { canonicalPermissionCode, SYSTEM_ACTOR_ID } from '@yannis/shared';
+import { withActor } from '../common/db/with-actor';
 import { DRIZZLE } from '../database/database.tokens';
 import { PermissionsService } from './permissions.service';
 import { CacheService } from '../common/cache/cache.service';
@@ -80,10 +81,7 @@ export class PermissionSnapshotBackfillService implements OnApplicationBootstrap
     for (const u of staffRows) {
       const effective = await this.permissionsService.getEffectivePermissionsLegacyUnion(u.id);
       const canonUnique = [...new Set([...effective].map((c) => canonicalPermissionCode(c)))];
-      await this.db.transaction(async (tx) => {
-        if (bootstrapActorId) {
-          await tx.execute(sql`SELECT set_config('yannis.current_user_id', ${bootstrapActorId}, true)`);
-        }
+      await withActor(this.db, { id: bootstrapActorId ?? SYSTEM_ACTOR_ID }, async (tx) => {
         await tx
           .delete(schema.userPermissions)
           .where(and(eq(schema.userPermissions.userId, u.id), isNull(schema.userPermissions.validTo)));

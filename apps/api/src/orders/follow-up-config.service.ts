@@ -30,6 +30,7 @@ import { DuplicateRulesService } from '../settings/duplicate-rules.service';
 import { parseOrderNumberSearch } from '../common/utils/parse-order-number';
 import { loadCloserServicingBranchResolver } from '../common/db/closer-servicing-branch';
 import { randomUUID } from 'node:crypto';
+import { Exclusive } from '../common/jobs/run-exclusive';
 
 /** Valid values for the order_timeline_events.event_type enum.
  *  Follow-up order timeline uses plain text — filter before copying to orders. */
@@ -88,12 +89,12 @@ export class FollowUpConfigService implements OnApplicationBootstrap {
   async onApplicationBootstrap() {
     // One-time: cancel all pending retrack permission requests — Finance now
     // has direct retrack access (CEO directive 2026-07-21).
-    this.db.execute(sql`
+    withActor(this.db, { id: SYSTEM_ACTOR_ID }, (tx) => tx.execute(sql`
       UPDATE permission_requests
       SET status = 'REJECTED', updated_at = NOW()
       WHERE type = 'ORDER_STATUS_RETRACK' AND status = 'PENDING'
-    `).then((res) => {
-      const count = (res as unknown as { rowCount?: number }).rowCount ?? 0;
+    `)).then((res) => {
+      const count = (res as unknown as { count?: number }).count ?? 0;
       if (count > 0) this.logger.log(`Cancelled ${count} pending retrack permission requests (Finance now has direct access)`);
     }).catch(() => {});
 
@@ -124,7 +125,7 @@ export class FollowUpConfigService implements OnApplicationBootstrap {
         AND src.id = o.follow_up_source_order_id
         AND src.media_buyer_id IS NOT NULL
     `);
-    const count = (result as any)?.rowCount ?? (result as any)?.length ?? 0;
+    const count = (result as any)?.count ?? (result as any)?.length ?? 0;
     if (count > 0) {
       this.logger.log(`Backfilled MB attribution on ${count} graduated follow-up orders`);
     }
@@ -133,6 +134,7 @@ export class FollowUpConfigService implements OnApplicationBootstrap {
   // ── Cron ───────────────────────────────────────────────────────────
 
   @Cron('0 0 */2 * * *', { timeZone: 'Africa/Lagos' })
+  @Exclusive('follow-up-sync')
   async handleMidnightSync() {
     try {
       const result = await this.runSync('cron');
@@ -437,12 +439,14 @@ export class FollowUpConfigService implements OnApplicationBootstrap {
       }
 
       // Record sync log
-      await this.db.insert(schema.followUpSyncLogs).values({
-        triggeredBy,
-        triggeredByUserId: actorId ?? null,
-        finishedAt: new Date(),
-        totalPulled,
-        ruleResults,
+      await withActor(this.db, { id: actorId ?? SYSTEM_ACTOR_ID }, async (tx) => {
+        await tx.insert(schema.followUpSyncLogs).values({
+          triggeredBy,
+          triggeredByUserId: actorId ?? null,
+          finishedAt: new Date(),
+          totalPulled,
+          ruleResults,
+        });
       });
       if (totalPulled > 0) void this.cache.delPattern('cache:orders:aggregates:*').catch(() => {});
 
@@ -457,13 +461,15 @@ export class FollowUpConfigService implements OnApplicationBootstrap {
       void this.cache.del(SYNC_PROGRESS_KEY).catch(() => {});
     } catch (err) {
       // Log error
-      await this.db.insert(schema.followUpSyncLogs).values({
-        triggeredBy,
-        triggeredByUserId: actorId ?? null,
-        finishedAt: new Date(),
-        totalPulled,
-        ruleResults,
-        errorMessage: err instanceof Error ? err.message : String(err),
+      await withActor(this.db, { id: actorId ?? SYSTEM_ACTOR_ID }, async (tx) => {
+        await tx.insert(schema.followUpSyncLogs).values({
+          triggeredBy,
+          triggeredByUserId: actorId ?? null,
+          finishedAt: new Date(),
+          totalPulled,
+          ruleResults,
+          errorMessage: err instanceof Error ? err.message : String(err),
+        });
       });
       // Emit error + clear Redis
       this.events.emitFollowUpSyncProgress({
@@ -1783,13 +1789,15 @@ export class FollowUpConfigService implements OnApplicationBootstrap {
       .limit(1);
     if (!order) throw new TRPCError({ code: 'NOT_FOUND', message: 'Follow-up order not found' });
 
-    await this.db.insert(schema.followUpOrderTimelineEvents).values({
-      followUpOrderId: orderId,
-      eventType: 'CS_COMMENT',
-      actorId: actor.id,
-      actorName: actor.name,
-      description: comment,
-      branchId: order.servicingBranchId,
+    await withActor(this.db, actor, async (tx) => {
+      await tx.insert(schema.followUpOrderTimelineEvents).values({
+        followUpOrderId: orderId,
+        eventType: 'CS_COMMENT',
+        actorId: actor.id,
+        actorName: actor.name,
+        description: comment,
+        branchId: order.servicingBranchId,
+      });
     });
 
     return { success: true };
@@ -2313,9 +2321,11 @@ export class FollowUpConfigService implements OnApplicationBootstrap {
             `Follow-up order ${followUpOrderId} skipped graduation: duplicate delivery found (order ${existingOrder.id}) for same phone+product`,
           );
           // Mark as graduation-blocked so retryFailedGraduations() doesn't retry forever
-          await this.db.update(schema.followUpOrders)
-            .set({ graduatedOrderId: existingOrder.id, updatedAt: new Date() })
-            .where(eq(schema.followUpOrders.id, followUpOrderId));
+          await withActor(this.db, { id: actorId ?? SYSTEM_ACTOR_ID }, async (tx) => {
+            await tx.update(schema.followUpOrders)
+              .set({ graduatedOrderId: existingOrder.id, updatedAt: new Date() })
+              .where(eq(schema.followUpOrders.id, followUpOrderId));
+          });
           return;
         }
 
@@ -2340,9 +2350,11 @@ export class FollowUpConfigService implements OnApplicationBootstrap {
           );
           // Mark graduatedOrderId to prevent retryFailedGraduations() from retrying forever.
           // Uses the cart order's ID (no FK constraint on this column).
-          await this.db.update(schema.followUpOrders)
-            .set({ graduatedOrderId: existingCartOrder.id, updatedAt: new Date() })
-            .where(eq(schema.followUpOrders.id, followUpOrderId));
+          await withActor(this.db, { id: actorId ?? SYSTEM_ACTOR_ID }, async (tx) => {
+            await tx.update(schema.followUpOrders)
+              .set({ graduatedOrderId: existingCartOrder.id, updatedAt: new Date() })
+              .where(eq(schema.followUpOrders.id, followUpOrderId));
+          });
           return;
         }
 
@@ -2366,9 +2378,11 @@ export class FollowUpConfigService implements OnApplicationBootstrap {
           this.logger.warn(
             `Follow-up order ${followUpOrderId} skipped graduation: duplicate follow-up order found (${existingFuOrder.id}) for same phone+product`,
           );
-          await this.db.update(schema.followUpOrders)
-            .set({ graduatedOrderId: existingFuOrder.id, updatedAt: new Date() })
-            .where(eq(schema.followUpOrders.id, followUpOrderId));
+          await withActor(this.db, { id: actorId ?? SYSTEM_ACTOR_ID }, async (tx) => {
+            await tx.update(schema.followUpOrders)
+              .set({ graduatedOrderId: existingFuOrder.id, updatedAt: new Date() })
+              .where(eq(schema.followUpOrders.id, followUpOrderId));
+          });
           return;
         }
       }
@@ -2666,11 +2680,7 @@ export class FollowUpConfigService implements OnApplicationBootstrap {
           .where(eq(schema.followUpOrders.id, orders[i]!.id));
       }
     };
-    if (actor) {
-      await withActor(this.db, actor, async (tx) => doRedistribute(tx));
-    } else {
-      await doRedistribute(this.db);
-    }
+    await withActor(this.db, actor ?? { id: SYSTEM_ACTOR_ID }, async (tx) => doRedistribute(tx));
 
     this.logger.log(`Redistributed ${orders.length} follow-up orders from branch ${branchId} to ${targetBranches.length} branches`);
     return orders.length;

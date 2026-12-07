@@ -4,7 +4,7 @@ import * as bcrypt from 'bcrypt';
 import { randomBytes, randomUUID } from 'crypto';
 import { eq, and, desc, asc, ilike, or, count, countDistinct, ne, inArray, sql, isNull, type SQL } from 'drizzle-orm';
 import type { PostgresJsDatabase } from 'drizzle-orm/postgres-js';
-import { db as schema } from '@yannis/shared';
+import { db as schema, SYSTEM_ACTOR_ID } from '@yannis/shared';
 import type {
   SetupSuperAdminInput,
   CreateStaffInput,
@@ -449,24 +449,27 @@ export class UsersService {
 
     const passwordHash = await this.authService.hashPassword(input.password);
 
-    const rows = await this.db
-      .insert(schema.users)
-      .values({
-        name: input.name,
-        email: input.email.toLowerCase(),
-        passwordHash,
-        role: 'SUPER_ADMIN',
-        status: 'ACTIVE',
-        capacity: 100,
-      })
-      .returning({
-        id: schema.users.id,
-        name: schema.users.name,
-        email: schema.users.email,
-        role: schema.users.role,
-        status: schema.users.status,
-        createdAt: schema.users.createdAt,
-      });
+    // First-run setup: no user exists yet to act, so the system actor creates it.
+    const rows = await withActor(this.db, { id: SYSTEM_ACTOR_ID }, (tx) =>
+      tx
+        .insert(schema.users)
+        .values({
+          name: input.name,
+          email: input.email.toLowerCase(),
+          passwordHash,
+          role: 'SUPER_ADMIN',
+          status: 'ACTIVE',
+          capacity: 100,
+        })
+        .returning({
+          id: schema.users.id,
+          name: schema.users.name,
+          email: schema.users.email,
+          role: schema.users.role,
+          status: schema.users.status,
+          createdAt: schema.users.createdAt,
+        }),
+    );
 
     const user = rows[0];
     if (!user) {
@@ -850,10 +853,7 @@ export class UsersService {
     const scopeOrgWideHead = input.scopeOrgWideHead ?? defaults.scopeOrgWideHead;
     const scopeTeamSupervisor = input.scopeTeamSupervisor ?? false;
 
-    const user = await this.db.transaction(async (tx) => {
-      // Audit actor for this transaction — must be INSIDE the transaction because
-      // `SET LOCAL` is scoped to the current transaction's connection (see with-actor.ts).
-      await tx.execute(sql`SELECT set_config('yannis.current_user_id', ${actor.id}, true)`);
+    const user = await withActor(this.db, actor, async (tx) => {
 
       // If inline compensation provided, create a commission plan first
       let commissionPlanId = input.commissionPlanId ?? null;
@@ -2647,9 +2647,7 @@ export class UsersService {
       (b) => !afterMembershipBranchIds.includes(b),
     );
 
-    const updatedRows = await this.db.transaction(async (tx) => {
-      // Audit actor for this transaction (see with-actor.ts for why SET LOCAL must be inside).
-      await tx.execute(sql`SELECT set_config('yannis.current_user_id', ${actor.id}, true)`);
+    const updatedRows = await withActor(this.db, actor, async (tx) => {
       const updatedRowsTx = await tx
         .update(schema.users)
         .set(updateFields)
@@ -2876,7 +2874,7 @@ export class UsersService {
     // Dropping a branch may have deleted supervisor team rows — resync the
     // denormalised `users.is_team_supervisor` flag (and its per-branch cache).
     if (removedBranchIds.length > 0) {
-      void this.branchTeams.syncUserSupervisorFlag(input.userId).catch(() => {});
+      void this.branchTeams.syncUserSupervisorFlag(input.userId, actor).catch(() => {});
     }
 
     const afterProductIds =

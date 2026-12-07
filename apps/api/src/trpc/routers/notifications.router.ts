@@ -266,6 +266,7 @@ export const notificationsRouter = router({
         input.id,
         input.isActive,
         ctx.effectiveBranchIds,
+        ctx.user,
       );
 
       const scheduler = getPushSchedulerService();
@@ -299,7 +300,7 @@ export const notificationsRouter = router({
       // Unregister cron job before deleting (safe to call even for EVENT-type rules)
       getPushSchedulerService().unregisterCronJob(input.id);
 
-      await getNotificationsService().deleteAutomationRule(input.id, ctx.effectiveBranchIds);
+      await getNotificationsService().deleteAutomationRule(input.id, ctx.effectiveBranchIds, ctx.user);
       return { success: true };
     }),
 });

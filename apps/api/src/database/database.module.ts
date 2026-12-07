@@ -10,6 +10,8 @@ import { MessageTemplateSeedService } from './message-template-seed.service';
 import { DRIZZLE, PG_CLIENT, PG_CLIENT_RAW, REDIS } from './database.tokens';
 import { shouldLogHttpRequests } from '../common/http-request-timing';
 import { wrapPostgresClientForDbTiming } from './postgres-db-timing-proxy';
+import { resolveDatabaseUrl } from './database-url';
+import { JobLockService } from '../common/jobs/job-lock.service';
 
 export { DRIZZLE, PG_CLIENT, PG_CLIENT_RAW, REDIS } from './database.tokens';
 
@@ -23,29 +25,8 @@ let _rawPgClient: ReturnType<typeof postgres> | null = null;
     {
       provide: PG_CLIENT,
       useFactory: () => {
-        let connectionString = process.env['DATABASE_URL'];
-        if (!connectionString) {
-          throw new Error('DATABASE_URL environment variable is required');
-        }
         // Strip Aiven UI params (statusColor, tLSMode, etc.) — Postgres rejects them
-        const aivenParams = [
-          'statusColor',
-          'env',
-          'name',
-          'tLSMode',
-          'usePrivateKey',
-          'safeModeLevel',
-          'advancedSafeModeLevel',
-          'driverVersion',
-          'lazyload',
-        ];
-        try {
-          const url = new URL(connectionString.replace(/^postgresql:/, 'https:'));
-          aivenParams.forEach((p) => url.searchParams.delete(p));
-          connectionString = url.toString().replace(/^https:/, 'postgresql:');
-        } catch {
-          // If URL parse fails, use as-is
-        }
+        const connectionString = resolveDatabaseUrl();
         // Cloud SQL / Aiven / most managed Postgres require SSL.
         //
         // ── Pool sizing (`PG_MAX_CONNECTIONS`, default 30) ──────────────────
@@ -162,6 +143,9 @@ let _rawPgClient: ReturnType<typeof postgres> | null = null;
     // Group) on bootstrap. Idempotent — keys off `name` + `branch_id IS NULL`.
     // Skip with MESSAGE_TEMPLATE_SEED_AUTORUN=false. See message-template-seed.service.ts.
     MessageTemplateSeedService,
+    // Cluster-wide single-runner lock for scheduled jobs (@Exclusive / runExclusive).
+    // Own lazy single connection, outside the main pool. See job-lock.service.ts.
+    JobLockService,
   ],
   exports: [DRIZZLE, PG_CLIENT, PG_CLIENT_RAW, REDIS, RedisHealthService],
 })

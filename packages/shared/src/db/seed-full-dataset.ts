@@ -159,7 +159,7 @@ async function main() {
   for (let idx = 0; idx < BRANCHES.length; idx++) {
     const b = BRANCHES[idx]!;
     await sql`INSERT INTO logistics_locations (id, provider_id, name, address, branch_id, status)
-      VALUES (${LOC_UUIDS[idx]}, ${providerId}, ${b.name + ' Hub'}, ${b.name + ' warehouse'}, ${b.id}, 'ACTIVE')
+      VALUES (${LOC_UUIDS[idx]!}, ${providerId}, ${b.name + ' Hub'}, ${b.name + ' warehouse'}, ${b.id}, 'ACTIVE')
       ON CONFLICT (id) DO NOTHING`;
   }
 
@@ -232,7 +232,7 @@ async function main() {
       VALUES (${uuidv7()}, ${orderId}, ${product.id}, ${qty}, ${product.price})`.catch((e) => { if (created < 3) console.error('item err:', e.message); });
     created++;
   }
-  const [{ n: realOrders }] = await sql<{ n: number }[]>`SELECT count(*)::int n FROM orders`;
+  const [{ n: realOrders }] = await sql<[{ n: number }]>`SELECT count(*)::int n FROM orders`;
   console.log(`Attempted ${created} orders; DB now has ${realOrders} orders.`);
 
   // 10. Cart orders (~120) — separate pipeline.

@@ -5,6 +5,7 @@ import { sql } from 'drizzle-orm';
 import { db as schema } from '@yannis/shared';
 import { DRIZZLE } from '../database/database.module';
 import { NotificationsService } from '../notifications/notifications.service';
+import { Exclusive, SEND_JOB_MIN_HOLD_MS } from '../common/jobs/run-exclusive';
 
 /** Unique visitors in the window before a form with no orders is worth flagging. */
 export const FORM_NO_ORDERS_MIN_VISITORS = 100;
@@ -37,6 +38,7 @@ export class FormNoOrdersAlertService {
 
   // Hourly at :15 (Nest cron: sec min hour dom mon dow).
   @Cron('0 15 * * * *')
+  @Exclusive('form-no-orders-alert', { minHoldMs: SEND_JOB_MIN_HOLD_MS })
   async handleHourly(): Promise<void> {
     try {
       await this.checkForms();
@@ -109,6 +111,7 @@ export class FormNoOrdersAlertService {
 
   // Hourly at :20.
   @Cron('0 20 * * * *')
+  @Exclusive('form-no-orders-alert-foreign-host', { minHoldMs: SEND_JOB_MIN_HOLD_MS })
   async handleForeignHostHourly(): Promise<void> {
     try {
       await this.checkFormsOnOtherPages();
