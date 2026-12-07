@@ -18,7 +18,17 @@
 --    skipped because the delivery already exists). Added only when no existing
 --    row breaks it, since a NOT VALID check would still fail any later UPDATE of
 --    such a row; otherwise a WARNING names the table and nothing changes.
+--    Added NOT VALID (no scan under the exclusive lock): the rows were just
+--    checked above. validate-order-links.sql validates it later.
+--
+-- Locks: taken all at once at the top, in one order, so the file never holds
+-- one table while waiting on the next (the first prod run on 2026-12-07
+-- deadlocked with live traffic that way). The runner sets lock_timeout and
+-- retries, so a busy table delays the deploy instead of hanging the site.
 -- ============================================================================
+
+LOCK TABLE cart_orders, follow_up_orders IN ACCESS EXCLUSIVE MODE;
+LOCK TABLE orders, branches IN SHARE ROW EXCLUSIVE MODE;
 
 DO $$
 DECLARE
@@ -74,7 +84,7 @@ BEGIN
       $q$ALTER TABLE %I ADD CONSTRAINT %I CHECK (status IN (
         'UNPROCESSED', 'CS_ASSIGNED', 'CS_ENGAGED', 'CONFIRMED', 'AGENT_ASSIGNED', 'DISPATCHED',
         'IN_TRANSIT', 'DELIVERED', 'PARTIALLY_DELIVERED', 'RETURNED', 'RESTOCKED', 'WRITTEN_OFF',
-        'REMITTED', 'CANCELLED', 'DELETED', 'CONVERTED'))$q$,
+        'REMITTED', 'CANCELLED', 'DELETED', 'CONVERTED')) NOT VALID$q$,
       _t, _t || '_status_check'
     );
   END LOOP;
