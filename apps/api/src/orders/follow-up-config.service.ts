@@ -31,6 +31,17 @@ import { parseOrderNumberSearch } from '../common/utils/parse-order-number';
 import { loadCloserServicingBranchResolver } from '../common/db/closer-servicing-branch';
 import { randomUUID } from 'node:crypto';
 import { Exclusive } from '../common/jobs/run-exclusive';
+import { isFollowUpMerged } from '../cart-orders/cart-merge-mode';
+import { stockAlreadyHandledByHand, GRADUATION_STOCK_RETRY_FROM } from './graduation-stock-cutoff';
+
+/**
+ * Assigning a closer never moves a follow-up order backwards (same rule as
+ * calls, CLAUDE.md 2026-11-11): only an order CS has not confirmed yet goes to
+ * CS_ASSIGNED; from CONFIRMED on it keeps its status. Prod: a reassignment set a
+ * retracked delivery (CONFIRMED) back to CS_ASSIGNED while its copy stayed
+ * CONFIRMED. After 0372 the follow-up row IS the sale, so it would un-deliver it.
+ */
+const ASSIGN_STATUS = sql`CASE WHEN ${schema.followUpOrders.status} IN ('UNPROCESSED', 'CS_ASSIGNED', 'CS_ENGAGED') THEN 'CS_ASSIGNED' ELSE ${schema.followUpOrders.status} END`;
 
 /** Valid values for the order_timeline_events.event_type enum.
  *  Follow-up order timeline uses plain text — filter before copying to orders. */
@@ -1184,8 +1195,16 @@ export class FollowUpConfigService implements OnApplicationBootstrap {
             : undefined;
         const parsedOrderNum = parseOrderNumberSearch(trimmed);
         if (!Number.isNaN(parsedOrderNum) && parsedOrderNum > 0) {
+          // One orders table (0372): a follow-up order that had graduated is now
+          // its copy's row and shows the copy's number (20 others were
+          // renumbered). Its old number still finds it. (Reads the kept 0372
+          // tables: remove with them in phase 6.)
+          const oldNumber = (await isFollowUpMerged(this.db as never))
+            ? [sql`${schema.followUpOrders.id} IN (SELECT m.row_id FROM cutover_0372_follow_up_ids m JOIN follow_up_orders_legacy l ON l.id = m.follow_up_id WHERE l.order_number = ${parsedOrderNum})`]
+            : [];
           const combined = or(
             eq(schema.followUpOrders.orderNumber, parsedOrderNum),
+            ...oldNumber,
             ilike(schema.followUpOrders.customerName, `%${trimmed}%`),
             ...(phoneOr ? [phoneOr] : []),
           );
@@ -1433,7 +1452,25 @@ export class FollowUpConfigService implements OnApplicationBootstrap {
     });
   }
 
-  async getFollowUpOrderDetail(id: string) {
+  /**
+   * After 0372 a follow-up order that had graduated is its copy's row, so its
+   * old follow-up id (notifications, bookmarks, links) has no row. Map it to the
+   * row it became; the 20 rows 0372 re-numbered (their id was also a cart
+   * order's) map to their new id. Any other id is returned as is.
+   */
+  async resolveFollowUpOrderId(id: string): Promise<string> {
+    if (!(await isFollowUpMerged(this.db as never))) return id;
+    const rows = (await this.db.execute(sql`
+      SELECT m.row_id AS id
+      FROM cutover_0372_follow_up_ids m
+      WHERE m.follow_up_id = ${id}::uuid
+        AND NOT EXISTS (SELECT 1 FROM follow_up_orders v WHERE v.id = ${id}::uuid)
+    `).catch(() => [])) as unknown as Array<{ id: string }>;
+    return rows[0]?.id ?? id;
+  }
+
+  async getFollowUpOrderDetail(requestedId: string) {
+    const id = await this.resolveFollowUpOrderId(requestedId);
     const [order] = await this.db
       .select()
       .from(schema.followUpOrders)
@@ -1660,7 +1697,7 @@ export class FollowUpConfigService implements OnApplicationBootstrap {
         .update(schema.followUpOrders)
         .set({
           assignedCsId: closerId,
-          status: 'CS_ASSIGNED',
+          status: ASSIGN_STATUS,
           ...(closerBranchId ? { servicingBranchId: closerBranchId } : {}),
           updatedAt: new Date(),
         })
@@ -1756,7 +1793,7 @@ export class FollowUpConfigService implements OnApplicationBootstrap {
             .update(schema.followUpOrders)
             .set({
               assignedCsId: closerId,
-              status: 'CS_ASSIGNED',
+              status: ASSIGN_STATUS,
               ...(closerBranch ? { servicingBranchId: closerBranch } : {}),
               updatedAt: new Date(),
             })
@@ -1890,6 +1927,10 @@ export class FollowUpConfigService implements OnApplicationBootstrap {
     if (newStatus === 'AGENT_ASSIGNED') timestampUpdates.allocatedAt = new Date();
     if (newStatus === 'DISPATCHED') timestampUpdates.dispatchedAt = new Date();
     if (newStatus === 'DELIVERED') timestampUpdates.deliveredAt = new Date();
+    // One orders table (0372): a graduated follow-up order IS an orders row, and
+    // orders mark deletion with deleted_at too.
+    const isInPlaceGraduated = order.graduatedOrderId === orderId;
+    if (newStatus === 'DELETED' && isInPlaceGraduated) timestampUpdates.deletedAt = new Date();
 
     // Guard: block delivery if the original order is already DELIVERED/REMITTED.
     // Prevents double-counted deliveries in Cash Remittances.
@@ -1937,6 +1978,8 @@ export class FollowUpConfigService implements OnApplicationBootstrap {
               eq(schema.orders.customerPhoneHash, order.customerPhoneHash),
               inArray(schema.orders.status, ['DELIVERED', 'REMITTED']),
               isNull(schema.orders.deletedAt),
+              // After 0372 a graduated follow-up order is itself an orders row.
+              ne(schema.orders.id, orderId),
               gte(schema.orders.deliveredAt, fourteenDaysAgo),
               inArray(schema.orderItems.productId, productIds),
             ),
@@ -2063,7 +2106,22 @@ export class FollowUpConfigService implements OnApplicationBootstrap {
       // After graduation, FU status changes must mirror onto the parent order
       // in the same tx. graduateToOrders() no-ops when graduatedOrderId is set,
       // which previously left FU=DELIVERED while a retracked parent drifted.
-      if (order.graduatedOrderId && newStatus !== 'DELETED') {
+      // One orders table (0372): the graduated "parent" is this same row, whose
+      // deletion was just written above. Reverse its delivery stock (as deleting
+      // a delivered order does). The reversal nets out anything already
+      // reversed, so it is safe to repeat.
+      if (newStatus === 'DELETED' && isInPlaceGraduated) {
+        await this.inventoryService.reverseDeliveryForOrderInTx(
+          tx as never,
+          orderId,
+          actor,
+          'graduated follow-up order deleted',
+        );
+      }
+
+      // After 0372 the parent is this same row (graduatedOrderId === orderId):
+      // the update above already changed it, nothing to mirror.
+      if (order.graduatedOrderId && !isInPlaceGraduated && newStatus !== 'DELETED') {
         // CRITICAL GUARD: only mirror onto an order that GENUINELY graduated from
         // THIS follow-up (source_follow_up_order_id = orderId). The dedup-skip
         // path in graduateToOrders() also stores an *unrelated* live order's id in
@@ -2274,6 +2332,11 @@ export class FollowUpConfigService implements OnApplicationBootstrap {
       return;
     }
 
+    // One orders table (0372): the follow-up order IS an orders row; graduation
+    // marks it instead of copying it. A graduation skipped as a duplicate still
+    // stores the other order's id in graduated_order_id (kept by the view).
+    const merged = await isFollowUpMerged(this.db as never);
+
     const fuItems = await this.db
       .select()
       .from(schema.followUpOrderItems)
@@ -2304,6 +2367,7 @@ export class FollowUpConfigService implements OnApplicationBootstrap {
               isNull(schema.orders.deletedAt),
               // This follow-up's own graduated copy must never count as a dup.
               sql`${schema.orders.sourceFollowUpOrderId} IS DISTINCT FROM ${followUpOrderId}`,
+              ne(schema.orders.id, followUpOrderId),
               // Nor its frozen SOURCE order: originals stay live (CS_ENGAGED,
               // CONFIRMED…) by design, so matching them skipped every follow-up
               // delivered within 14 days of its original and credited the
@@ -2386,6 +2450,11 @@ export class FollowUpConfigService implements OnApplicationBootstrap {
           return;
         }
       }
+    }
+
+    if (merged) {
+      await this.graduateInPlace(fuOrder, actorId);
+      return;
     }
 
     // Graduated follow-up copies use 'graduated_follow_up' to distinguish them
@@ -2565,8 +2634,56 @@ export class FollowUpConfigService implements OnApplicationBootstrap {
     // = null (they were never allocated to a location), in which case the
     // deduction is skipped with a warning rather than throwing.
     if (graduatedOrderId) {
-      await this.applyGraduationStockAndLedger(graduatedOrderId, fuOrder.logisticsLocationId);
+      await this.applyGraduationStockAndLedger(graduatedOrderId, fuOrder.logisticsLocationId, fuOrder.deliveredAt);
     }
+  }
+
+  /**
+   * Graduation after the move to one orders table (0372): the follow-up order
+   * row is the sale. Marking it graduated (graduated_at) makes it visible in
+   * `orders` exactly as the copy used to be, with the copy's markers
+   * (order_source 'graduated_follow_up', is_follow_up, is_delivered_follow_up)
+   * and the copy's side effects: timeline entry, invoice, stock + ledger.
+   * MB attribution, dates and the source-order link are already on the row.
+   */
+  private async graduateInPlace(fuOrder: typeof schema.followUpOrders.$inferSelect, actorId?: string) {
+    const followUpOrderId = fuOrder.id;
+    const done = await withActor(this.db, { id: actorId ?? SYSTEM_ACTOR_ID }, async (tx) => {
+      const marked = (await tx.execute(sql`
+        UPDATE all_orders
+        SET graduated_at = now(),
+            is_follow_up = true,
+            is_delivered_follow_up = true,
+            order_source = 'graduated_follow_up',
+            updated_at = now()
+        WHERE id = ${followUpOrderId}::uuid AND pipeline = 'follow_up' AND graduated_at IS NULL
+        RETURNING id
+      `)) as unknown as Array<{ id: string }>;
+      if (marked.length === 0) return false; // graduated concurrently
+
+      await tx.insert(schema.orderTimelineEvents).values({
+        orderId: followUpOrderId,
+        eventType: 'ORDER_DELIVERED' as const,
+        actorId: null,
+        actorName: 'System',
+        description: `Order graduated from follow-up (${formatOrderNumber(fuOrder.orderNumber, await this.resolveOrderPrefix(fuOrder))}).`,
+        metadata: { followUpOrderId, sourceOrderId: fuOrder.sourceOrderId, inPlace: true },
+        branchId: fuOrder.servicingBranchId,
+      });
+      return true;
+    });
+    if (!done) {
+      this.logger.warn(`Follow-up order ${followUpOrderId} was graduated concurrently, skipping side effects.`);
+      return;
+    }
+    // Invoice: the CONFIRMED step normally created it already (idempotent).
+    try {
+      await this.autoCreateInvoiceForFollowUpOrder(followUpOrderId, fuOrder);
+    } catch (err) {
+      this.logger.warn(`Invoice on graduation for follow-up order ${followUpOrderId} failed: ${err instanceof Error ? err.message : err}`);
+    }
+    this.logger.log(`Follow-up order ${followUpOrderId} graduated in place`);
+    await this.applyGraduationStockAndLedger(followUpOrderId, fuOrder.logisticsLocationId, fuOrder.deliveredAt);
   }
 
   /**
@@ -2577,6 +2694,7 @@ export class FollowUpConfigService implements OnApplicationBootstrap {
   private async applyGraduationStockAndLedger(
     orderId: string,
     logisticsLocationId: string | null,
+    deliveredAt?: Date | string | null,
   ): Promise<void> {
     if (!logisticsLocationId) {
       this.logger.warn(
@@ -2587,7 +2705,14 @@ export class FollowUpConfigService implements OnApplicationBootstrap {
 
     const systemActor = { id: SYSTEM_ACTOR_ID } as SessionUser;
 
-    try {
+    // Owner 2026-12-07: deliveries before GRADUATION_STOCK_RETRY_FROM had their
+    // stock corrected by hand. A late graduation of one still graduates and
+    // posts its invoice, without taking the units again (same rule as cart).
+    if (stockAlreadyHandledByHand(deliveredAt)) {
+      this.logger.warn(
+        `Graduated follow-up order ${orderId} was delivered before ${GRADUATION_STOCK_RETRY_FROM}: stock not deducted (corrected by hand), invoice still posted.`,
+      );
+    } else try {
       // Capture the real FIFO landed cost of the batches consumed and stamp it
       // onto the graduated orders row. postSalesInvoice reads orders.landedCost
       // and only posts the Dr COGS / Cr Stock pair when it is > 0 — without this
