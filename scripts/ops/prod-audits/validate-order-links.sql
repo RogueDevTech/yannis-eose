@@ -10,8 +10,7 @@ UNION ALL SELECT 'cart_orders.branch_id', count(*) FROM cart_orders c WHERE c.br
 UNION ALL SELECT 'cart_orders.servicing_branch_id', count(*) FROM cart_orders c WHERE c.servicing_branch_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM branches b WHERE b.id = c.servicing_branch_id)
 UNION ALL SELECT 'cart_orders.graduated_order_id', count(*) FROM cart_orders c WHERE c.graduated_order_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM orders o WHERE o.id = c.graduated_order_id)
 UNION ALL SELECT 'follow_up_orders.branch_id', count(*) FROM follow_up_orders f WHERE f.branch_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM branches b WHERE b.id = f.branch_id)
-UNION ALL SELECT 'follow_up_orders.servicing_branch_id', count(*) FROM follow_up_orders f WHERE f.servicing_branch_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM branches b WHERE b.id = f.servicing_branch_id)
-UNION ALL SELECT 'follow_up_orders.graduated_order_id', count(*) FROM follow_up_orders f WHERE f.graduated_order_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM orders o WHERE o.id = f.graduated_order_id);
+UNION ALL SELECT 'follow_up_orders.servicing_branch_id', count(*) FROM follow_up_orders f WHERE f.servicing_branch_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM branches b WHERE b.id = f.servicing_branch_id);
 
 -- Then, per clean link (writes keep flowing while it scans):
 -- ALTER TABLE orders VALIDATE CONSTRAINT orders_parent_order_id_fkey;
@@ -23,4 +22,3 @@ UNION ALL SELECT 'follow_up_orders.graduated_order_id', count(*) FROM follow_up_
 -- ALTER TABLE cart_orders VALIDATE CONSTRAINT cart_orders_graduated_order_id_fkey;
 -- ALTER TABLE follow_up_orders VALIDATE CONSTRAINT follow_up_orders_branch_id_fkey;
 -- ALTER TABLE follow_up_orders VALIDATE CONSTRAINT follow_up_orders_servicing_branch_id_fkey;
--- ALTER TABLE follow_up_orders VALIDATE CONSTRAINT follow_up_orders_graduated_order_id_fkey;

@@ -8,8 +8,10 @@
 --    scripts/ops/prod-audits/validate-order-links.sql once it reports 0 orphans.
 --    NO ACTION on delete, like every other FK on these tables (nothing
 --    hard-deletes orders).
---    cart_orders/follow_up_orders.duplicate_of_id are left out: what they point
---    at is not one table.
+--    Left out because they point at more than one table:
+--    cart_orders/follow_up_orders.duplicate_of_id, and
+--    follow_up_orders.graduated_order_id (the graduation guard stores the id of
+--    the live cart order or follow-up order that blocked graduation there).
 --
 -- 2. cart_orders.status and follow_up_orders.status are free text. CHECK with
 --    every order_status value plus CONVERTED (a cart order whose graduation was
@@ -32,8 +34,7 @@ BEGIN
       ('cart_orders', 'servicing_branch_id', 'branches'),
       ('cart_orders', 'graduated_order_id', 'orders'),
       ('follow_up_orders', 'branch_id', 'branches'),
-      ('follow_up_orders', 'servicing_branch_id', 'branches'),
-      ('follow_up_orders', 'graduated_order_id', 'orders')
+      ('follow_up_orders', 'servicing_branch_id', 'branches')
     ) AS v(tbl, col, ref)
   LOOP
     IF NOT EXISTS (
