@@ -6,7 +6,7 @@ import { db as schema } from '@yannis/shared';
 import { DRIZZLE } from '../database/database.module';
 import { NotificationsService } from '../notifications/notifications.service';
 import { nigeriaDayStart, nigeriaDayEnd } from '../common/utils/date-range';
-import { Exclusive } from '../common/jobs/run-exclusive';
+import { Exclusive, SEND_JOB_MIN_HOLD_MS } from '../common/jobs/run-exclusive';
 
 /**
  * Cron: reminds Media Buyers who haven't logged today's ad spend
@@ -41,14 +41,14 @@ export class AdSpendComplianceService {
   // Every 10 minutes from 7 PM to midnight WAT (UTC+1 = 6 PM to 11 PM UTC).
   // Nest cron uses 6 fields: sec min hour dom mon dow.
   @Cron('0 */10 18-22 * * *')
-  @Exclusive('ad-spend-evening-sweep')
+  @Exclusive('ad-spend-evening-sweep', { minHoldMs: SEND_JOB_MIN_HOLD_MS })
   async handleEveningSweep(): Promise<void> {
     await this.runReminders('evening-sweep');
   }
 
   // Fixed 8 PM WAT reminder (20:00 WAT = 19:00 UTC).
   @Cron('0 0 19 * * *')
-  @Exclusive('ad-spend-8pm-reminder')
+  @Exclusive('ad-spend-8pm-reminder', { minHoldMs: SEND_JOB_MIN_HOLD_MS })
   async handleEightPmReminder(): Promise<void> {
     await this.runReminders('8pm');
   }
@@ -58,7 +58,7 @@ export class AdSpendComplianceService {
   // crosses 24h and blocks the MB. Reminding about "today" at 9 AM would be
   // premature (today's spend isn't due yet).
   @Cron('0 0 8 * * *')
-  @Exclusive('ad-spend-9am-reminder')
+  @Exclusive('ad-spend-9am-reminder', { minHoldMs: SEND_JOB_MIN_HOLD_MS })
   async handleNineAmReminder(): Promise<void> {
     await this.runReminders('9am', this.yesterdayNigeria());
   }

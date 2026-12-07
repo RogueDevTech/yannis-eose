@@ -37,6 +37,27 @@ function fakeBackend() {
 afterEach(() => setJobLockBackend(null));
 
 describe('runExclusive', () => {
+  it('minHoldMs keeps the cluster lock after a quick send-only run, so a late timer elsewhere skips', async () => {
+    vi.useFakeTimers();
+    try {
+      const { backend, held, release } = fakeBackend();
+      setJobLockBackend(backend);
+      const send = vi.fn(async () => 'sent');
+      expect(await runExclusive('slack', send, { minHoldMs: 45_000 })).toBe('sent');
+      // Another process's timer fires a moment later: lock still held, no second send.
+      expect(held.has('slack')).toBe(true);
+      expect(isJobRunningInProcess('slack')).toBe(false);
+      await vi.advanceTimersByTimeAsync(44_000);
+      expect(release).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(release).toHaveBeenCalledWith('slack');
+      expect(held.has('slack')).toBe(false);
+      expect(send).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('skips a second run of the same job while the first is still running in this process', async () => {
     const gate = deferred();
     const fn = vi.fn(async () => {

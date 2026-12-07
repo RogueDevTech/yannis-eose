@@ -31,7 +31,17 @@ export interface JobLockBackend {
 export interface RunExclusiveOptions {
   /** What to do when the lock backend errors. Default 'run'. */
   onLockError?: 'run' | 'skip';
+  /**
+   * Keep the cluster lock at least this long after the run started (released in
+   * the background, the caller is not held up). For jobs that only SEND things
+   * (Slack, reminders, pushes): without it, a second process whose timer fires a
+   * moment late takes the freed lock and sends the same message again.
+   */
+  minHoldMs?: number;
 }
+
+/** Hold for send-only jobs: covers timer skew between processes, below the 1-minute cron grain. */
+export const SEND_JOB_MIN_HOLD_MS = 45_000;
 
 const logger = new Logger('RunExclusive');
 const runningInProcess = new Set<string>();
@@ -79,10 +89,20 @@ export async function runExclusive<T>(
         logger.warn(`job=${name} running without cluster lock: lock backend error (${msg})`);
       }
     }
+    const startedAt = Date.now();
     try {
       return await fn();
     } finally {
-      if (handle) await handle.release().catch(() => undefined);
+      if (handle) {
+        const remaining = (opts.minHoldMs ?? 0) - (Date.now() - startedAt);
+        if (remaining > 0) {
+          const held = handle;
+          const timer = setTimeout(() => void held.release().catch(() => undefined), remaining);
+          timer.unref?.();
+        } else {
+          await handle.release().catch(() => undefined);
+        }
+      }
     }
   } finally {
     runningInProcess.delete(name);
