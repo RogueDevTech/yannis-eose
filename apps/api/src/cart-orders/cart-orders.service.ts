@@ -61,6 +61,14 @@ function cartRealOrderReasonText(m: CartRealOrderMatch, label: string): string {
   }
 }
 
+/**
+ * The graduation stock retry only picks up orders delivered from this moment:
+ * the System actor user (migration 0367) went live on prod then. Every earlier
+ * graduation stock deduction failed on the missing actor; that stock was
+ * corrected by hand and is not backfilled (owner, 2026-12-07).
+ */
+export const GRADUATION_STOCK_RETRY_FROM = '2026-12-07T13:00:00Z';
+
 @Injectable()
 export class CartOrdersService {
 
@@ -1470,6 +1478,10 @@ export class CartOrdersService {
           SELECT 1 FROM stock_movements sm
           WHERE sm.reference_id = o.id AND sm.movement_type = 'DELIVERY'
         )
+        -- Only deliveries since the System actor existed (0367). Older ones failed
+        -- on the missing actor and logistics corrected that stock by hand: owner
+        -- 2026-12-07, no backfill (re-deducting them would take the units twice).
+        AND o.delivered_at >= ${GRADUATION_STOCK_RETRY_FROM}::timestamptz
       LIMIT 200
     `);
     const stockLedger: Array<{ orderId: string; ok: boolean; skipped?: string; error?: string }> = [];
