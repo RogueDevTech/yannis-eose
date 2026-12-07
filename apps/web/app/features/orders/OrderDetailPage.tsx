@@ -4683,7 +4683,10 @@ export function OrderDetailPage({
                             }`}
                           >
                             <p className="text-sm font-semibold text-app-fg">Custom</p>
-                            <p className="text-xs text-app-fg-muted mt-1">Set your own quantity & price. Requires approval.</p>
+                            <p className="text-xs text-app-fg-muted mt-1">
+                              {/* Approvers (canEditLinePrices) save directly: no "Requires approval" for them. */}
+                              {canEditLinePrices ? 'Set your own quantity & price.' : 'Set your own quantity & price. Requires approval.'}
+                            </p>
                           </button>
                         </div>
                       </div>
