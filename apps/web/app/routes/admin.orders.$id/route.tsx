@@ -1130,7 +1130,9 @@ export async function action({ request, params }: ActionFunctionArgs) {
     if (deliveryState !== undefined) body.deliveryState = deliveryState;
     if (deliveryNotes !== undefined) body.deliveryNotes = deliveryNotes;
     if (customerEmail !== undefined && customerEmail !== '') body.customerEmail = customerEmail;
-    if (preferredDeliveryDate !== undefined) body.preferredDeliveryDate = preferredDeliveryDate || null;
+    // orders.update takes a string only: sending null for an empty date failed every save on an
+    // order with no delivery date yet ("Preferred Delivery Date: Expected string, received null").
+    if (preferredDeliveryDate) body.preferredDeliveryDate = preferredDeliveryDate;
     const res = await apiRequest<unknown>('/trpc/orders.update', {
       method: 'POST',
       cookie,
