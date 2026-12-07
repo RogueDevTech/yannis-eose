@@ -374,10 +374,10 @@ export class FinanceService {
       conditions.push(eq(schema.invoices.status, input.status));
     }
     if (input.startDate) {
-      conditions.push(gte(schema.invoices.createdAt, new Date(input.startDate)));
+      conditions.push(gte(schema.invoices.createdAt, nigeriaDayStart(input.startDate)));
     }
     if (input.endDate) {
-      conditions.push(lte(schema.invoices.createdAt, new Date(input.endDate)));
+      conditions.push(lte(schema.invoices.createdAt, nigeriaDayEnd(input.endDate)));
     }
     const bCond = branchScopeCondition(schema.orders.servicingBranchId, branchId, effectiveBranchIds);
     const needsBranchJoin = !!bCond;
@@ -459,10 +459,10 @@ export class FinanceService {
     // ── 1. Revenue from delivered orders ──────────────────
     const orderConditions: Parameters<typeof and>[0][] = [];
     if (input.startDate) {
-      orderConditions.push(gte(schema.orders.deliveredAt, new Date(input.startDate)));
+      orderConditions.push(gte(schema.orders.deliveredAt, nigeriaDayStart(input.startDate)));
     }
     if (input.endDate) {
-      orderConditions.push(lte(schema.orders.deliveredAt, new Date(input.endDate)));
+      orderConditions.push(lte(schema.orders.deliveredAt, nigeriaDayEnd(input.endDate)));
     }
     {
       // P&L follows the CS servicing branch — the branch that actually worked
@@ -600,10 +600,10 @@ export class FinanceService {
       eq(schema.stockMovements.movementType, 'WRITE_OFF'),
     ];
     if (input.startDate) {
-      writeOffConditions.push(gte(schema.stockMovements.createdAt, new Date(input.startDate)));
+      writeOffConditions.push(gte(schema.stockMovements.createdAt, nigeriaDayStart(input.startDate)));
     }
     if (input.endDate) {
-      writeOffConditions.push(lte(schema.stockMovements.createdAt, new Date(input.endDate)));
+      writeOffConditions.push(lte(schema.stockMovements.createdAt, nigeriaDayEnd(input.endDate)));
     }
     if (scopedGroupId) {
       writeOffConditions.push(
@@ -619,10 +619,10 @@ export class FinanceService {
       eq(schema.stockTransfers.transferStatus, 'DISPUTED'),
     ];
     if (input.startDate) {
-      shrinkageConditions.push(gte(schema.stockTransfers.verifiedAt, new Date(input.startDate)));
+      shrinkageConditions.push(gte(schema.stockTransfers.verifiedAt, nigeriaDayStart(input.startDate)));
     }
     if (input.endDate) {
-      shrinkageConditions.push(lte(schema.stockTransfers.verifiedAt, new Date(input.endDate)));
+      shrinkageConditions.push(lte(schema.stockTransfers.verifiedAt, nigeriaDayEnd(input.endDate)));
     }
     if (scopedGroupId) {
       shrinkageConditions.push(
