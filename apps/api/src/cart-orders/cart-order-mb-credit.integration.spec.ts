@@ -233,6 +233,11 @@ describe.skipIf(SKIP_IF_NO_DB)('cart order MB credit', () => {
       await tx.insert(schema.cartOrderItems).values({
         cartOrderId: coId, productId: s.product.id, quantity: 1, unitPrice: '10000',
       } as any);
+      // Delivered Jul 31 like the two prod orders: stock was corrected by hand, no deduction now.
+      await tx.update(schema.cartOrders).set({ deliveredAt: new Date('2026-07-31T13:43:30Z') } as any).where(eq(schema.cartOrders.id, coId));
+      const deductions: string[] = [];
+      (svc as any).inventoryService = { completeDeliveryInventory: async (id: string) => { deductions.push(id); return { landedCost: 0 }; } };
+      (svc as any).generalLedger = { postSalesInvoice: async () => ({ posted: false }) };
       const deadBranch = randomUUID();
       await tx.insert(schema.cartOrderTimelineEvents).values({
         cartOrderId: coId, eventType: 'ORDER_CONFIRMED', description: 'Order confirmed.', branchId: deadBranch,
@@ -251,6 +256,7 @@ describe.skipIf(SKIP_IF_NO_DB)('cart order MB credit', () => {
         .where(eq(schema.orderTimelineEvents.orderId, order!.id));
       const copied = events.find((e) => (e.metadata as Record<string, unknown> | null)?.['missingBranchId'] === deadBranch);
       expect(copied?.branchId ?? null).toBeNull();
+      expect(deductions).toEqual([]);
     });
   });
 

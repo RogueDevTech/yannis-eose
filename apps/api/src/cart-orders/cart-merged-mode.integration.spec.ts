@@ -35,8 +35,9 @@ function makeService(tx: Tx, reversals: string[]): CartOrdersService {
   svc.duplicateRules = duplicateRulesOff;
   svc.inventoryService = {
     reverseDeliveryForOrderInTx: async (_tx: unknown, id: string) => { reversals.push(id); },
+    completeDeliveryInventory: async (id: string) => { reversals.push(`deduct:${id}`); return { landedCost: 0 }; },
   };
-  svc.generalLedger = { reverseVoucher: async () => {} };
+  svc.generalLedger = { reverseVoucher: async () => {}, postSalesInvoice: async () => ({ posted: false }) };
   svc.logger = new Logger('CartMergedModeTest');
   return svc as CartOrdersService;
 }
@@ -78,7 +79,7 @@ describe.skipIf(SKIP_IF_NO_DB)('cart orders after the move to one orders table (
     const mb = await createTestUser(t, { role: 'MEDIA_BUYER' as any });
     const admin = await createTestUser(t, { role: 'ADMIN' as any });
     const [campaign] = await tx.insert(schema.campaigns)
-      .values({ name: 'Merged mode form', mediaBuyerId: mb.id, branchId: branch.id })
+      .values({ name: `Merged mode form ${randomUUID()}`, mediaBuyerId: mb.id, branchId: branch.id })
       .returning({ id: schema.campaigns.id });
     const [cart] = await tx.insert(schema.cartAbandonments).values({
       campaignId: campaign!.id,
@@ -159,6 +160,21 @@ describe.skipIf(SKIP_IF_NO_DB)('cart orders after the move to one orders table (
       expect(row?.status).toBe('DELETED');
       expect(row?.deletedAt).not.toBeNull();
       expect(reversals).toEqual([s.coId]);
+    });
+  });
+
+  it('graduation deducts stock for a new delivery, not for one delivered before 2026-12-07 13:00 UTC (hand-corrected)', async () => {
+    if (!merged) return;
+    await inRollback(async (tx, svc, calls) => {
+      const fresh = await seedDeliveredCartOrder(tx);
+      const old = await seedDeliveredCartOrder(tx);
+      const locId = (await tx.execute(sql`SELECT id FROM logistics_locations LIMIT 1`) as unknown as Array<{ id: string }>)[0]?.id;
+      if (!locId) return; // no location in this database: nothing to deduct from
+      await tx.update(schema.cartOrders).set({ logisticsLocationId: locId, deliveredAt: new Date() } as any).where(eq(schema.cartOrders.id, fresh.coId));
+      await tx.update(schema.cartOrders).set({ logisticsLocationId: locId, deliveredAt: new Date('2026-07-31T13:43:30Z') } as any).where(eq(schema.cartOrders.id, old.coId));
+      await (svc as any).graduateToOrders(fresh.coId);
+      await (svc as any).graduateToOrders(old.coId);
+      expect(calls).toEqual([`deduct:${fresh.coId}`]);
     });
   });
 

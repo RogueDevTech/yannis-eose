@@ -2020,7 +2020,7 @@ export class CartOrdersService {
     // this method — a re-run returns early before reaching here. Both calls
     // are NON-FATAL: a stock/GL hiccup must never break cart recovery.
     if (graduatedOrderId) {
-      await this.applyGraduationStockAndLedger(graduatedOrderId, co.logisticsLocationId);
+      await this.applyGraduationStockAndLedger(graduatedOrderId, co.logisticsLocationId, co.deliveredAt);
     }
   }
 
@@ -2081,7 +2081,7 @@ export class CartOrdersService {
       this.logger.warn(`Invoice on graduation for cart order ${cartOrderId} failed: ${err instanceof Error ? err.message : err}`);
     }
     this.logger.log(`Cart order ${cartOrderId} graduated in place`);
-    await this.applyGraduationStockAndLedger(cartOrderId, co.logisticsLocationId);
+    await this.applyGraduationStockAndLedger(cartOrderId, co.logisticsLocationId, co.deliveredAt);
   }
 
   /**
@@ -2099,6 +2099,7 @@ export class CartOrdersService {
   private async applyGraduationStockAndLedger(
     orderId: string,
     logisticsLocationId: string | null,
+    deliveredAt?: Date | string | null,
   ): Promise<void> {
     if (!logisticsLocationId) {
       // No fulfillment location recorded — we cannot know which location the
@@ -2112,7 +2113,17 @@ export class CartOrdersService {
 
     const systemActor = { id: SYSTEM_ACTOR_ID } as SessionUser;
 
-    try {
+    // Owner 2026-12-07: deliveries from before the System actor existed had
+    // their stock corrected by hand by logistics. A late graduation of one of
+    // them (#40319 / #41158, delivered Jul 31 2026) must not take the units
+    // again: it still graduates and posts its invoice, without the deduction.
+    const stockAlreadyHandled =
+      deliveredAt != null && new Date(deliveredAt).getTime() < new Date(GRADUATION_STOCK_RETRY_FROM).getTime();
+    if (stockAlreadyHandled) {
+      this.logger.warn(
+        `Graduated order ${orderId} was delivered before ${GRADUATION_STOCK_RETRY_FROM}: stock not deducted (corrected by hand), invoice still posted.`,
+      );
+    } else try {
       // Capture the real FIFO landed cost of the batches consumed and stamp it
       // onto the graduated orders row. postSalesInvoice reads orders.landedCost
       // and only posts the Dr COGS / Cr Stock pair when it is > 0 — without this
