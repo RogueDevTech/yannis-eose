@@ -52,6 +52,22 @@ export const EDGE_FORM_ACTOR_ID = '00000000-0000-0000-0000-000000000001';
  */
 export const SYSTEM_ACTOR_ID = '00000000-0000-0000-0000-000000000002';
 
+const strictEmail = z.string().email().max(255);
+
+/**
+ * Customer email on the public intake (`createOrderSchema`): NEVER rejects.
+ * A badly formed or over-long email becomes "no email" and the order is still
+ * created (catch first, check after). Before this, `z.string().email()` threw
+ * "Invalid email" and the whole order was rejected with a 4xx, which the edge
+ * worker does not buffer, so the order was lost. Pay online still needs a valid
+ * email: OrdersService.create checks that and explains it to the customer.
+ */
+export const intakeCustomerEmail = z.preprocess((value) => {
+  if (typeof value !== 'string') return undefined;
+  const trimmed = value.trim();
+  return strictEmail.safeParse(trimmed).success ? trimmed : undefined;
+}, strictEmail.optional());
+
 /**
  * Create order — used by Edge Worker or admin manual entry.
  * Phone number comes pre-hashed from the Edge Worker.
@@ -81,8 +97,9 @@ export const createOrderSchema = z.object({
   currencyCode: z.string().trim().toUpperCase().max(5).optional(),
   /** Payment method: PAY_ON_DELIVERY (default) or PAY_ONLINE (requires customerEmail for Paystack) */
   paymentMethod: z.enum(['PAY_ON_DELIVERY', 'PAY_ONLINE']).optional(),
-  /** Required when paymentMethod is PAY_ONLINE (for Paystack receipt and initialize) */
-  customerEmail: z.string().email().max(255).optional(),
+  /** Required when paymentMethod is PAY_ONLINE (for Paystack receipt and initialize).
+   *  Never rejects the order: a bad email is dropped (see `intakeCustomerEmail`). */
+  customerEmail: intakeCustomerEmail,
   /** Set by Edge Worker to identify order source in audit trail */
   source: z.enum(['edge-form']).optional(),
   /** Cart ID from prior cart save — marks cart as CONVERTED when order created */
