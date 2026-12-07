@@ -23,7 +23,7 @@ import {
   getMissingRequiredCustomFormLabels,
   z,
 } from '@yannis/shared';
-import { EDGE_FORM_ACTOR_ID, SYSTEM_ACTOR_ID, canonicalPermissionCode, formatOrderNumber, buildOrderClipboardSummaryText, formatPhoneForClipboardPaste, formatOrderCustomerPhoneDisplay, formatCustomerPhoneForDisplay, toInternationalPhone, type CallablePhone, resolveOrderClipboardPhone, retrackCategoryLabel, normalizePhoneForHash, phoneSearchVariants, symbolForCurrencyCode, STRICT_PHONE_MODE_KEY, isStrictPhoneModeOn, isStrictPhoneModeRole, resolveDuplicateRules, type DuplicateRules, STOCK_HOLDING_STATUSES } from '@yannis/shared';
+import { EDGE_FORM_ACTOR_ID, SYSTEM_ACTOR_ID, canonicalPermissionCode, formatOrderNumber, buildOrderClipboardSummaryText, formatPhoneForClipboardPaste, formatOrderCustomerPhoneDisplay, formatCustomerPhoneForDisplay, toInternationalPhone, type CallablePhone, resolveOrderClipboardPhone, retrackCategoryLabel, normalizePhoneForHash, phoneSearchVariants, symbolForCurrencyCode, STRICT_PHONE_MODE_KEY, isStrictPhoneModeOn, isStrictPhoneModeRole, resolveDuplicateRules, type DuplicateRules, STOCK_HOLDING_STATUSES, fallbackDeliveryState } from '@yannis/shared';
 import { DRIZZLE, REDIS } from '../database/database.module';
 import { importStatusForAssignee } from './import-status';
 import { withActor, withActorAndBranch, type Tx } from '../common/db/with-actor';
@@ -2570,12 +2570,34 @@ export class OrdersService {
       });
     }
 
+    // Set when the customer submitted without a delivery state and we filled in
+    // the country's main state (owner decision 2026-12-07). Written to the
+    // order timeline below so CS confirms the state on the call.
+    let deliveryStateFallback: string | null = null;
+    const needsStateFallback = !(orderInput.deliveryState ?? '').trim();
+
     if (orderInput.campaignId) {
       const [campaignRow] = await this.db
         .select({ formConfig: schema.campaigns.formConfig, mediaBuyerId: schema.campaigns.mediaBuyerId })
         .from(schema.campaigns)
         .where(eq(schema.campaigns.id, orderInput.campaignId))
         .limit(1);
+
+      // NEVER BLOCK ON THE STATE. A missing delivery state stopped ~283
+      // customers in two weeks (Nov 23 to Dec 7 2026) who then ended up in
+      // Carts. The form now submits without one and we use the form's / the
+      // country's main state (Nigeria = Lagos). Silent fill-in, never throws.
+      if (needsStateFallback) {
+        const fc = (campaignRow?.formConfig ?? {}) as { deliveryStateOptions?: unknown; deliveryCountry?: unknown };
+        deliveryStateFallback = fallbackDeliveryState({
+          currencyCode: orderInput.currencyCode ?? null,
+          formCountry: typeof fc.deliveryCountry === 'string' ? fc.deliveryCountry : null,
+          formStateOptions: Array.isArray(fc.deliveryStateOptions)
+            ? fc.deliveryStateOptions.filter((o): o is string => typeof o === 'string')
+            : null,
+        });
+        orderInput.deliveryState = deliveryStateFallback;
+      }
 
       // GUARANTEE MB ATTRIBUTION — never reject.
       // The form payload MAY omit mediaBuyerId (tampered/cached/older form, or a
@@ -2606,6 +2628,12 @@ export class OrdersService {
           );
         }
       }
+    }
+
+    // No campaign (manual / API entry): same never-block state fallback, by currency.
+    if (needsStateFallback && !(orderInput.deliveryState ?? '').trim()) {
+      deliveryStateFallback = fallbackDeliveryState({ currencyCode: orderInput.currencyCode ?? null });
+      orderInput.deliveryState = deliveryStateFallback;
     }
 
 
@@ -3172,6 +3200,18 @@ export class OrdersService {
           : undefined,
       branchId: order.branchId ?? null,
     });
+
+    if (deliveryStateFallback) {
+      void this.writeTimelineEvent({
+        orderId: order.id,
+        eventType: 'CS_ORDER_COMMENT',
+        actorId: null,
+        actorName: 'System',
+        description: `The customer did not choose a delivery state, so it was set to ${deliveryStateFallback}. Confirm the state with the customer.`,
+        metadata: { reason: 'DELIVERY_STATE_FALLBACK', deliveryState: deliveryStateFallback },
+        branchId: order.branchId ?? null,
+      });
+    }
 
     if (offerCheck) {
       void this.writeTimelineEvent({
@@ -4984,9 +5024,32 @@ export class OrdersService {
       });
     }
 
+    // Same never-block state fallback as orders.create: the paid order is
+    // inserted later from this payload, so fill the state in now.
+    let deliveryState = (input.deliveryState ?? '').trim() || undefined;
+    if (!deliveryState) {
+      const [campaignRow] = input.campaignId
+        ? await this.db
+            .select({ formConfig: schema.campaigns.formConfig })
+            .from(schema.campaigns)
+            .where(eq(schema.campaigns.id, input.campaignId))
+            .limit(1)
+            .catch(() => [])
+        : [];
+      const fc = (campaignRow?.formConfig ?? {}) as { deliveryStateOptions?: unknown; deliveryCountry?: unknown };
+      deliveryState = fallbackDeliveryState({
+        currencyCode: input.currencyCode ?? null,
+        formCountry: typeof fc.deliveryCountry === 'string' ? fc.deliveryCountry : null,
+        formStateOptions: Array.isArray(fc.deliveryStateOptions)
+          ? fc.deliveryStateOptions.filter((o): o is string => typeof o === 'string')
+          : null,
+      });
+    }
+
     const reference = randomUUID();
     const payload = {
       ...input,
+      deliveryState,
       source: 'edge-form' as const,
       paymentMethod: 'PAY_ONLINE' as const,
     };

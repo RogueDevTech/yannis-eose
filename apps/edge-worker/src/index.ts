@@ -448,10 +448,10 @@ function validateSubmission(body: unknown): { valid: true; data: SubmissionPaylo
   if (!deliveryAddress) {
     return { valid: false, error: 'Delivery address is required.' };
   }
-  const deliveryState = typeof b['deliveryState'] === 'string' ? (b['deliveryState'] as string).trim() : '';
-  if (!deliveryState) {
-    return { valid: false, error: 'Delivery state is required.' };
-  }
+  // Delivery state never blocks a submit (owner decision 2026-12-07): when the
+  // customer did not choose one, orders.create fills in the country's main
+  // state (Nigeria = Lagos) and leaves CS a note to confirm it. Blocking here
+  // sent ~283 customers in two weeks to Carts.
 
   const paymentMethod = typeof b['paymentMethod'] === 'string' && (b['paymentMethod'] === 'PAY_ON_DELIVERY' || b['paymentMethod'] === 'PAY_ONLINE')
     ? b['paymentMethod']
@@ -2957,7 +2957,7 @@ function renderStandardField(
         : ['Lagos', 'Abuja (FCT)', 'Rivers', 'Oyo', 'Kano', 'Delta', 'Edo', 'Ogun', 'Anambra', 'Enugu', 'Kaduna', 'Imo', 'Abia', 'Kwara', 'Osun', 'Ondo', 'Ekiti', 'Bayelsa', 'Cross River', 'Akwa Ibom', 'Plateau', 'Benue', 'Nasarawa', 'Niger', 'Kogi', 'Taraba', 'Adamawa', 'Bauchi', 'Gombe', 'Borno', 'Yobe', 'Jigawa', 'Zamfara', 'Sokoto', 'Kebbi', 'Katsina', 'Ebonyi']
       ).map((o) => ({ value: o, label: o }));
       return `<label for="deliveryState">${escapeHtml(field.label)}${requiredField('deliveryState') ? ' <span class="required">*</span>' : ''}</label>
-      ${renderCustomDropdown('deliveryState', 'deliveryState', 'Select state...', stateOpts, { required: requiredField('deliveryState'), searchable: true })}`;
+      ${renderCustomDropdown('deliveryState', 'deliveryState', 'Select state...', stateOpts, { required: false, searchable: true })}`;
     }
     case 'deliveryAddress':
       return `<label for="deliveryAddress">${escapeHtml(field.label)}${requiredField('deliveryAddress') ? ' <span class="required">*</span>' : ''}</label>
