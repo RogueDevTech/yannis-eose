@@ -2974,8 +2974,13 @@ function renderStandardField(
       ${renderCustomDropdown('preferredDeliveryDate', 'preferredDeliveryDate', 'Select...', dateOpts, { required: requiredField('preferredDeliveryDate') })}`;
     }
     case 'customerEmail':
+      // Email is collected as typed (owner decision 2026-12-07): a text box with
+      // the email keyboard, never type="email". The browser's format check
+      // blocked optional emails and told customers "Email is required.", and
+      // ~76 customers in two weeks never ordered. Required = non-empty only
+      // (the required-field loop). Pay online still checks the format (Paystack).
       return `<label for="customerEmail">${escapeHtml(field.label)}${requiredField('customerEmail') ? ' <span class="required">*</span>' : ''}</label>
-      <input id="customerEmail" name="customerEmail" type="email" placeholder="your@email.com"${requiredField('customerEmail') ? ' required' : ''}>`;
+      <input id="customerEmail" name="customerEmail" type="text" inputmode="email" autocomplete="email" autocapitalize="off" spellcheck="false" placeholder="your@email.com"${requiredField('customerEmail') ? ' required' : ''}>`;
     case 'paymentMethod': {
       const pmOpts = [
         { value: 'PAY_ON_DELIVERY', label: 'Pay on delivery' },
@@ -2985,7 +2990,7 @@ function renderStandardField(
       ${renderCustomDropdown('paymentMethod', 'paymentMethod', 'Select payment method...', pmOpts, { required: requiredField('paymentMethod') })}
       ${showStandaloneEmail ? '' : `<div id="customerEmailWrap" class="hidden">
         <label for="customerEmail">${escapeHtml(emailLabel)} (for payment receipt) <span class="required">*</span></label>
-        <input id="customerEmail" name="customerEmail" type="email" placeholder="your@email.com">
+        <input id="customerEmail" name="customerEmail" type="text" inputmode="email" autocomplete="email" autocapitalize="off" spellcheck="false" placeholder="your@email.com">
       </div>`}`;
     }
   }
@@ -3015,7 +3020,7 @@ function renderCustomField(field: CampaignCustomField, phoneRule: CountryPhoneRu
         ${helpHtml}`;
     case 'email':
       return `${labelHtml}
-        <input id="${id}" name="${id}" type="email" data-yannis-cf="${escapeHtml(field.id)}" data-yannis-cf-type="email" ${required} ${placeholder}>
+        <input id="${id}" name="${id}" type="text" inputmode="email" autocomplete="email" autocapitalize="off" spellcheck="false" data-yannis-cf="${escapeHtml(field.id)}" data-yannis-cf-type="email" ${required} ${placeholder}>
         ${helpHtml}`;
     case 'phone':
       return `${labelHtml}
