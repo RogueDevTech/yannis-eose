@@ -154,10 +154,17 @@ SELECT ci.id, w.copy_id, ci.product_id, ci.quantity, ci.unit_price, ci.offer_lab
 FROM cart_order_items ci JOIN _cut_cart_wins w ON w.cart_id = ci.cart_order_id;
 
 -- Cart events the copy does not already carry (graduation copied the early ones).
+-- Cart events never had a branch FK; order events do. Prod has 1,881 events (Jul
+-- 2-8 2026) naming a deleted branch: they move with branch_id NULL and the old
+-- id kept in metadata.missing_branch_id.
 INSERT INTO order_timeline_events (id, order_id, event_type, actor_id, actor_name, description, metadata, branch_id, created_at)
-SELECT e.id, p.copy_id, e.event_type::timeline_event_type, e.actor_id, e.actor_name, e.description, e.metadata, e.branch_id, e.created_at
+SELECT e.id, p.copy_id, e.event_type::timeline_event_type, e.actor_id, e.actor_name, e.description,
+  CASE WHEN b.id IS NULL AND e.branch_id IS NOT NULL
+       THEN coalesce(e.metadata, '{}'::jsonb) || jsonb_build_object('missing_branch_id', e.branch_id) ELSE e.metadata END,
+  b.id, e.created_at
 FROM cart_order_timeline_events e
 JOIN _cut_pairs p ON p.cart_id = e.cart_order_id
+LEFT JOIN branches b ON b.id = e.branch_id
 WHERE NOT EXISTS (
   SELECT 1 FROM order_timeline_events x
   WHERE x.order_id = p.copy_id AND x.event_type::text = e.event_type
@@ -212,8 +219,12 @@ FROM cart_order_items ci
 WHERE NOT EXISTS (SELECT 1 FROM _cut_pairs p WHERE p.cart_id = ci.cart_order_id);
 
 INSERT INTO order_timeline_events (id, order_id, event_type, actor_id, actor_name, description, metadata, branch_id, created_at)
-SELECT e.id, e.cart_order_id, e.event_type::timeline_event_type, e.actor_id, e.actor_name, e.description, e.metadata, e.branch_id, e.created_at
+SELECT e.id, e.cart_order_id, e.event_type::timeline_event_type, e.actor_id, e.actor_name, e.description,
+  CASE WHEN b.id IS NULL AND e.branch_id IS NOT NULL
+       THEN coalesce(e.metadata, '{}'::jsonb) || jsonb_build_object('missing_branch_id', e.branch_id) ELSE e.metadata END,
+  b.id, e.created_at
 FROM cart_order_timeline_events e
+LEFT JOIN branches b ON b.id = e.branch_id
 WHERE NOT EXISTS (SELECT 1 FROM _cut_pairs p WHERE p.cart_id = e.cart_order_id);
 
 -- ── 3. Links to a paired cart order now point at the copy ─────────────────────

@@ -78,11 +78,12 @@ INSERT INTO order_items (id, order_id, product_id, quantity, unit_price) VALUES
 
 -- Events: C1 has a CS_COMMENT; C4 copy already carries the graduation-copied event + a retrack;
 -- C4 cart has the copied event (same time/text) + one later event that must be added.
-INSERT INTO cart_order_timeline_events (id, cart_order_id, event_type, description, created_at) VALUES
- ('0193f000-0000-7000-8000-0000000e1101', '0193f000-0000-7000-8000-000000000ca1', 'ORDER_RECEIVED', 'received', '2026-11-01 10:00+00'),
- ('0193f000-0000-7000-8000-0000000e1102', '0193f000-0000-7000-8000-000000000ca1', 'CS_COMMENT', 'customer asked to call back', '2026-11-01 11:00+00'),
- ('0193f000-0000-7000-8000-0000000e1401', '0193f000-0000-7000-8000-000000000ca4', 'ORDER_RECEIVED', 'received', '2026-11-05 10:00+00'),
- ('0193f000-0000-7000-8000-0000000e1402', '0193f000-0000-7000-8000-000000000ca4', 'ORDER_REMITTED', 'remitted on cart page', '2026-11-20 10:00+00');
+-- C1's CS_COMMENT names a branch that no longer exists (prod: 1,881 such events, Jul 2026).
+INSERT INTO cart_order_timeline_events (id, cart_order_id, event_type, description, created_at, branch_id) VALUES
+ ('0193f000-0000-7000-8000-0000000e1101', '0193f000-0000-7000-8000-000000000ca1', 'ORDER_RECEIVED', 'received', '2026-11-01 10:00+00', NULL),
+ ('0193f000-0000-7000-8000-0000000e1102', '0193f000-0000-7000-8000-000000000ca1', 'CS_COMMENT', 'customer asked to call back', '2026-11-01 11:00+00', '0193f000-0000-7000-8000-0000000dead1'),
+ ('0193f000-0000-7000-8000-0000000e1401', '0193f000-0000-7000-8000-000000000ca4', 'ORDER_RECEIVED', 'received', '2026-11-05 10:00+00', NULL),
+ ('0193f000-0000-7000-8000-0000000e1402', '0193f000-0000-7000-8000-000000000ca4', 'ORDER_REMITTED', 'remitted on cart page', '2026-11-20 10:00+00', NULL);
 INSERT INTO order_timeline_events (id, order_id, event_type, description, created_at) VALUES
  ('0193f000-0000-7000-8000-0000000ec401', '0193f000-0000-7000-8000-000000000cc4', 'ORDER_RECEIVED', 'received', '2026-11-05 10:00+00'),
  ('0193f000-0000-7000-8000-0000000ec402', '0193f000-0000-7000-8000-000000000cc4', 'ORDER_RETRACKED', 'finance retrack', '2026-11-15 10:00+00');

@@ -29,6 +29,10 @@ INSERT INTO _v SELECT 'C1 items (2) and events (2, incl. CS_COMMENT)',
   AND (SELECT count(*) FROM cart_order_timeline_events e, _ids WHERE e.cart_order_id = c1) = 2
   AND EXISTS (SELECT 1 FROM order_timeline_events e, _ids WHERE e.order_id = c1 AND e.event_type = 'CS_COMMENT'), NULL;
 
+INSERT INTO _v SELECT 'C1 event naming a deleted branch: branch empty, old id kept in metadata',
+  EXISTS (SELECT 1 FROM order_timeline_events e WHERE e.id = '0193f000-0000-7000-8000-0000000e1102'
+          AND e.branch_id IS NULL AND e.metadata->>'missing_branch_id' = '0193f000-0000-7000-8000-0000000dead1'), NULL;
+
 -- C2 CONVERTED -> DELETED + note
 INSERT INTO _v SELECT 'C2 CONVERTED became DELETED with deleted_at and a note',
   EXISTS (SELECT 1 FROM all_orders a, _ids WHERE a.id = c2 AND a.status = 'DELETED' AND a.deleted_at IS NOT NULL)
