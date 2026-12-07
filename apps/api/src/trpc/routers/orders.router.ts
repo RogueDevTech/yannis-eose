@@ -144,7 +144,7 @@ async function invalidateOrderDetailCacheMany(orderIds: ReadonlyArray<string>): 
  * bulk mutation does not return the precise list of touched orders (e.g.
  * `redistributeCSOrders`, `releaseExpiredLocks`).
  */
-async function invalidateAllOrderDetailCache(): Promise<void> {
+export async function invalidateAllOrderDetailCache(): Promise<void> {
   if (!ordersCacheService) return;
   await ordersCacheService.delPattern('cache:orders:detail:*').catch(() => {});
 }

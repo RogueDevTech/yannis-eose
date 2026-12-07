@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { router, authedProcedure } from '../trpc';
 import type { PermissionRequestsService } from '../../permission-requests/permission-requests.service';
+import { invalidateAllOrderDetailCache } from './orders.router';
 
 let permissionRequestsServiceInstance: PermissionRequestsService | null = null;
 
@@ -63,7 +64,12 @@ export const permissionRequestsRouter = router({
       }),
     )
     .mutation(async ({ input, ctx }) => {
-      return getService().approve(input.requestId, ctx.user, input.reason);
+      const res = await getService().approve(input.requestId, ctx.user, input.reason);
+      // An order request (items/price, deletion) changes the cached order page: its pending
+      // banner and blocked actions. The result does not carry the order id, so drop every
+      // detail entry (60s TTL, decisions are rare).
+      await invalidateAllOrderDetailCache();
+      return res;
     }),
 
   reject: authedProcedure
@@ -74,6 +80,10 @@ export const permissionRequestsRouter = router({
       }),
     )
     .mutation(async ({ input, ctx }) => {
-      return getService().reject(input.requestId, ctx.user, input.reason);
+      const res = await getService().reject(input.requestId, ctx.user, input.reason);
+      // Also used by "Withdraw request" on the order page: without this the order stayed
+      // "Item change pending approval" (actions blocked) for up to a minute after withdrawing.
+      await invalidateAllOrderDetailCache();
+      return res;
     }),
 });
