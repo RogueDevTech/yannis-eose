@@ -324,9 +324,7 @@ export class ProductsService {
     });
 
     try {
-      return await this.db
-        .transaction(async (tx) => {
-          await tx.execute(sql`SELECT set_config('yannis.current_user_id', ${actor.id}, true)`);
+      return await withActor(this.db, actor, async (tx) => {
           await this.assertProductNameAvailable(tx, input.name);
 
           const rows = await tx

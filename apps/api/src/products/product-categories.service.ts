@@ -1,6 +1,7 @@
 import { Injectable, Inject } from '@nestjs/common';
+import { withActor } from '../common/db/with-actor';
 import { TRPCError } from '@trpc/server';
-import { eq, and, ilike, or, count, desc, sql } from 'drizzle-orm';
+import { eq, and, ilike, or, count, desc } from 'drizzle-orm';
 import type { PostgresJsDatabase } from 'drizzle-orm/postgres-js';
 import { db as schema } from '@yannis/shared';
 import type {
@@ -22,8 +23,7 @@ export class ProductCategoriesService {
    * Uses a transaction so set_config and insert run on the same connection (required for audit trigger).
    */
   async create(input: CreateProductCategoryInput, actor: SessionUser, groupId?: string | null) {
-    return await this.db.transaction(async (tx) => {
-      await tx.execute(sql`SELECT set_config('yannis.current_user_id', ${actor.id}, true)`);
+    return await withActor(this.db, actor, async (tx) => {
 
       const existing = await tx
         .select({ id: schema.productCategories.id })
@@ -134,8 +134,7 @@ export class ProductCategoriesService {
    * Uses a transaction so set_config and update run on the same connection (required for audit trigger).
    */
   async update(input: UpdateProductCategoryInput, actor: SessionUser) {
-    return await this.db.transaction(async (tx) => {
-      await tx.execute(sql`SELECT set_config('yannis.current_user_id', ${actor.id}, true)`);
+    return await withActor(this.db, actor, async (tx) => {
 
       const existing = await tx
         .select({ id: schema.productCategories.id })

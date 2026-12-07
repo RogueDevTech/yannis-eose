@@ -5,7 +5,7 @@ import { eq, and, desc, count, inArray, or, gte, lte, lt, sql } from 'drizzle-or
 import type { SQL } from 'drizzle-orm';
 import type { PostgresJsDatabase } from 'drizzle-orm/postgres-js';
 import sgMail from '@sendgrid/mail';
-import { db as schema } from '@yannis/shared';
+import { db as schema, SYSTEM_ACTOR_ID } from '@yannis/shared';
 import type {
   ListNotificationsInput,
   MarkNotificationsReadInput,
@@ -24,6 +24,7 @@ import {
 } from '@yannis/shared';
 import type { NotificationPreferences } from '@yannis/shared';
 import { DRIZZLE } from '../database/database.module';
+import { withActor } from '../common/db/with-actor';
 import { EventsService } from '../events/events.service';
 import { SettingsService } from '../settings/settings.service';
 import { CacheService } from '../common/cache/cache.service';
@@ -1275,18 +1276,20 @@ export class NotificationsService {
     }
 
     // Insert broadcast record
-    const broadcastRows = await this.db
-      .insert(schema.pushBroadcasts)
-      .values({
-        createdBy: actorId,
-        targetType: input.targetType,
-        targetRole: input.targetRole ?? null,
-        targetUserId: input.targetUserId ?? null,
-        title: input.title,
-        body: input.body,
-        branchId: branchId ?? null,
-      })
-      .returning({ id: schema.pushBroadcasts.id });
+    const broadcastRows = await withActor(this.db, { id: actorId }, (tx) =>
+      tx
+        .insert(schema.pushBroadcasts)
+        .values({
+          createdBy: actorId,
+          targetType: input.targetType,
+          targetRole: input.targetRole ?? null,
+          targetUserId: input.targetUserId ?? null,
+          title: input.title,
+          body: input.body,
+          branchId: branchId ?? null,
+        })
+        .returning({ id: schema.pushBroadcasts.id }),
+    );
 
     const broadcastId = broadcastRows[0]?.id;
 
@@ -1540,23 +1543,25 @@ export class NotificationsService {
     branchId: string | null,
     input: CreateAutomationRuleInput,
   ) {
-    const rows = await this.db
-      .insert(schema.pushAutomationRules)
-      .values({
-        name: input.name,
-        triggerType: input.triggerType,
-        cronExpr: input.cronExpr ?? null,
-        eventKey: input.eventKey ?? null,
-        targetType: input.targetType,
-        targetRole: input.targetRole ?? null,
-        targetUserId: input.targetUserId ?? null,
-        titleTemplate: input.titleTemplate,
-        bodyTemplate: input.bodyTemplate,
-        isActive: input.isActive,
-        branchId: branchId ?? null,
-        createdBy: actorId,
-      })
-      .returning();
+    const rows = await withActor(this.db, { id: actorId }, (tx) =>
+      tx
+        .insert(schema.pushAutomationRules)
+        .values({
+          name: input.name,
+          triggerType: input.triggerType,
+          cronExpr: input.cronExpr ?? null,
+          eventKey: input.eventKey ?? null,
+          targetType: input.targetType,
+          targetRole: input.targetRole ?? null,
+          targetUserId: input.targetUserId ?? null,
+          titleTemplate: input.titleTemplate,
+          bodyTemplate: input.bodyTemplate,
+          isActive: input.isActive,
+          branchId: branchId ?? null,
+          createdBy: actorId,
+        })
+        .returning(),
+    );
 
     this.invalidateAutomationRulesCache();
     return rows[0]!;
@@ -1606,11 +1611,13 @@ export class NotificationsService {
     if (rest.isActive !== undefined) updateData.isActive = rest.isActive;
     updateData.modifiedBy = actorId;
 
-    const rows = await this.db
-      .update(schema.pushAutomationRules)
-      .set(updateData)
-      .where(eq(schema.pushAutomationRules.id, id))
-      .returning();
+    const rows = await withActor(this.db, { id: actorId }, (tx) =>
+      tx
+        .update(schema.pushAutomationRules)
+        .set(updateData)
+        .where(eq(schema.pushAutomationRules.id, id))
+        .returning(),
+    );
 
     this.invalidateAutomationRulesCache();
     return rows[0]!;
@@ -1619,13 +1626,20 @@ export class NotificationsService {
   /**
    * Toggle an automation rule active/inactive.
    */
-  async toggleAutomationRule(id: string, isActive: boolean, effectiveBranchIds?: string[] | null) {
+  async toggleAutomationRule(
+    id: string,
+    isActive: boolean,
+    effectiveBranchIds?: string[] | null,
+    actor: { id: string } = { id: SYSTEM_ACTOR_ID },
+  ) {
     await this.assertAutomationRuleInCompany(id, effectiveBranchIds);
-    const rows = await this.db
-      .update(schema.pushAutomationRules)
-      .set({ isActive })
-      .where(eq(schema.pushAutomationRules.id, id))
-      .returning();
+    const rows = await withActor(this.db, actor, (tx) =>
+      tx
+        .update(schema.pushAutomationRules)
+        .set({ isActive })
+        .where(eq(schema.pushAutomationRules.id, id))
+        .returning(),
+    );
 
     this.invalidateAutomationRulesCache();
     return rows[0]!;
@@ -1634,11 +1648,17 @@ export class NotificationsService {
   /**
    * Delete an automation rule permanently.
    */
-  async deleteAutomationRule(id: string, effectiveBranchIds?: string[] | null): Promise<void> {
+  async deleteAutomationRule(
+    id: string,
+    effectiveBranchIds?: string[] | null,
+    actor: { id: string } = { id: SYSTEM_ACTOR_ID },
+  ): Promise<void> {
     await this.assertAutomationRuleInCompany(id, effectiveBranchIds);
-    await this.db
-      .delete(schema.pushAutomationRules)
-      .where(eq(schema.pushAutomationRules.id, id));
+    await withActor(this.db, actor, async (tx) => {
+      await tx
+        .delete(schema.pushAutomationRules)
+        .where(eq(schema.pushAutomationRules.id, id));
+    });
     this.invalidateAutomationRulesCache();
   }
 
@@ -1758,11 +1778,12 @@ export class NotificationsService {
     );
 
     // Stamp lastFiredAt
-    await this.db
-      .update(schema.pushAutomationRules)
-      .set({ lastFiredAt: new Date() })
-      .where(eq(schema.pushAutomationRules.id, ruleId))
-      .catch((err) => this.logger.warn(`Failed to update lastFiredAt for rule ${ruleId}: ${err}`));
+    await withActor(this.db, { id: SYSTEM_ACTOR_ID }, async (tx) => {
+      await tx
+        .update(schema.pushAutomationRules)
+        .set({ lastFiredAt: new Date() })
+        .where(eq(schema.pushAutomationRules.id, ruleId));
+    }).catch((err) => this.logger.warn(`Failed to update lastFiredAt for rule ${ruleId}: ${err}`));
 
     this.logger.log(
       `Automation rule ${ruleId} fired — sent to ${targetUserIds.length} user(s)`,

@@ -3,7 +3,7 @@ import { TRPCError } from '@trpc/server';
 import { eq, and, desc, or, sql } from 'drizzle-orm';
 import type { PostgresJsDatabase } from 'drizzle-orm/postgres-js';
 import type Redis from 'ioredis';
-import { db as schema, canonicalPermissionCode, toInternationalPhone } from '@yannis/shared';
+import { db as schema, canonicalPermissionCode, toInternationalPhone, SYSTEM_ACTOR_ID } from '@yannis/shared';
 import { DRIZZLE, REDIS } from '../database/database.module';
 import { withActor } from '../common/db/with-actor';
 import { isReadThroughCacheEnabled } from '../common/cache/cache.service';
@@ -350,10 +350,12 @@ export class VoipService {
       // Configured-required path: fail visibly. Admins can either configure env or pick a
       // different provider in Settings.
       providerError = `${provider.displayName} is selected as the active provider but its credentials are not configured (${provider.requiredEnvVars().join(', ')}). Configure env vars or switch provider in Settings.`;
-      await this.db
-        .update(schema.callLogs)
-        .set({ callStatus: 'FAILED' })
-        .where(eq(schema.callLogs.id, callLog.id));
+      await withActor(this.db, actor, async (tx) => {
+        await tx
+          .update(schema.callLogs)
+          .set({ callStatus: 'FAILED' })
+          .where(eq(schema.callLogs.id, callLog.id));
+      });
     }
 
     this.events.emitToRoom(`order:${orderId}`, 'call:status_changed', {
@@ -472,10 +474,13 @@ export class VoipService {
     });
 
     if (['COMPLETED', 'FAILED', 'BUSY', 'NO_ANSWER'].includes(mappedStatus)) {
-      await this.db
-        .update(schema.orders)
-        .set({ lockedBy: null, lockedUntil: null, updatedAt: new Date() })
-        .where(eq(schema.orders.id, callLog.orderId));
+      // Provider webhook: no user session, so the system actor releases the lock.
+      await withActor(this.db, { id: SYSTEM_ACTOR_ID }, async (tx) => {
+        await tx
+          .update(schema.orders)
+          .set({ lockedBy: null, lockedUntil: null, updatedAt: new Date() })
+          .where(eq(schema.orders.id, callLog.orderId));
+      });
     }
 
     return updated;
@@ -500,9 +505,7 @@ export class VoipService {
         )
         .returning({ id: schema.orders.id });
 
-    const result = actorId
-      ? await withActor(this.db, { id: actorId }, (tx) => runUpdate(tx))
-      : await runUpdate(this.db);
+    const result = await withActor(this.db, { id: actorId ?? SYSTEM_ACTOR_ID }, (tx) => runUpdate(tx));
 
     if (result.length > 0) {
       this.logger.log(`Released ${result.length} expired order lock(s)`);
@@ -522,11 +525,14 @@ export class VoipService {
       updateFields['durationSeconds'] = durationSeconds;
     }
 
-    const updatedRows = await this.db
-      .update(schema.callLogs)
-      .set(updateFields)
-      .where(eq(schema.callLogs.id, callLogId))
-      .returning();
+    // Only called from the provider webhook: no user session, so the system actor.
+    const updatedRows = await withActor(this.db, { id: SYSTEM_ACTOR_ID }, (tx) =>
+      tx
+        .update(schema.callLogs)
+        .set(updateFields)
+        .where(eq(schema.callLogs.id, callLogId))
+        .returning(),
+    );
 
     const updated = updatedRows[0];
     if (!updated) {
