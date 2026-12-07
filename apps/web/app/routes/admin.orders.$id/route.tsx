@@ -104,10 +104,11 @@ export async function loader({ request, params }: LoaderFunctionArgs) {
   const url = new URL(request.url);
   const fromCartOrders = url.searchParams.get('from') === 'cart-orders';
 
-  // One orders table (0371): an old cart order link (notification, bookmark)
-  // points at a row that became its graduated copy. Send it to that row, so the
-  // page's actions (which use the URL id) act on the right order.
-  if (fromCartOrders || !url.searchParams.get('from')) {
+  // One orders table (0371 cart, 0372 follow-up): an old cart or follow-up
+  // order link (notification, bookmark) points at a row that became its
+  // graduated copy. Send it to that row, so the page's actions (which use the
+  // URL id) act on the right order.
+  if (fromCartOrders || url.searchParams.get('from') === 'followup' || !url.searchParams.get('from')) {
     const resolved = await apiRequest<unknown>(
       `/trpc/cartOrders.resolveId?input=${encodeURIComponent(JSON.stringify({ id: orderId }))}`,
       { method: 'GET', cookie },

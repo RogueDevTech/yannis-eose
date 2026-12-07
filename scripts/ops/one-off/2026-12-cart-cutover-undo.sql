@@ -76,6 +76,8 @@ BEGIN
            WHEN 'duplicate_of_id' THEN 'coalesce((SELECT r2.cart_id FROM _u_rows r2 WHERE r2.row_id = a.duplicate_of_id AND r2.kind = ''cart''), a.duplicate_of_id)'
            -- 0371 gave CONVERTED rows a deleted_at; going back to CONVERTED takes the old one back.
            WHEN 'deleted_at' THEN 'CASE WHEN a.status::text = ''DELETED'' AND old.status = ''CONVERTED'' THEN old.deleted_at ELSE a.deleted_at END'
+           -- a pair's cart row keeps its own number (the copy has another)
+           WHEN 'order_number' THEN 'CASE WHEN r.kind = ''pair'' THEN old.order_number ELSE a.order_number END'
            ELSE 'a.' || quote_ident(c.column_name) END, ', ' ORDER BY c.ordinal_position),
          string_agg(format('%I = EXCLUDED.%I', c.column_name, c.column_name), ', ' ORDER BY c.ordinal_position)
     INTO _cols, _vals, _set

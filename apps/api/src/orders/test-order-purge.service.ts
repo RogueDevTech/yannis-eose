@@ -233,6 +233,9 @@ export function duplicateLosersQuery(opts: {
         SELECT 1 FROM follow_up_orders f
         WHERE (f.id = w.source_follow_up_order_id AND f.source_order_id = l.id)
            OR (f.id = l.source_follow_up_order_id AND f.source_order_id = w.id)
+           -- After 0372 a graduated follow-up order is itself the orders row.
+           OR (f.id = w.id AND f.source_order_id = l.id)
+           OR (f.id = l.id AND f.source_order_id = w.id)
       )
       AND (
         w.rank > l.rank
@@ -334,6 +337,7 @@ export function followUpCopyDuplicatesQuery(opts: {
     JOIN branch_groups g ON g.id = o.group_id
     WHERE o.id IS DISTINCT FROM f.source_order_id
       AND o.source_follow_up_order_id IS DISTINCT FROM f.id
+      AND o.id <> f.id -- after 0372 a graduated follow-up order is an orders row
       AND ABS(EXTRACT(EPOCH FROM (o.created_at - f.created_at))) <= f.window_days * 86400
       -- Delivered before the follow-up copy existed: an earlier sale, not this one.
       AND NOT (o.status IN ('DELIVERED', 'REMITTED') AND o.delivered_at IS NOT NULL AND o.delivered_at < f.created_at)

@@ -26,7 +26,23 @@ export async function isCartMerged(db: PostgresJsDatabase<Record<string, unknown
   return merged;
 }
 
+/**
+ * Same for follow-up orders: migration 0372 moves them into all_orders and
+ * leaves `follow_up_orders_legacy`. Cached only once true.
+ */
+let followUpMerged = false;
+
+export async function isFollowUpMerged(db: PostgresJsDatabase<Record<string, unknown>> | { execute: PostgresJsDatabase['execute'] }): Promise<boolean> {
+  if (followUpMerged) return true;
+  const rows = (await db.execute(
+    sql`SELECT to_regclass('public.follow_up_orders_legacy') IS NOT NULL AS merged`,
+  )) as unknown as Array<{ merged: boolean }>;
+  if (rows[0]?.merged) followUpMerged = true;
+  return followUpMerged;
+}
+
 /** Tests only. */
 export function resetCartMergedCacheForTests(): void {
   merged = false;
+  followUpMerged = false;
 }

@@ -11857,9 +11857,10 @@ export class OrdersService {
     > & { pipeline?: string | null },
     newStatus: string,
   ) {
-    // One orders table (0371): a cart order merged into orders IS its source row.
-    // Its old cart id (kept in source_cart_order_id) no longer has a row of its own.
-    if (order.pipeline === 'cart') return;
+    // One orders table (0371 cart, 0372 follow-up): a cart or follow-up order
+    // merged into orders IS its source row. Its old id (kept in
+    // source_cart_order_id / source_follow_up_order_id) has no row of its own.
+    if (order.pipeline === 'cart' || order.pipeline === 'follow_up') return;
 
     const updatePayload = {
       status: newStatus,
