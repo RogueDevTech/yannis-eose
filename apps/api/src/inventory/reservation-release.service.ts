@@ -11,6 +11,7 @@ import {
 import { DRIZZLE } from '../database/database.module';
 import { SettingsService } from '../settings/settings.service';
 import { InventoryService } from './inventory.service';
+import { Exclusive } from '../common/jobs/run-exclusive';
 
 /** Most orders released per company per run; the next run picks up the rest. */
 const BATCH_LIMIT = 500;
@@ -36,6 +37,7 @@ export class ReservationReleaseService {
   ) {}
 
   @Cron('0 35 * * * *') // every hour at :35
+  @Exclusive('reservation-release')
   async run(): Promise<void> {
     if (this.running) return;
     this.running = true;

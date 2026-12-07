@@ -100,6 +100,7 @@ import { CacheService } from '../common/cache/cache.service';
 import { parseOrderNumberSearch } from '../common/utils/parse-order-number';
 import { trimmedSearchLooksLikeUuid } from '../common/utils/uuid-search';
 import { dedupExcludedStatuses } from './dedup-excluded-statuses';
+import { Exclusive } from '../common/jobs/run-exclusive';
 
 /**
  * OR-substrings for `customer_phone` ILIKE — DB often stores `0803…` while users search `+234803…`.
@@ -4769,6 +4770,7 @@ export class OrdersService {
    * order after PULL_HOLD_MINUTES. Never throws.
    */
   @Cron('30 */2 * * * *')
+  @Exclusive('convert-unsubmitted-forms')
   async convertUnsubmittedFullForms(): Promise<number> {
     if (this.convertingUnsubmittedForms) return 0;
     this.convertingUnsubmittedForms = true;
@@ -12546,6 +12548,7 @@ export class OrdersService {
    * Max 3 reminders per callback schedule — after 3 the callback is auto-cleared.
    */
   @Cron('0 */2 * * * *')
+  @Exclusive('order-due-callbacks')
   async handleDueCallbacks(): Promise<void> {
     const MAX_REMINDERS = 3;
     try {

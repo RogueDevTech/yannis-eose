@@ -17,6 +17,7 @@ import { withActor } from '../common/db/with-actor';
 import { getObjectStreamFromStorage } from '../common/storage/object-storage';
 import { OrdersService } from './orders.service';
 import { streamImportRows, normalizeImportDate } from './bulk-import.parser';
+import { Exclusive } from '../common/jobs/run-exclusive';
 
 /**
  * Rows upserted per worker tick. A bounded chunk keeps each tick short so the
@@ -1258,6 +1259,7 @@ export class BulkImportService {
    * stop/crash/restart never loses more than the in-flight chunk.
    */
   @Cron('*/30 * * * * *')
+  @Exclusive('bulk-import-tick')
   async tick(): Promise<void> {
     if (this.draining) return;
     this.draining = true;

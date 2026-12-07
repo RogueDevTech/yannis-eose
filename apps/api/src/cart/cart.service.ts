@@ -14,6 +14,7 @@ import { assertEntityInScope } from '../common/db/assert-entity-in-scope';
 import { nigeriaDayStart, nigeriaDayEnd } from '../common/utils/date-range';
 import { CartOrdersService } from '../cart-orders/cart-orders.service';
 import { DuplicateRulesService } from '../settings/duplicate-rules.service';
+import { Exclusive } from '../common/jobs/run-exclusive';
 
 type CartDbOrTx =
   | PostgresJsDatabase<typeof schema>
@@ -355,6 +356,7 @@ export class CartService {
    * If the user later completes the order, we still convert the cart (CONVERTED) via convert() / convertByPhoneAndProduct().
    */
   @Cron('0 */2 * * * *') // Every 2 minutes at :00 seconds
+  @Exclusive('cart-abandoned-sweep')
   async handleAbandonedCarts(): Promise<void> {
     const thresholdMinutes = 5;
 

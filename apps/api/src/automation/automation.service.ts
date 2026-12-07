@@ -26,6 +26,7 @@ import { ChannelRegistryService } from './channels/channel-registry.service';
 import type { AutomationChannel } from './channels/channel-provider.interface';
 import { SuppressionService } from './suppression.service';
 import { renderAutomationBody, type AutomationOrderContext } from './render-template';
+import { Exclusive } from '../common/jobs/run-exclusive';
 
 type Drizzle = PostgresJsDatabase<typeof schema>;
 
@@ -462,6 +463,7 @@ export class AutomationService {
 
   /** Every minute: send all jobs whose scheduled_at has passed. */
   @Cron('15 * * * * *')
+  @Exclusive('automation-poll-jobs')
   async pollJobs(): Promise<void> {
     try {
       await this.drainDueJobs();
@@ -697,6 +699,7 @@ export class AutomationService {
 
   /** Every 5 minutes: fire SEGMENT rules whose cron matches this minute. */
   @Cron('30 */5 * * * *')
+  @Exclusive('automation-poll-segments')
   async pollSegments(): Promise<void> {
     try {
       const rules = await this.db

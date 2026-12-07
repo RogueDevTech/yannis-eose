@@ -15,6 +15,7 @@ import type {
 import { DRIZZLE } from '../database/database.module';
 import { withActor } from '../common/db/with-actor';
 import type { SessionUser } from '../common/decorators/current-user.decorator';
+import { Exclusive } from '../common/jobs/run-exclusive';
 
 type Drizzle = PostgresJsDatabase<typeof schema>;
 
@@ -352,6 +353,7 @@ export class TargetGroupService {
 
   // ── Cron: re-sync all enabled RULE groups every 2 hours ─────
   @Cron('0 30 */2 * * *', { timeZone: 'Africa/Lagos' })
+  @Exclusive('target-group-sync')
   async handleScheduledSync() {
     await this.runSync('cron').catch((err) =>
       this.logger.warn(`target-group cron sync failed: ${String(err)}`),
