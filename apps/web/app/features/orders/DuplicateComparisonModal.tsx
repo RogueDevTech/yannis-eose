@@ -232,8 +232,8 @@ export function DuplicateComparisonModal({
           }`}
         >
           {isSoft
-            ? 'Possibly duplicate — same phone within 30 days'
-            : 'Flagged — same phone in the last 24 hours'}
+            ? 'Possibly a duplicate: same phone within 30 days'
+            : 'Flagged: same phone in the last 24 hours'}
         </p>
       </div>
 

@@ -1972,8 +1972,9 @@ export function OrderDetailPage({
                   : 'Possibly a duplicate'}
               </p>
               <p className="mt-0.5 text-warning-800 dark:text-warning-200/90">
-                Same phone matched another non-cancelled order. Review and resolve from the Sales queue
-                duplicates tab.
+                {/* The queue's duplicates tab was removed (fbe66aac), so do not send people there. */}
+                Same phone matched another order. Compare them, call the customer, and tell your Head of
+                CS which order to keep.
               </p>
             </div>
             {order.duplicateOfId && (
