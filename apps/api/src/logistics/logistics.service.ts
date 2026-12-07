@@ -2284,8 +2284,13 @@ export class LogisticsService implements OnModuleInit {
       const markReceivedNow = !!input.markReceivedNow;
 
       // markReceivedNow settles the remittance and cascades DELIVERED→REMITTED in one
-      // step. This requires the same permission as the standalone markReceived endpoint.
-      if (markReceivedNow && !hasFinanceWriteAccess(actor)) {
+      // step. Same rule as the standalone markReceived endpoint: Finance, or the
+      // `finance.cashRemittance.markReceived` grant (an accountant on another role).
+      if (
+        markReceivedNow &&
+        !hasFinanceWriteAccess(actor) &&
+        !this.actorHasAnyPermission(actor, 'finance.cashRemittance.markReceived')
+      ) {
         throw new TRPCError({
           code: 'FORBIDDEN',
           message: 'Only Finance can create and settle a remittance in one step. Create without markReceivedNow, then ask Finance to mark it received.',
