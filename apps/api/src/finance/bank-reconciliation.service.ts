@@ -35,6 +35,19 @@ export class BankReconciliationService {
   }
 
   /**
+   * A ledger line a statement line may match: not already matched by another statement line,
+   * and not part of a reversed journal entry or its reversal (that pair nets to zero and never
+   * reaches a bank statement).
+   */
+  private matchableGlLine(exceptReconLineId?: string): SQL {
+    return sql`NOT EXISTS (SELECT 1 FROM ${schema.bankReconLines} m
+        WHERE m.gl_entry_id = ${schema.glEntries.id}${exceptReconLineId ? sql` AND m.id <> ${exceptReconLineId}` : sql``})
+      AND NOT EXISTS (SELECT 1 FROM ${schema.journalEntries} je
+        WHERE ${schema.glEntries.voucherType} = 'JOURNAL_ENTRY' AND je.id = ${schema.glEntries.voucherId}
+          AND (je.status = 'CANCELLED' OR je.reversal_of_id IS NOT NULL))`;
+  }
+
+  /**
    * Get the GL balance for a bank account: SUM(debit - credit) on gl_entries
    * for that account up to the statement date.
    */
@@ -120,8 +133,10 @@ export class BankReconciliationService {
       for (const stmtLine of insertedLines) {
         if (!stmtLine.statementDate || stmtLine.statementAmount === null) continue;
 
-        const absAmount = Math.abs(Number(stmtLine.statementAmount));
-        // Find GL entries within +/- 2 days with matching absolute amount
+        // Money in on the statement is a debit to the bank account: same signed amount, so a
+        // refund (+) never matches a charge (-) of the same size.
+        const amount = Number(stmtLine.statementAmount);
+        // Find GL entries within +/- 2 days with the same amount
         const candidates = await tx
           .select({
             id: schema.glEntries.id,
@@ -136,7 +151,8 @@ export class BankReconciliationService {
               eq(schema.glEntries.accountId, input.bankAccountId),
               gte(schema.glEntries.postingDate, sql`(${stmtLine.statementDate}::date - INTERVAL '2 days')::date`),
               lte(schema.glEntries.postingDate, sql`(${stmtLine.statementDate}::date + INTERVAL '2 days')::date`),
-              sql`ABS(${schema.glEntries.debit} - ${schema.glEntries.credit}) = ${absAmount}::numeric`,
+              sql`(${schema.glEntries.debit} - ${schema.glEntries.credit}) = ${amount}::numeric`,
+              this.matchableGlLine(),
             ),
           );
 
@@ -277,8 +293,7 @@ export class BankReconciliationService {
           eq(schema.glEntries.accountId, line.bankAccountId),
           gte(schema.glEntries.postingDate, sql`(${onDate}::date - INTERVAL '31 days')::date`),
           lte(schema.glEntries.postingDate, sql`(${onDate}::date + INTERVAL '31 days')::date`),
-          sql`NOT EXISTS (SELECT 1 FROM ${schema.bankReconLines} m
-                WHERE m.gl_entry_id = ${schema.glEntries.id} AND m.id <> ${line.id})`,
+          this.matchableGlLine(line.id),
         ),
       )
       .orderBy(
