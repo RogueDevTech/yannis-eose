@@ -2017,7 +2017,10 @@ export const ordersRouter = router({
           excludeCartGraduated: true,
           effectiveCurrencyCodes: ctx.effectiveCurrencyCodes,
         }),
-        // Offline orders — separate category on stat strip.
+        // Offline orders — separate category on stat strip. Offline ONLY: imports
+        // are already in the funnel count above ('include-imports'), and
+        // onlyOffline: true (offline + import) counted every import twice in
+        // TOTAL ORDERS (found by strip-table-parity.integration.spec.ts).
         getOrdersService().getStatusCounts({
           startDate: effStart,
           endDate: effEnd,
@@ -2028,7 +2031,7 @@ export const ordersRouter = router({
           excludeOffline: false,
           excludeGraduated: false,
           excludeCartGraduated: false,
-          onlyOffline: true,
+          onlyOffline: 'offline',
           effectiveCurrencyCodes: ctx.effectiveCurrencyCodes,
         }),
         // Total orders: marketing orders at all statuses, non-marketing only at DELIVERED/REMITTED.

@@ -126,6 +126,11 @@ jobs:
       - name: Check history tables
         run: pnpm --filter @yannis/api exec vitest run --config vitest.integration.config.ts src/database/history-drift.integration.spec.ts
 
+      # Every order page's stat strip must count the same orders as its table
+      # (CLAUDE.md "Data Consistency Rules"); cross-table totals count each sale once.
+      - name: Stat strip vs table parity
+        run: pnpm --filter @yannis/api exec vitest run --config vitest.integration.config.ts src/orders/strip-table-parity.integration.spec.ts
+
   # ── Deploy to Staging (auto on push to main) ───────────────────
   # Environment declaration removed — the deploy is disabled and the
   # `environment: staging` gate was causing CI failures (approval required
