@@ -160,6 +160,39 @@ export function regionsForCountry(country: string): ReadonlyArray<string> {
 }
 
 /**
+ * Delivery state used when the customer submitted without choosing one
+ * (owner decision 2026-12-07: never block an order on the state; the server
+ * falls back to the country's main state, e.g. Nigeria = Lagos).
+ *
+ * Order of preference:
+ *  1. The form's own state list, when that list is for the order's country
+ *     (first option: what the customer saw at the top).
+ *  2. The country's curated list (first entry is the main state: Lagos,
+ *     Greater Accra, Nairobi, Dar es Salaam, Lusaka, ...).
+ *  3. The form's own list, whatever its country.
+ *  4. 'Lagos'.
+ * The country comes from the order's currency (set by the country picker),
+ * else the form's country, else Nigeria.
+ */
+export function fallbackDeliveryState(input: {
+  currencyCode?: string | null;
+  formCountry?: string | null;
+  formStateOptions?: ReadonlyArray<string> | null;
+}): string {
+  const formOptions = (input.formStateOptions ?? []).map((o) => (o ?? '').trim()).filter((o) => o.length > 0);
+  const formCountry = (input.formCountry ?? '').trim() || null;
+  const currencyCountry = input.currencyCode ? countryForCurrency(input.currencyCode.trim())?.country ?? null : null;
+  const country = currencyCountry ?? formCountry ?? 'Nigeria';
+  // A form with no country set is a Nigerian form (the default state list).
+  const formListCountry = formCountry ?? 'Nigeria';
+  if (formOptions.length > 0 && formListCountry === country) return formOptions[0]!;
+  const curated = COUNTRY_REGIONS[country];
+  if (curated && curated.length > 0) return curated[0]!;
+  if (formOptions.length > 0) return formOptions[0]!;
+  return 'Lagos';
+}
+
+/**
  * Per-country phone rules for the public order form. Drives the phone input's
  * placeholder, HTML `pattern`, and the client/server validation so a Ghana form
  * accepts Ghanaian numbers (not Nigerian).

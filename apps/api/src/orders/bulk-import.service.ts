@@ -17,6 +17,7 @@ import { withActor } from '../common/db/with-actor';
 import { getObjectStreamFromStorage } from '../common/storage/object-storage';
 import { OrdersService } from './orders.service';
 import { streamImportRows, normalizeImportDate } from './bulk-import.parser';
+import { Exclusive } from '../common/jobs/run-exclusive';
 
 /**
  * Rows upserted per worker tick. A bounded chunk keeps each tick short so the
@@ -1258,6 +1259,7 @@ export class BulkImportService {
    * stop/crash/restart never loses more than the in-flight chunk.
    */
   @Cron('*/30 * * * * *')
+  @Exclusive('bulk-import-tick')
   async tick(): Promise<void> {
     if (this.draining) return;
     this.draining = true;
@@ -1671,15 +1673,17 @@ export class BulkImportService {
     p: { processedRows: number; failedRows: number; cursor: number },
   ): Promise<void> {
     try {
-      await this.db
-        .update(schema.importJobs)
-        .set({
-          processedRows: p.processedRows,
-          failedRows: p.failedRows,
-          cursor: p.cursor,
-          updatedAt: sql`now()`,
-        })
-        .where(and(eq(schema.importJobs.id, jobId), eq(schema.importJobs.status, 'PROCESSING')));
+      await withActor(this.db, { id: SYSTEM_ACTOR_ID }, async (tx) => {
+        await tx
+          .update(schema.importJobs)
+          .set({
+            processedRows: p.processedRows,
+            failedRows: p.failedRows,
+            cursor: p.cursor,
+            updatedAt: sql`now()`,
+          })
+          .where(and(eq(schema.importJobs.id, jobId), eq(schema.importJobs.status, 'PROCESSING')));
+      });
     } catch (err) {
       this.logger.warn(
         `heartbeatProgress failed for job ${jobId}: ${err instanceof Error ? err.message : String(err)}`,
@@ -1700,7 +1704,7 @@ export class BulkImportService {
   ): Promise<void> {
     if (rows.length === 0) return;
     try {
-      await this.db
+      await withActor(this.db, { id: SYSTEM_ACTOR_ID }, (tx) => tx
         .insert(schema.importJobRows)
         .values(
           rows.map((r) => ({
@@ -1721,7 +1725,7 @@ export class BulkImportService {
             // A row that now IMPORTS clears its stale failure snapshot.
             rawData: sql`excluded.raw_data`,
           },
-        });
+        }));
     } catch (err) {
       this.logger.warn(
         `flushRowRecords failed for job ${jobId} (${rows.length} rows): ${

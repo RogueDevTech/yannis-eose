@@ -12,6 +12,7 @@
     "tail:gcp-dev": "wrangler tail --env gcp-dev",
     "tail:prod": "wrangler tail --env production",
     "typecheck": "tsc --noEmit",
+    "test": "vitest run",
     "lint": "eslint \"src/**/*.ts\""
   },
   "dependencies": {
@@ -26,6 +27,7 @@
     "eslint": "^8.57.0",
     "eslint-config-prettier": "^9.1.0",
     "typescript": "^5.7.3",
+    "vitest": "^2.1.0",
     "wrangler": "^4.77.0"
   }
 }

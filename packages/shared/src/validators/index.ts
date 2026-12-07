@@ -23,6 +23,8 @@ export {
   importContractorDeliverySchema,
   transitionOrderSchema,
   updateOrderSchema,
+  collectedCustomerEmail,
+  collectedCustomerEmailNullable,
   requestOrderLinePriceChangeSchema,
   requestOrderDeletionSchema,
   requestDeliveredOrderDeletionSchema,

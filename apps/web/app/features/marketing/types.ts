@@ -80,6 +80,10 @@ export interface MarketingTeamOverviewStats {
   funnelCpa: number;
   /** Team-level front-end order count. */
   funnelOrders: number;
+  /** Sum of members' delivered revenue in ₦ (FX-converted). ROAS numerator. */
+  totalDeliveredRevenue: number;
+  /** Team ROAS = totalDeliveredRevenue / totalAdSpend; null when no ad spend. */
+  roas: number | null;
   totalDisbursed: number;
   mbUnspentBalance: number;
   mbCount: number;
@@ -108,6 +112,10 @@ export interface MarketingSquadOverview {
   funnelCpa: number | null;
   /** Squad front-end order count. */
   funnelOrders: number;
+  /** Squad delivered revenue in ₦ (FX-converted). */
+  deliveredRevenue: number;
+  /** Squad ROAS = deliveredRevenue / totalAdSpend; null when no ad spend. */
+  roas: number | null;
   totalBalance: number;
   totalReceived: number;
   totalSpent: number;

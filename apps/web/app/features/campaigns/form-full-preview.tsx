@@ -713,7 +713,8 @@ function renderPreviewField({
     case 'customerEmail':
       return (
         <TextInput
-          type="email"
+          type="text"
+          inputMode="email"
           label={field.label}
           required={field.required}
           placeholder="your@email.com"

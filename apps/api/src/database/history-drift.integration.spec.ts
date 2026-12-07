@@ -31,10 +31,7 @@ const KNOWN_UNCAPTURED: string[] = [
   'call_logs',
   'cart_abandonments', // written by the public cart.save intake path: do not add a trigger without sign-off
   'cart_order_routing_rules', // history twin is also 3 columns short
-  'inventory_levels',
   'message_templates',
-  'stock_batches',
-  'stock_movements',
 ];
 
 /** `table.position: live_col -> history_col` rows that do not line up for positional copies. */
@@ -138,5 +135,18 @@ describe.skipIf(!url)('history table drift', () => {
         AND l.is_nullable = 'YES'
     `;
     expectExactly(rows.map((r) => `${r.table_name}.${r.column_name}`), KNOWN_NOT_NULL, 'NOT NULL history columns');
+  });
+
+  it('history tables have no unique index (one row per old version, same id many times)', async () => {
+    const rows = await sql<{ index_name: string }[]>`
+      SELECT i.relname AS index_name
+      FROM pg_index x
+      JOIN pg_class t ON t.oid = x.indrelid
+      JOIN pg_class i ON i.oid = x.indexrelid
+      WHERE t.relnamespace = 'public'::regnamespace
+        AND t.relname LIKE '%\\_history'
+        AND x.indisunique
+    `;
+    expect(rows.map((r) => r.index_name), 'Drop it: the second edit of a row fails on it (see 0364)').toEqual([]);
   });
 });

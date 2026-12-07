@@ -10,6 +10,7 @@ import { CacheService } from '../common/cache/cache.service';
 import { FollowUpConfigService } from './follow-up-config.service';
 import { CartOrdersService } from '../cart-orders/cart-orders.service';
 import { DuplicateRulesService } from '../settings/duplicate-rules.service';
+import { Exclusive } from '../common/jobs/run-exclusive';
 
 /**
  * Order statuses that have NOT moved any inventory yet. Test orders past
@@ -486,6 +487,7 @@ export class TestOrderPurgeService implements OnApplicationBootstrap {
 
   /** Every 2 hours, on the hour (00:00, 02:00, 04:00 … server time). */
   @Cron('0 0 */2 * * *')
+  @Exclusive('test-order-purge')
   async handleTestOrderPurge(): Promise<void> {
     try {
       await this.purgeTestOrders();

@@ -53,7 +53,7 @@ export async function loader({ request, params }: LoaderFunctionArgs) {
   const search = url.searchParams.get('search') || undefined;
   const assignStatus = url.searchParams.get('assignStatus') || undefined;
   const peopleParam = url.searchParams.get('people');
-  const people = peopleParam === 'contractors' ? 'contractors' : 'staff';
+  const people: 'staff' | 'contractors' = peopleParam === 'contractors' ? 'contractors' : 'staff';
 
   const pageData = (async () => {
     const usersInput: Record<string, unknown> = {

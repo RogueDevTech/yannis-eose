@@ -1,6 +1,8 @@
 import { describe, it, expect } from 'vitest';
 import {
+  collectedCustomerEmailNullable,
   createOrderSchema,
+  updateOrderSchema,
   transitionOrderSchema,
   listOrdersSchema,
   bulkReassignSchema,
@@ -40,6 +42,50 @@ describe('createOrderSchema', () => {
     const input = { ...baseValid, paymentMethod: 'PAY_ONLINE' };
     // Schema does not enforce email required for PAY_ONLINE at Zod level — service validates
     expect(() => createOrderSchema.parse(input)).not.toThrow();
+  });
+
+  describe('customerEmail is collected as typed, never format-checked', () => {
+    it.each([
+      ['valid', 'ada@example.com'],
+      ['no dot after @', 'ada@gmail'],
+      ['trailing dot', 'ada@gmail.com.'],
+      ['double dot', 'ada@gmail..com'],
+      ['spaces inside', 'ada lovelace@gmail.com'],
+      ['phone typed into email', '08031234567'],
+    ])('keeps %s as typed and accepts the order', (_label, email) => {
+      const out = createOrderSchema.parse({ ...baseValid, customerEmail: `  ${email} ` });
+      expect(out.customerEmail).toBe(email);
+    });
+
+    it.each([
+      ['empty', ''],
+      ['whitespace', '   '],
+      ['null', null],
+      ['a number', 123],
+    ])('treats %s as no email and still accepts the order', (_label, email) => {
+      const out = createOrderSchema.parse({ ...baseValid, customerEmail: email });
+      expect(out.customerEmail).toBeUndefined();
+    });
+
+    it('cuts an over-long email to 255 characters instead of rejecting', () => {
+      const out = createOrderSchema.parse({ ...baseValid, customerEmail: 'a'.repeat(300) });
+      expect(out.customerEmail).toHaveLength(255);
+    });
+
+    it('PAY_ONLINE with a badly formed email still parses; the service checks it for Paystack', () => {
+      const out = createOrderSchema.parse({ ...baseValid, paymentMethod: 'PAY_ONLINE', customerEmail: 'ada@gmail' });
+      expect(out.customerEmail).toBe('ada@gmail');
+    });
+
+    it('order edits, imports and offline orders keep a typed email too', () => {
+      expect(updateOrderSchema.parse({ orderId: VALID_UUID, customerEmail: 'ada@gmail' }).customerEmail).toBe('ada@gmail');
+    });
+
+    it('nullable variant: null clears, text kept, empty is no change', () => {
+      expect(collectedCustomerEmailNullable.parse(null)).toBeNull();
+      expect(collectedCustomerEmailNullable.parse(' ada@gmail ')).toBe('ada@gmail');
+      expect(collectedCustomerEmailNullable.parse('')).toBeUndefined();
+    });
   });
 
   it('rejects invalid paymentMethod', () => {

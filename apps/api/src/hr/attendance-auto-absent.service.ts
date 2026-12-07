@@ -1,6 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { Cron } from '@nestjs/schedule';
 import { AttendanceService } from './attendance.service';
+import { Exclusive } from '../common/jobs/run-exclusive';
 
 /**
  * Auto-absent scheduler.
@@ -38,6 +39,7 @@ export class AttendanceAutoAbsentService {
   }
 
   @Cron('0 0 * * * *') // top of every hour
+  @Exclusive('attendance-auto-absent')
   async run(): Promise<void> {
     let policies;
     try {

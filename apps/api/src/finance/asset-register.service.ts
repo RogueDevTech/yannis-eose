@@ -300,10 +300,12 @@ export class AssetRegisterService {
       // Already fully depreciated? Skip and mark if needed.
       if (toMinor(nbv) <= toMinor(residual)) {
         if (asset.status === 'ACTIVE') {
-          await this.db
-            .update(schema.fixedAssets)
-            .set({ status: 'FULLY_DEPRECIATED', updatedAt: new Date() })
-            .where(eq(schema.fixedAssets.id, asset.id));
+          await withActor(this.db, actor, async (tx) => {
+            await tx
+              .update(schema.fixedAssets)
+              .set({ status: 'FULLY_DEPRECIATED', updatedAt: new Date() })
+              .where(eq(schema.fixedAssets.id, asset.id));
+          });
         }
         continue;
       }
