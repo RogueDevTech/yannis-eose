@@ -31,10 +31,7 @@ const KNOWN_UNCAPTURED: string[] = [
   'call_logs',
   'cart_abandonments', // written by the public cart.save intake path: do not add a trigger without sign-off
   'cart_order_routing_rules', // history twin is also 3 columns short
-  'inventory_levels',
   'message_templates',
-  'stock_batches',
-  'stock_movements',
 ];
 
 /** `table.position: live_col -> history_col` rows that do not line up for positional copies. */
