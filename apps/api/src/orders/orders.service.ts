@@ -719,12 +719,16 @@ export class OrdersService {
     orderId: string;
     branchId: string | null;
     servicingBranchId: string | null;
+    orderNumber?: number | null;
     requesterName: string | null;
     excludeUserId: string;
   }): Promise<void> {
-    const short = params.orderId.slice(0, 8).toUpperCase();
-    const title = 'Order item change — approval needed';
-    const body = `${params.requesterName ?? 'A teammate'} requested changes to items on order ${short}. Review it under Permission Requests.`;
+    const orderLabel =
+      params.orderNumber != null
+        ? formatOrderNumber(params.orderNumber, await this.resolveOrderPrefix(params))
+        : params.orderId.slice(0, 8).toUpperCase();
+    const title = 'Order item change: approval needed';
+    const body = `${params.requesterName ?? 'A teammate'} requested changes to items on order ${orderLabel}. Review it under Permission Requests.`;
     const data: Record<string, string> = {
       requestId: params.requestId,
       orderId: params.orderId,
@@ -786,7 +790,7 @@ export class OrdersService {
     excludeUserId: string;
   }): Promise<void> {
     const short = params.orderId.slice(0, 8).toUpperCase();
-    const title = 'Order archive — approval needed';
+    const title = 'Order archive: approval needed';
     const body = `${params.requesterName ?? 'A teammate'} requested to archive (soft-delete) order ${short}. Review under Permission Requests.`;
     const data: Record<string, string> = {
       requestId: params.requestId,
@@ -865,7 +869,7 @@ export class OrdersService {
     const orderLabel = params.orderNo != null
       ? formatOrderNumber(params.orderNo, await this.resolveOrderPrefix(params))
       : params.orderId.slice(0, 8).toUpperCase();
-    const title = 'Order retrack — approval needed';
+    const title = 'Order retrack: approval needed';
     const body = `${params.requesterName ?? 'A teammate'} requested to retrack order ${orderLabel} from ${params.currentStatus} to ${params.targetStatus}. Review under Permission Requests.`;
     const data: Record<string, string> = {
       requestId: params.requestId,
@@ -925,10 +929,13 @@ export class OrdersService {
     let orderNumber: number | null = null;
     let orderAssignedCsId: string | null = null;
     let orderCurrencyCode: string = 'NGN';
+    let currentTotal: number | null = null;
+    // CS branch: Heads of CS are matched on it. Marketing branch alone missed them.
+    let orderServicingBranchId: string | null = null;
 
     if (orderType === 'followUp') {
       const [fu] = await this.db
-        .select({ id: schema.followUpOrders.id, status: schema.followUpOrders.status, branchId: schema.followUpOrders.branchId, servicingBranchId: schema.followUpOrders.servicingBranchId, assignedCsId: schema.followUpOrders.assignedCsId, orderNumber: schema.followUpOrders.orderNumber, currencyCode: schema.followUpOrders.currencyCode })
+        .select({ id: schema.followUpOrders.id, status: schema.followUpOrders.status, branchId: schema.followUpOrders.branchId, servicingBranchId: schema.followUpOrders.servicingBranchId, assignedCsId: schema.followUpOrders.assignedCsId, orderNumber: schema.followUpOrders.orderNumber, currencyCode: schema.followUpOrders.currencyCode, totalAmount: schema.followUpOrders.totalAmount })
         .from(schema.followUpOrders)
         .where(eq(schema.followUpOrders.id, input.orderId))
         .limit(1);
@@ -938,9 +945,11 @@ export class OrdersService {
       orderNumber = fu.orderNumber;
       orderAssignedCsId = fu.assignedCsId ?? null;
       orderCurrencyCode = fu.currencyCode ?? 'NGN';
+      currentTotal = fu.totalAmount != null ? Number(fu.totalAmount) : null;
+      orderServicingBranchId = fu.servicingBranchId ?? null;
     } else if (orderType === 'cart') {
       const [co] = await this.db
-        .select({ id: schema.cartOrders.id, status: schema.cartOrders.status, branchId: schema.cartOrders.branchId, servicingBranchId: schema.cartOrders.servicingBranchId, assignedCsId: schema.cartOrders.assignedCsId, orderNumber: schema.cartOrders.orderNumber, currencyCode: schema.cartOrders.currencyCode })
+        .select({ id: schema.cartOrders.id, status: schema.cartOrders.status, branchId: schema.cartOrders.branchId, servicingBranchId: schema.cartOrders.servicingBranchId, assignedCsId: schema.cartOrders.assignedCsId, orderNumber: schema.cartOrders.orderNumber, currencyCode: schema.cartOrders.currencyCode, totalAmount: schema.cartOrders.totalAmount })
         .from(schema.cartOrders)
         .where(eq(schema.cartOrders.id, input.orderId))
         .limit(1);
@@ -950,6 +959,8 @@ export class OrdersService {
       orderNumber = co.orderNumber;
       orderAssignedCsId = co.assignedCsId ?? null;
       orderCurrencyCode = co.currencyCode ?? 'NGN';
+      currentTotal = co.totalAmount != null ? Number(co.totalAmount) : null;
+      orderServicingBranchId = co.servicingBranchId ?? null;
     } else {
       const existingRows = await this.db
         .select()
@@ -963,6 +974,8 @@ export class OrdersService {
       orderNumber = order.orderNumber ?? null;
       orderAssignedCsId = order.assignedCsId ?? null;
       orderCurrencyCode = order.currencyCode ?? 'NGN';
+      currentTotal = order.totalAmount != null ? Number(order.totalAmount) : null;
+      orderServicingBranchId = order.servicingBranchId ?? null;
     }
 
     const blockedStatuses = ['DELIVERED', 'REMITTED'];
@@ -1037,6 +1050,8 @@ export class OrdersService {
       ...(orderType ? { orderType } : {}),
       items: input.items,
       totalAmount: input.totalAmount,
+      /** Order total when the request was made, so the reviewer sees before and after. */
+      currentTotalAmount: currentTotal,
       currencyCode: orderCurrencyCode,
     };
 
@@ -1073,7 +1088,7 @@ export class OrdersService {
         actorName: actor.name ?? null,
         description:
           `${actor.name ?? 'Staff'} proposed a line price change pending approval — ` +
-          `new total ₦${proposedTotalForTimeline.toLocaleString('en-NG')}. Reason: "${reasonSnippet}"`,
+          `new total ${symbolForCurrencyCode(orderCurrencyCode)}${proposedTotalForTimeline.toLocaleString('en-NG')}. Reason: "${reasonSnippet}"`,
         metadata: {
           permissionRequestId: req.id,
           proposedItems: input.items,
@@ -1088,7 +1103,8 @@ export class OrdersService {
       requestId: req.id,
       orderId: input.orderId,
       branchId: orderBranchId,
-      servicingBranchId: orderBranchId,
+      servicingBranchId: orderServicingBranchId ?? orderBranchId,
+      orderNumber,
       requesterName: actor.name ?? null,
       excludeUserId: actor.id,
     });
@@ -8248,12 +8264,23 @@ export class OrdersService {
         (sum, item) => sum + item.quantity,
         0,
       );
+      // Say what actually changed: a price-only change used to read "quantity updated from 1 to 1".
+      const changes: string[] = [];
+      if (oldQty !== newQty) changes.push(`quantity ${oldQty} to ${newQty}`);
+      const oldTotal = Number(order.totalAmount);
+      const newTotal = Number(updated.totalAmount);
+      if (Number.isFinite(oldTotal) && Number.isFinite(newTotal) && Math.abs(oldTotal - newTotal) > 0.005) {
+        const sym = symbolForCurrencyCode(updated.currencyCode ?? order.currencyCode ?? 'NGN');
+        changes.push(`total ${sym}${oldTotal.toLocaleString('en-NG')} to ${sym}${newTotal.toLocaleString('en-NG')}`);
+      }
       void this.writeTimelineEvent({
         orderId: input.orderId,
         eventType: 'QUANTITY_UPDATED',
         actorId: actor.id,
         actorName: actor.name ?? null,
-        description: `Order quantity updated from ${oldQty} to ${newQty} by ${actorName}`,
+        description: changes.length
+          ? `Order items updated (${changes.join(', ')}) by ${actorName}`
+          : `Order items updated by ${actorName}`,
         branchId: updated.branchId ?? null,
       });
       // Items changed → the cached order-detail payload is now stale. Invalidate it
