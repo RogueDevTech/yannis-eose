@@ -45,7 +45,7 @@ import {
 } from '@yannis/shared';
 import { DRIZZLE } from '../database/database.module';
 import { withActor } from '../common/db/with-actor';
-import { nigeriaCalendarDate } from '../common/utils/date-range';
+import { nigeriaCalendarDate, nigeriaToday } from '../common/utils/date-range';
 
 type Drizzle = PostgresJsDatabase<typeof schema>;
 type Tx = Parameters<Parameters<Drizzle['transaction']>[0]>[0];
@@ -2688,7 +2688,7 @@ export class GeneralLedgerService implements OnApplicationBootstrap {
    */
   async aging(input: AgingInput) {
     const groupId = input.groupId ?? null;
-    const asOf = input.asOfDate ?? new Date().toISOString().slice(0, 10);
+    const asOf = input.asOfDate ?? nigeriaToday();
     const partyType = input.kind === 'RECEIVABLE' ? 'CUSTOMER' : 'SUPPLIER';
 
     const conds: SQL[] = [
@@ -2701,16 +2701,28 @@ export class GeneralLedgerService implements OnApplicationBootstrap {
     // computed age expression trips Postgres' GROUP BY validation. We compute the
     // age bucket in JS from the returned posting_date. Party name lives in remarks
     // (no party master table yet — customerName/supplierName).
+    // A reversed journal entry and its reversal cancel out, but the reversal's lines carry
+    // their own remarks ("Reversal of JE #n"), so they never netted against the original party:
+    // AP aging showed the reversed amount as still owed. Leave both out.
+    conds.push(
+      sql`(${schema.journalEntries.id} IS NULL OR (${schema.journalEntries.status} <> 'CANCELLED' AND ${schema.journalEntries.reversalOfId} IS NULL))`,
+    );
+    // No party on the line (e.g. opening balances): name it after its journal entry.
+    const party = sql<string>`COALESCE(${schema.glEntries.remarks}, ${schema.journalEntries.description}, '(unspecified)')`;
     const rows = await this.db
       .select({
-        party: sql<string>`COALESCE(${schema.glEntries.remarks}, '(unspecified)')`,
+        party,
         postingDate: schema.glEntries.postingDate,
         net: sql<string>`SUM(${schema.glEntries.debit} - ${schema.glEntries.credit})`,
       })
       .from(schema.glEntries)
       .innerJoin(schema.accounts, eq(schema.glEntries.accountId, schema.accounts.id))
+      .leftJoin(
+        schema.journalEntries,
+        and(eq(schema.glEntries.voucherType, 'JOURNAL_ENTRY'), eq(schema.journalEntries.id, schema.glEntries.voucherId)),
+      )
       .where(and(...conds))
-      .groupBy(sql`COALESCE(${schema.glEntries.remarks}, '(unspecified)')`, schema.glEntries.postingDate);
+      .groupBy(party, schema.glEntries.postingDate);
     void partyType;
 
     const asOfMs = new Date(asOf).getTime();
