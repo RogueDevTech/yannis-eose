@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
-import { useFetcher, Link } from '@remix-run/react';
+import { useFetcher, Link, useLocation, useRevalidator } from '@remix-run/react';
+import { invalidateCachedLoader } from '~/lib/loader-cache';
 import { Button } from '~/components/ui/button';
 import { Checkbox } from '~/components/ui/checkbox';
 import { FileUpload } from '~/components/ui/file-upload';
@@ -47,6 +48,16 @@ export interface DeliveryRemittanceRecord {
   sentAt: string;
   locationName: string | null;
   orderCount: number;
+}
+
+/** Returned by logistics.createDeliveryRemittance when it created nothing (same customer + product
+ * already remitted this month). */
+export interface RemitDuplicateWarning {
+  orderId: string;
+  customerName: string;
+  productName: string;
+  remittedOrderId: string;
+  remittedDeliveredAt: string;
 }
 
 export interface DeliveryRemittanceEligibleOrder {
@@ -102,8 +113,12 @@ export function RemitPage({
   deliveryRemittances,
   eligibleOrders,
 }: RemitPageProps) {
-  const fetcher = useFetcher();
+  const fetcher = useFetcher<{ success?: boolean; error?: string; duplicateWarnings?: RemitDuplicateWarning[] }>();
   const { toast } = useToast();
+  const location = useLocation();
+  const revalidator = useRevalidator();
+  const [duplicateWarnings, setDuplicateWarnings] = useState<RemitDuplicateWarning[]>([]);
+  const [lastDeliveryForm, setLastDeliveryForm] = useState<FormData | null>(null);
   const [transferReceiptUrl, setTransferReceiptUrl] = useState('');
   const [transferReceiptUploadState, setTransferReceiptUploadState] = useState<FileUploadUploadState>('idle');
   const [deliveryReceiptUploadState, setDeliveryReceiptUploadState] = useState<FileUploadUploadState>('idle');
@@ -121,10 +136,18 @@ export function RemitPage({
   });
 
   useEffect(() => {
+    if (fetcher.data?.duplicateWarnings?.length) {
+      setDuplicateWarnings(fetcher.data.duplicateWarnings);
+      return;
+    }
     if (fetcher.data && (fetcher.data as { success?: boolean }).success && fetcher.formData?.get('intent') === 'createDeliveryRemittance') {
       setSelectedOrderIds(new Set());
       setDeliveryReceiptUrls([]);
       setDeliveryReceiptUploadState('idle');
+      setDuplicateWarnings([]);
+      // The route's clientLoader is cached: refetch so the sent orders leave the list.
+      invalidateCachedLoader(location.pathname);
+      revalidator.revalidate();
     }
   }, [fetcher.data, fetcher.formData?.get('intent')]);
 
@@ -238,6 +261,17 @@ export function RemitPage({
     const fd = new FormData(formEl);
     fd.set('orderIds', JSON.stringify(parsed.data.orderIds));
     fd.set('receiptUrls', JSON.stringify(parsed.data.receiptUrls));
+    setDuplicateWarnings([]);
+    setLastDeliveryForm(fd);
+    fetcher.submit(fd, { method: 'post' });
+  };
+
+  const submitDeliveryAnyway = () => {
+    if (!lastDeliveryForm) return;
+    const fd = new FormData();
+    lastDeliveryForm.forEach((v, k) => fd.set(k, v));
+    fd.set('skipDuplicateWarning', 'true');
+    setDuplicateWarnings([]);
     fetcher.submit(fd, { method: 'post' });
   };
 
@@ -396,6 +430,32 @@ export function RemitPage({
           >
             Submit delivery remittance
           </Button>
+          {duplicateWarnings.length > 0 && (
+            <div role="alert" className="rounded-lg border border-warning-300 bg-warning-50 dark:border-warning-700 dark:bg-warning-900/20 p-3 text-sm space-y-2">
+              <p className="font-medium text-warning-800 dark:text-warning-300">Not submitted yet: possible repeat orders</p>
+              <ul className="list-disc pl-5 text-app-fg-muted space-y-0.5">
+                {duplicateWarnings
+                  .filter((w, i, all) => all.findIndex((x) => x.orderId === w.orderId) === i)
+                  .map((w) => {
+                  const o = eligibleOrders.find((e) => e.id === w.orderId);
+                  return (
+                    <li key={w.orderId}>
+                      {o?.orderNumber != null ? `YNS-${o.orderNumber}` : 'An order'}: {w.customerName}, {w.productName}. The same customer and product were already remitted this month.
+                    </li>
+                  );
+                })}
+              </ul>
+              <p className="text-app-fg-muted">If you collected this cash, submit anyway. Finance checks it.</p>
+              <div className="flex gap-2">
+                <Button type="button" variant="primary" size="sm" onClick={submitDeliveryAnyway} disabled={isSubmittingDelivery}>
+                  Submit anyway
+                </Button>
+                <Button type="button" variant="secondary" size="sm" onClick={() => setDuplicateWarnings([])} disabled={isSubmittingDelivery}>
+                  Cancel
+                </Button>
+              </div>
+            </div>
+          )}
         </fetcher.Form>
         {deliveryRemittances.length > 0 && (
           <div className="mt-6 pt-4 border-t border-app-border">
