@@ -45,6 +45,29 @@ export async function runSqlMigrations(options: {
 
   const db = options.db;
 
+  // One runner at a time across instances: a session advisory lock held on a
+  // dedicated connection for the whole run, taken before the bookkeeping table
+  // is created. (A per-transaction lock is not enough: some old files carry
+  // their own BEGIN/COMMIT, which would end the transaction and release it
+  // early.) A second runner waits here, then sees what the first one applied.
+  const lockConn = await reserveConnection(db);
+  try {
+    await lockConn.unsafe('SELECT pg_advisory_lock($1)', [MIGRATION_ADVISORY_LOCK_KEY]);
+    try {
+      await runLocked(db, log, migrationsDir);
+    } finally {
+      await lockConn.unsafe('SELECT pg_advisory_unlock($1)', [MIGRATION_ADVISORY_LOCK_KEY]);
+    }
+  } finally {
+    lockConn.release();
+  }
+}
+
+async function runLocked(
+  db: PostgresJsDatabase<AppSchema>,
+  log: MigrationLogger,
+  migrationsDir: string,
+): Promise<void> {
   await ensureBookkeepingTable(db);
 
   const allFiles = listSqlFiles(migrationsDir);
@@ -75,6 +98,16 @@ export async function runSqlMigrations(options: {
     return;
   }
 
+  await applyPending(db, log, migrationsDir, allFiles, applied);
+}
+
+async function applyPending(
+  db: PostgresJsDatabase<AppSchema>,
+  log: MigrationLogger,
+  migrationsDir: string,
+  allFiles: string[],
+  applied: Set<string>,
+): Promise<void> {
   const pending = allFiles.filter((name) => !applied.has(name));
 
   if (pending.length === 0) {
@@ -89,21 +122,10 @@ export async function runSqlMigrations(options: {
     const startedAt = Date.now();
 
     try {
-      // Double-check right before running: if a prior crashed boot already
-      // recorded this filename (outside its transaction), skip entirely.
-      const alreadyApplied = await db.execute<{ filename: string }>(
-        sql`SELECT 1 FROM _yannis_applied_migrations WHERE filename = ${filename} LIMIT 1`,
-      );
-      if ((alreadyApplied as unknown as unknown[]).length > 0) {
-        log.log(`  ↷ ${filename} already recorded — skipping`);
-        continue;
-      }
-
-      await db.transaction(async (tx) => {
-        await tx.execute(sql.raw(sqlText));
-        await tx.execute(sql`INSERT INTO _yannis_applied_migrations (filename) VALUES (${filename})`);
-      });
-      log.log(`  ✓ ${filename} (${Date.now() - startedAt}ms)`);
+      const ran = isNoTransactionMigration(sqlText)
+        ? await applyWithoutTransaction(db, filename, sqlText)
+        : await applyInTransaction(db, filename, sqlText);
+      log.log(ran ? `  ✓ ${filename} (${Date.now() - startedAt}ms)` : `  ↷ ${filename} already recorded — skipping`);
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       log.error(`  ✗ ${filename} failed: ${msg}`);
@@ -114,6 +136,96 @@ export async function runSqlMigrations(options: {
   }
 
   log.log(`Migrations complete (${pending.length} new, ${applied.size + pending.length} total).`);
+}
+
+/**
+ * Cluster-wide key for the migration advisory lock. Two API instances booting
+ * at once (rolling deploy, second replica) take it in turn: the second one
+ * waits, then sees the file already recorded and skips it.
+ */
+export const MIGRATION_ADVISORY_LOCK_KEY = 74_201_363;
+
+/**
+ * First-line marker for a migration that cannot run inside a transaction
+ * (`CREATE INDEX CONCURRENTLY`, `ALTER TYPE ... ADD VALUE` used in the same file).
+ * Such a file may only hold plain statements separated by `;` at line ends:
+ * no `$$` bodies. Write each statement idempotently (`IF NOT EXISTS`), because
+ * a failure leaves the earlier statements applied.
+ */
+export const NO_TRANSACTION_MARKER = '-- yannis:no-transaction';
+
+export function isNoTransactionMigration(sqlText: string): boolean {
+  return sqlText.trimStart().startsWith(NO_TRANSACTION_MARKER);
+}
+
+/** Splits a no-transaction migration into statements (`;` at end of line). */
+export function splitNoTransactionStatements(sqlText: string): string[] {
+  if (sqlText.includes('$$')) {
+    throw new Error('no-transaction migrations cannot contain $$ bodies; move them to a normal migration');
+  }
+  return sqlText
+    .split(/;\s*(?:\r?\n|$)/)
+    .map((stmt) =>
+      stmt
+        .split(/\r?\n/)
+        .filter((line) => !line.trim().startsWith('--'))
+        .join('\n')
+        .trim(),
+    )
+    .filter((stmt) => stmt.length > 0);
+}
+
+/** Returns false when the file is already recorded (e.g. a crashed earlier boot). */
+async function applyInTransaction(
+  db: PostgresJsDatabase<AppSchema>,
+  filename: string,
+  sqlText: string,
+): Promise<boolean> {
+  return db.transaction(async (tx) => {
+    const already = (await tx.execute(
+      sql`SELECT 1 FROM _yannis_applied_migrations WHERE filename = ${filename} LIMIT 1`,
+    )) as unknown as unknown[];
+    if (already.length > 0) return false;
+    await tx.execute(sql.raw(sqlText));
+    await tx.execute(sql`INSERT INTO _yannis_applied_migrations (filename) VALUES (${filename})`);
+    return true;
+  });
+}
+
+type ReservedSql = {
+  unsafe: (query: string, params?: unknown[]) => Promise<unknown[]>;
+  release: () => void;
+};
+
+async function reserveConnection(db: PostgresJsDatabase<AppSchema>): Promise<ReservedSql> {
+  const client = (db as unknown as { $client?: { reserve?: () => Promise<ReservedSql> } }).$client;
+  if (!client?.reserve) {
+    throw new Error('Migration runner needs a postgres.js client with reserve()');
+  }
+  return client.reserve();
+}
+
+/** Runs outside a transaction (caller holds the run-wide lock). False when already recorded. */
+async function applyWithoutTransaction(
+  db: PostgresJsDatabase<AppSchema>,
+  filename: string,
+  sqlText: string,
+): Promise<boolean> {
+  const statements = splitNoTransactionStatements(sqlText);
+  const conn = await reserveConnection(db);
+  try {
+    const already = await conn.unsafe('SELECT 1 FROM _yannis_applied_migrations WHERE filename = $1 LIMIT 1', [
+      filename,
+    ]);
+    if (already.length > 0) return false;
+    for (const stmt of statements) {
+      await conn.unsafe(stmt);
+    }
+    await conn.unsafe('INSERT INTO _yannis_applied_migrations (filename) VALUES ($1)', [filename]);
+    return true;
+  } finally {
+    conn.release();
+  }
 }
 
 export function resolveMigrationsDirectory(searchFrom?: string): string | null {

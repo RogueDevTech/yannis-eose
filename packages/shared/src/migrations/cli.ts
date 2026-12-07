@@ -48,7 +48,7 @@ async function main(): Promise<void> {
 
   const pg = postgres(url, {
     ssl: postgresSslOption(url),
-    max: 1,
+    max: 3, // 1 holds the run-wide advisory lock, the rest run migrations
     connect_timeout: 60,
   });
 
