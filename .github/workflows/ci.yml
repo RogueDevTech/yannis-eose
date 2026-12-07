@@ -47,6 +47,39 @@ jobs:
           path: apps/api/dist/
           retention-days: 1
 
+  # ── Verify: typecheck, unit tests, lint ───────────────────────
+  # The API webpack build uses transpileOnly, so `build` alone never fails on
+  # type errors. This job is what actually checks the code.
+  verify:
+    name: Typecheck, lint, unit tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      - name: Typecheck
+        run: pnpm turbo typecheck
+
+      # Unit tests only: integration specs have their own vitest config and
+      # Playwright e2e runs separately.
+      - name: Unit tests
+        run: pnpm turbo test
+
+      # Non-blocking until the pre-existing lint backlog is cleared (~2,150
+      # errors across api/shared/edge-worker; apps/web has no ESLint config yet).
+      # Flip continue-on-error off once `pnpm turbo lint` is green.
+      - name: Lint (non-blocking)
+        continue-on-error: true
+        run: pnpm turbo lint --continue
+
   # ── History table drift (fresh DB from every migration) ───────
   history-drift:
     name: History table drift
@@ -100,7 +133,7 @@ jobs:
   deploy-staging:
     name: Staging Deploy Disabled
     runs-on: ubuntu-latest
-    needs: build
+    needs: [build, verify]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     steps:
       - name: AWS staging deploy intentionally disabled
@@ -124,7 +157,7 @@ jobs:
   deploy-edge-worker:
     name: Deploy Edge Worker
     runs-on: ubuntu-latest
-    needs: build
+    needs: [build, verify]
     if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/dev')
     steps:
       - uses: actions/checkout@v4
