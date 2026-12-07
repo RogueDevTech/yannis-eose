@@ -126,8 +126,13 @@ export const createOrderSchema = z.object({
   customerEmail: collectedCustomerEmail,
   /** Set by Edge Worker to identify order source in audit trail */
   source: z.enum(['edge-form']).optional(),
-  /** Cart ID from prior cart save — marks cart as CONVERTED when order created */
-  cartId: z.string().uuid().optional(),
+  /** Cart ID from prior cart save — marks cart as CONVERTED when order created.
+   *  Never rejects: anything that is not a uuid (the form's 'buffered' marker
+   *  when the cart save was queued) is dropped, so the order is still created. */
+  cartId: z.preprocess(
+    (v) => (typeof v === 'string' && z.string().uuid().safeParse(v).success ? v : undefined),
+    z.string().uuid().optional(),
+  ),
   /**
    * Form-builder responses, keyed by `customField.id`. Persisted as-is to
    * `orders.custom_fields` (JSONB). Per-field types vary — text/email/number/dropdown
