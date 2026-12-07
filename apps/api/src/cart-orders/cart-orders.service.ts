@@ -99,8 +99,8 @@ export class CartOrdersService {
     private readonly generalLedger: GeneralLedgerService,
     private readonly duplicateRules: DuplicateRulesService,
   ) {
-    // One-time backfill: set media_buyer_id on cart_orders that are missing it
-    // by looking up the source cart abandonment's campaign → mediaBuyerId.
+    // Boot backfill: set media_buyer_id on cart_orders that are missing it, ONLY
+    // from the source cart abandonment's own campaign MB. Never guesses.
     this.backfillMissingMediaBuyers().catch((err) =>
       this.logger.warn(`Cart orders MB backfill failed: ${err.message}`),
     );
@@ -122,40 +122,28 @@ export class CartOrdersService {
     }, 60_000);
   }
 
-  private async backfillMissingMediaBuyers() {
-    // Pass 1: resolve from cart_abandonments → campaigns chain
-    const r1 = await this.db.execute(sql`
+  /** Exposed for integration tests; runs on every boot (cheap, idempotent). */
+  async backfillMissingMediaBuyers() {
+    // Resolve only from the cart order's own source cart → its campaign → MB.
+    // Skips rows where nothing would change, so a boot does not rewrite (and
+    // re-history) every unattributable row.
+    const r1 = await withActor(this.db, { id: SYSTEM_ACTOR_ID }, (tx) => tx.execute(sql`
       UPDATE cart_orders co
       SET media_buyer_id = COALESCE(co.media_buyer_id, c.media_buyer_id),
           campaign_id    = COALESCE(co.campaign_id, ca.campaign_id)
       FROM cart_abandonments ca
       JOIN campaigns c ON c.id = ca.campaign_id
       WHERE co.source_cart_id = ca.id
-        AND (co.media_buyer_id IS NULL OR co.campaign_id IS NULL)
-    `);
-    // Pass 2: for any still missing, assign a campaign+MB from the same branch
-    // (validate user FK to avoid constraint violations)
-    const r2 = await this.db.execute(sql`
-      UPDATE cart_orders co
-      SET campaign_id = sub.campaign_id,
-          media_buyer_id = sub.media_buyer_id
-      FROM (
-        SELECT DISTINCT ON (co2.id) co2.id AS cart_order_id, c.id AS campaign_id, c.media_buyer_id
-        FROM cart_orders co2
-        JOIN campaigns c ON c.media_buyer_id IS NOT NULL
-          AND (c.branch_id = co2.servicing_branch_id OR c.branch_id = co2.branch_id)
-        JOIN users u ON u.id = c.media_buyer_id
-        WHERE co2.media_buyer_id IS NULL
-        ORDER BY co2.id, random()
-      ) sub
-      WHERE co.id = sub.cart_order_id
-    `);
-    // Pass 3 removed: random MB attribution corrupts marketing KPIs.
-    // Cart orders that can't be attributed to a specific campaign/MB via Pass 1
-    // or Pass 2 are left with media_buyer_id=NULL. This is correct — unattributed
-    // is better than misattributed.
-    const total = ((r1 as unknown as { count?: number })?.count ?? 0)
-      + ((r2 as unknown as { count?: number })?.count ?? 0);
+        AND (
+          (co.media_buyer_id IS NULL AND c.media_buyer_id IS NOT NULL)
+          OR co.campaign_id IS NULL
+        )
+    `));
+    // No second pass. A cart order whose source cart has no campaign (or whose
+    // campaign has no MB) stays media_buyer_id = NULL: unattributed is better than
+    // misattributed. A former Pass 2 picked a random campaign + MB from the cart
+    // order's branch on every boot, crediting sales to MBs who never ran the ad.
+    const total = (r1 as unknown as { count?: number })?.count ?? 0;
     if (total > 0) {
       this.logger.log(`Backfilled media_buyer_id/campaign_id on ${total} cart orders`);
     }
@@ -1754,11 +1742,20 @@ export class CartOrdersService {
       // Orphan DELIVERED carts on prod failed here with FK violations while the
       // cart row stayed DELIVERED and graduated_order_id stayed NULL.
       const [safeCampaign] = co.campaignId
-        ? await tx.select({ id: schema.campaigns.id }).from(schema.campaigns).where(eq(schema.campaigns.id, co.campaignId)).limit(1)
+        ? await tx
+            .select({ id: schema.campaigns.id, mediaBuyerId: schema.campaigns.mediaBuyerId })
+            .from(schema.campaigns)
+            .where(eq(schema.campaigns.id, co.campaignId))
+            .limit(1)
         : [undefined];
-      const [safeMb] = co.mediaBuyerId
-        ? await tx.select({ id: schema.users.id }).from(schema.users).where(eq(schema.users.id, co.mediaBuyerId)).limit(1)
+      // A cart order without an MB is credited to its campaign's MB so the
+      // graduated sale is not left unattributed forever. An MB already on the
+      // cart order always wins.
+      const creditMbId = co.mediaBuyerId ?? safeCampaign?.mediaBuyerId ?? null;
+      const [safeMb] = creditMbId
+        ? await tx.select({ id: schema.users.id }).from(schema.users).where(eq(schema.users.id, creditMbId)).limit(1)
         : [undefined];
+      const backfilledMbId = !co.mediaBuyerId && safeMb?.id ? safeMb.id : null;
       const [safeCs] = co.assignedCsId
         ? await tx.select({ id: schema.users.id }).from(schema.users).where(eq(schema.users.id, co.assignedCsId)).limit(1)
         : [undefined];
@@ -1831,7 +1828,13 @@ export class CartOrdersService {
       if (graduated) {
         await tx
           .update(schema.cartOrders)
-          .set({ graduatedOrderId: graduated.id, updatedAt: new Date() })
+          .set({
+            graduatedOrderId: graduated.id,
+            // Write the campaign MB back so the cart order and its graduated
+            // copy credit the same MB.
+            ...(backfilledMbId ? { mediaBuyerId: backfilledMbId } : {}),
+            updatedAt: new Date(),
+          })
           .where(eq(schema.cartOrders.id, cartOrderId));
       }
 
@@ -2621,7 +2624,9 @@ export class CartOrdersService {
         currency_code, custom_fields
       )
       SELECT
-        uuidv7(), ca.id, ca.campaign_id, ca.media_buyer_id,
+        -- A cart saved without an MB (backup form, older edge builds) is credited
+        -- to its campaign's MB. An MB on the cart always wins.
+        uuidv7(), ca.id, ca.campaign_id, COALESCE(ca.media_buyer_id, camp.media_buyer_id),
         'UNPROCESSED', ca.customer_name, ca.customer_phone_hash, ca.customer_phone,
         ca.customer_address, ca.delivery_address, 0,
         ca.delivery_notes, ca.delivery_state, ca.customer_gender,
