@@ -124,6 +124,8 @@ export function RemitPage({
   const [deliveryReceiptUploadState, setDeliveryReceiptUploadState] = useState<FileUploadUploadState>('idle');
   const [selectedOrderIds, setSelectedOrderIds] = useState<Set<string>>(new Set());
   const [deliveryReceiptUrls, setDeliveryReceiptUrls] = useState<string[]>([]);
+  // Remounts the receipt uploader after a submit, so it stops showing the file just sent.
+  const [deliveryUploadKey, setDeliveryUploadKey] = useState(0);
   const [remittanceReceiptModal, setRemittanceReceiptModal] = useState<RemittanceRecord | null>(null);
   const [selectedProductId, setSelectedProductId] = useState('');
   const [selectedToLocationId, setSelectedToLocationId] = useState('');
@@ -144,6 +146,7 @@ export function RemitPage({
       setSelectedOrderIds(new Set());
       setDeliveryReceiptUrls([]);
       setDeliveryReceiptUploadState('idle');
+      setDeliveryUploadKey((k) => k + 1);
       setDuplicateWarnings([]);
       // The route's clientLoader is cached: refetch so the sent orders leave the list.
       invalidateCachedLoader(location.pathname);
@@ -404,6 +407,7 @@ export function RemitPage({
               Payment receipt(s) (required)
             </label>
             <FileUpload
+              key={deliveryUploadKey}
               folder={ASSET_FOLDERS.RECEIPTS}
               label="Upload receipt"
               onUpload={addDeliveryReceipt}
