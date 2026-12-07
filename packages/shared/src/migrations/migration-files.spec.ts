@@ -12,6 +12,7 @@ import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
   NO_TRANSACTION_MARKER,
+  isLockConflict,
   isNoTransactionMigration,
   splitNoTransactionStatements,
 } from './run-sql-migrations';
@@ -79,5 +80,17 @@ CREATE INDEX CONCURRENTLY IF NOT EXISTS b_idx
 
   it('treats unmarked files as transactional', () => {
     expect(isNoTransactionMigration('CREATE TABLE t (id uuid);')).toBe(false);
+  });
+});
+
+describe('isLockConflict', () => {
+  it('matches lock timeout and deadlock, also when wrapped', () => {
+    expect(isLockConflict({ code: '55P03' })).toBe(true);
+    expect(isLockConflict({ code: '40P01' })).toBe(true);
+    expect(isLockConflict(Object.assign(new Error('wrapped'), { cause: { code: '40P01' } }))).toBe(true);
+  });
+  it('does not retry real SQL errors', () => {
+    expect(isLockConflict({ code: '42703' })).toBe(false);
+    expect(isLockConflict(new Error('boom'))).toBe(false);
   });
 });

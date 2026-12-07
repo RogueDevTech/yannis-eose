@@ -121,17 +121,28 @@ async function applyPending(
     const sqlText = readFileSync(filepath, 'utf8');
     const startedAt = Date.now();
 
-    try {
-      const ran = isNoTransactionMigration(sqlText)
-        ? await applyWithoutTransaction(db, filename, sqlText)
-        : await applyInTransaction(db, filename, sqlText);
-      log.log(ran ? `  ✓ ${filename} (${Date.now() - startedAt}ms)` : `  ↷ ${filename} already recorded — skipping`);
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
-      log.error(`  ✗ ${filename} failed: ${msg}`);
-      throw new Error(
-        `Migration ${filename} failed: ${msg}. Set MIGRATIONS_AUTORUN=false to bypass and debug manually.`,
-      );
+    const noTx = isNoTransactionMigration(sqlText);
+    for (let attempt = 1; ; attempt++) {
+      try {
+        const ran = noTx
+          ? await applyWithoutTransaction(db, filename, sqlText)
+          : await applyInTransaction(db, filename, sqlText);
+        log.log(ran ? `  ✓ ${filename} (${Date.now() - startedAt}ms)` : `  ↷ ${filename} already recorded — skipping`);
+        break;
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        // A transactional file rolled back whole, so a lock timeout or a deadlock
+        // with live traffic is safe to retry after the busy moment passes.
+        if (!noTx && isLockConflict(err) && attempt < MIGRATION_LOCK_ATTEMPTS) {
+          log.warn(`  … ${filename}: ${msg} (attempt ${attempt}/${MIGRATION_LOCK_ATTEMPTS}), retrying in ${MIGRATION_LOCK_RETRY_DELAY_MS / 1000}s`);
+          await new Promise((r) => setTimeout(r, MIGRATION_LOCK_RETRY_DELAY_MS));
+          continue;
+        }
+        log.error(`  ✗ ${filename} failed: ${msg}`);
+        throw new Error(
+          `Migration ${filename} failed: ${msg}. Set MIGRATIONS_AUTORUN=false to bypass and debug manually.`,
+        );
+      }
     }
   }
 
@@ -175,6 +186,21 @@ export function splitNoTransactionStatements(sqlText: string): string[] {
     .filter((stmt) => stmt.length > 0);
 }
 
+/** Longest a transactional migration waits for a table lock before giving up (and retrying). */
+export const MIGRATION_LOCK_TIMEOUT_MS = 5_000;
+/** Tries per file when it hits a lock timeout or a deadlock (about 5 minutes in all). */
+const MIGRATION_LOCK_ATTEMPTS = 20;
+const MIGRATION_LOCK_RETRY_DELAY_MS = 10_000;
+
+/** lock_not_available (lock_timeout) or deadlock_detected. */
+export function isLockConflict(err: unknown): boolean {
+  for (let e: unknown = err; e && typeof e === 'object'; e = (e as { cause?: unknown }).cause) {
+    const code = (e as { code?: unknown }).code;
+    if (code === '55P03' || code === '40P01') return true;
+  }
+  return false;
+}
+
 /** Returns false when the file is already recorded (e.g. a crashed earlier boot). */
 async function applyInTransaction(
   db: PostgresJsDatabase<AppSchema>,
@@ -186,6 +212,11 @@ async function applyInTransaction(
       sql`SELECT 1 FROM _yannis_applied_migrations WHERE filename = ${filename} LIMIT 1`,
     )) as unknown as unknown[];
     if (already.length > 0) return false;
+    // Wait at most this long for any table lock. Without it, an ALTER queued
+    // behind a long-running query makes every app query on that table queue
+    // behind the ALTER: the site hangs for as long as the migration waits
+    // (2026-12-07: 0365 waited 51 min behind a 12-day-old report query).
+    await tx.execute(sql.raw(`SET LOCAL lock_timeout = '${MIGRATION_LOCK_TIMEOUT_MS}ms'`));
     await tx.execute(sql.raw(sqlText));
     await tx.execute(sql`INSERT INTO _yannis_applied_migrations (filename) VALUES (${filename})`);
     return true;
