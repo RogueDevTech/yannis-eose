@@ -1275,8 +1275,8 @@ export function MarketingFundingPage(props: MarketingFundingLoaderData) {
               )}
             </div>
             <div>
-              <label className="block text-sm font-medium text-app-fg-muted mb-1">Amount ({'₦'})</label>
-              <AmountInput name="amount" required placeholder="e.g. 50,000.00" className="input" />
+              <label htmlFor="request-funding-amount" className="block text-sm font-medium text-app-fg-muted mb-1">Amount ({'₦'})</label>
+              <AmountInput id="request-funding-amount" name="amount" required placeholder="e.g. 50,000.00" className="input" />
             </div>
             <Textarea
               label="Reason (optional)"
@@ -1336,8 +1336,8 @@ export function MarketingFundingPage(props: MarketingFundingLoaderData) {
               )}
             </div>
             <div>
-              <label className="block text-sm font-medium text-app-fg-muted mb-1">Amount ({'₦'})</label>
-              <AmountInput name="amount" required placeholder="e.g. 50,000.00" className="input w-full" />
+              <label htmlFor="send-funding-amount" className="block text-sm font-medium text-app-fg-muted mb-1">Amount ({'₦'})</label>
+              <AmountInput id="send-funding-amount" name="amount" required placeholder="e.g. 50,000.00" className="input w-full" />
             </div>
             <div className="flex gap-2 pt-1">
               <Button
@@ -1516,10 +1516,11 @@ export function MarketingFundingPage(props: MarketingFundingLoaderData) {
             <input type="hidden" name="intent" value="approveFundingRequest" />
             <input type="hidden" name="requestId" value={approvingRequest.id} />
             <div>
-              <label className="block text-sm font-medium text-app-fg-muted mb-1">
-                Amount ({'₦'})<span className="text-app-fg-muted/70">. Requested <NairaPrice amount={Number(approvingRequest.amount)} /></span>
+              <label htmlFor="approve-request-amount" className="block text-sm font-medium text-app-fg-muted mb-1">
+                Amount ({'₦'})<span className="text-app-fg-muted/70"> · requested <NairaPrice amount={Number(approvingRequest.amount)} /></span>
               </label>
               <AmountInput
+                id="approve-request-amount"
                 name="amount"
                 defaultValue={String(approvingRequest.amount)}
                 className="input w-full"

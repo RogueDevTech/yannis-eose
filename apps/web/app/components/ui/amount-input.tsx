@@ -72,7 +72,7 @@ export function AmountInput({
         value={displayValue}
         onChange={handleChange}
         className={prefix ? `${className} pl-12` : className}
-        aria-label={name ? undefined : 'Amount'}
+        aria-label={name || id ? undefined : 'Amount'}
       />
       {name && (
         <input
