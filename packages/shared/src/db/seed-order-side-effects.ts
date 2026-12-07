@@ -38,8 +38,11 @@ const POST_CONFIRM = ['CONFIRMED','AGENT_ASSIGNED','DISPATCHED','IN_TRANSIT','DE
 const DELIVERED = ['DELIVERED','REMITTED'];
 
 async function main() {
-  const [{ id: groupId }] = await sql<{ id: string }[]>`SELECT id FROM branch_groups WHERE name='Yannis EOSE' LIMIT 1`;
+  const [group] = await sql<{ id: string }[]>`SELECT id FROM branch_groups WHERE name='Yannis EOSE' LIMIT 1`;
+  if (!group) throw new Error('Branch group "Yannis EOSE" not found');
+  const groupId = group.id;
   const [actor] = await sql<{ id: string }[]>`SELECT id FROM users WHERE email='kbshowkb@gmail.com' LIMIT 1`;
+  if (!actor) throw new Error('Seed actor user not found');
   const actorId = actor.id;
 
   // Resolve accounts by code (group-scoped).
@@ -145,7 +148,7 @@ async function main() {
     SELECT id, servicing_branch_id, branch_id, total_amount, delivered_at, created_at
     FROM orders WHERE customer_name LIKE 'Customer %' AND status='REMITTED'`;
   // group by location
-  const byLoc = new Map<string, typeof remitted>();
+  const byLoc = new Map<string, (typeof remitted)[number][]>();
   for (const r of remitted) {
     const locId = locByBranch.get(r.servicing_branch_id) ?? locByBranch.get(r.branch_id);
     if (!locId) continue;

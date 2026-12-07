@@ -210,7 +210,7 @@ async function main() {
   let skipped = 0;
 
   for (const m of mbs) {
-    const [{ n: existingOrders }] = await sql<{ n: number }[]>`SELECT count(*)::int n FROM orders WHERE media_buyer_id = ${m.id}`;
+    const [{ n: existingOrders }] = await sql<[{ n: number }]>`SELECT count(*)::int n FROM orders WHERE media_buyer_id = ${m.id}`;
     if (existingOrders > 0) { skipped++; continue; }
 
     const campaignId = campaignByMb.get(m.id)!;
@@ -266,7 +266,7 @@ async function main() {
         id, media_buyer_id, campaign_id, spend_amount, platform, category, status,
         spend_date, approved_at, approved_by, attributed_order_count, created_at
       ) VALUES (
-        ${uuidv7()}, ${m.id}, ${campaignByMb.get(m.id)}, ${sql`${String(perRow)}::numeric`},
+        ${uuidv7()}, ${m.id}, ${campaignByMb.get(m.id)!}, ${sql`${String(perRow)}::numeric`},
         ${pick(['FACEBOOK', 'FACEBOOK', 'TIKTOK', 'GOOGLE'])}, 'AD_SPEND', 'APPROVED',
         ${spendDate}, ${spendDate}, ${hom.id}, 0, ${spendDate}
       )`;

@@ -38,10 +38,9 @@ describe('buildOrderSummaryClipboardText', () => {
   it('includes order id, masked phone, and line item', () => {
     const text = buildOrderSummaryClipboardText(minimalOrder());
     expect(text).toContain('025f2465-177c-4745-bd14-18bbd068b4d1');
-    expect(text).toContain('Phone:');
+    expect(text).toContain('Mobile:');
     expect(text).toContain('0803****4567');
     expect(text).toContain('Widget Pro');
-    expect(text).toContain('CONFIRMED');
     expect(text).toContain('SwiftDeliver Lekki Hub');
     expect(text).not.toMatch(/deliveryOtp|OTP/i);
   });

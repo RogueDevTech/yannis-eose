@@ -137,7 +137,7 @@ async function main() {
   let transferCount = 0;
   // No natural unique key on stock_transfers — skip the block entirely if a
   // previous run already populated it, so re-runs don't pile up duplicates.
-  const [{ n: existingTransfers }] = await sql<{ n: number }[]>`
+  const [{ n: existingTransfers }] = await sql<[{ n: number }]>`
     SELECT count(*)::int AS n FROM stock_transfers`;
   for (let i = 0; existingTransfers === 0 && i < 24; i++) {
     const status = TRANSFER_STATES[i % TRANSFER_STATES.length]!;
@@ -180,7 +180,7 @@ async function main() {
 
   // ── 3. Transfer remittances (3PL sends stock back) ──
   let remittanceCount = 0;
-  const [{ n: existingRemittances }] = await sql<{ n: number }[]>`
+  const [{ n: existingRemittances }] = await sql<[{ n: number }]>`
     SELECT count(*)::int AS n FROM transfer_remittances`;
   for (let i = 0; existingRemittances === 0 && i < 8; i++) {
     const sent = randInt(10, 120);
@@ -220,7 +220,7 @@ async function main() {
     { name: 'Stock Manager', cat: 'STOCK_MANAGER' },
   ];
   let payRoleCount = 0;
-  const [{ n: existingPayRoles }] = await sql<{ n: number }[]>`
+  const [{ n: existingPayRoles }] = await sql<[{ n: number }]>`
     SELECT count(*)::int AS n FROM payroll_pay_roles`;
   for (const r of existingPayRoles === 0 ? PAY_ROLES : []) {
     const res = await sql`
@@ -242,7 +242,7 @@ async function main() {
   const BATCH_STATES = ['DRAFT', 'PENDING_HR', 'PENDING_FINANCE', 'PAID'] as const;
   const DEPTS = ['CS', 'MARKETING', 'LOGISTICS', 'FINANCE'] as const;
   let batchCount = 0;
-  const [{ n: existingBatches }] = await sql<{ n: number }[]>`
+  const [{ n: existingBatches }] = await sql<[{ n: number }]>`
     SELECT count(*)::int AS n FROM payroll_batches`;
   if (branches.length && existingBatches === 0) {
     for (let i = 0; i < 8; i++) {
@@ -256,7 +256,7 @@ async function main() {
           staff_count, total_amount, include_contractors, created_at, updated_at
         ) VALUES (
           ${uuidv7()}, ${pick(branches).id}, ${periodMonth},
-          ${DEPTS[i % DEPTS.length]}, ${BATCH_STATES[i % BATCH_STATES.length]},
+          ${DEPTS[i % DEPTS.length]!}, ${BATCH_STATES[i % BATCH_STATES.length]!},
           ${staff}, ${sql`${staff * randInt(120_000, 260_000)}::numeric`},
           ${false}, ${daysAgo(i * 30)}, ${daysAgo(i * 30)}
         )
@@ -294,7 +294,7 @@ async function main() {
 
   // ── 7. Expense submissions (finance approval queue) ──
   let expCount = 0;
-  const [{ n: existingExpenses }] = await sql<{ n: number }[]>`
+  const [{ n: existingExpenses }] = await sql<[{ n: number }]>`
     SELECT count(*)::int AS n FROM expense_submissions`;
   for (let i = 0; existingExpenses === 0 && i < 18; i++) {
     const res = await sql`
@@ -306,7 +306,7 @@ async function main() {
         ${pick(['Konga Supplies', 'MTN Nigeria', 'Ikeja Electric', 'Bolt Business', 'Jumia Office'])},
         ${pick(['Office supplies', 'Airtime and data', 'Electricity bill', 'Staff transport', 'Printer toner'])},
         ${sql`${randInt(5_000, 250_000)}::numeric`},
-        ${['PENDING', 'APPROVED', 'REJECTED'][i % 3]},
+        ${['PENDING', 'APPROVED', 'REJECTED'][i % 3]!},
         ${daysAgo(randInt(1, 60))}, ${daysAgo(randInt(0, 20))}
       )
       ON CONFLICT DO NOTHING
@@ -324,7 +324,7 @@ async function main() {
     { name: 'Office Furniture', cat: 'FURNITURE', cost: 1_500_000 },
   ];
   let assetCount = 0;
-  const [{ n: existingAssets }] = await sql<{ n: number }[]>`
+  const [{ n: existingAssets }] = await sql<[{ n: number }]>`
     SELECT count(*)::int AS n FROM fixed_assets`;
   for (const a of existingAssets === 0 ? ASSETS : []) {
     const accumulated = Math.round(a.cost * (rand() * 0.4));
@@ -349,7 +349,7 @@ async function main() {
 
   // ── 9. Budgets ──
   let budgetCount = 0;
-  const [{ n: existingBudgets }] = await sql<{ n: number }[]>`
+  const [{ n: existingBudgets }] = await sql<[{ n: number }]>`
     SELECT count(*)::int AS n FROM budgets`;
   for (let i = 0; existingBudgets === 0 && i < 6; i++) {
     const start = new Date(); start.setMonth(start.getMonth() - i, 1);
@@ -361,7 +361,7 @@ async function main() {
       ) VALUES (
         ${uuidv7()},
         ${`${['Marketing', 'Logistics', 'CS', 'Operations'][i % 4]} budget ${start.getFullYear()}-${String(start.getMonth() + 1).padStart(2, '0')}`},
-        ${['MARKETING', 'LOGISTICS', 'CS', 'OPERATIONS'][i % 4]},
+        ${['MARKETING', 'LOGISTICS', 'CS', 'OPERATIONS'][i % 4]!},
         ${sql`${randInt(2_000_000, 12_000_000)}::numeric`},
         ${start}, ${end}, ${actorId},
         ${start}, ${daysAgo(randInt(0, 15))}

@@ -30,8 +30,11 @@ const sql = postgres(DATABASE_URL, {
 });
 
 async function main() {
-  const [{ id: groupId }] = await sql<{ id: string }[]>`SELECT id FROM branch_groups WHERE name='Yannis EOSE' LIMIT 1`;
+  const [group] = await sql<{ id: string }[]>`SELECT id FROM branch_groups WHERE name='Yannis EOSE' LIMIT 1`;
+  if (!group) throw new Error('Branch group "Yannis EOSE" not found');
+  const groupId = group.id;
   const [actor] = await sql<{ id: string }[]>`SELECT id FROM users WHERE email='kbshowkb@gmail.com' LIMIT 1`;
+  if (!actor) throw new Error('Seed actor user not found');
   const actorId = actor.id;
   const FY_ID = '81111111-1111-4111-8111-111111111111';
 
