@@ -344,6 +344,13 @@ export const adSpendLogs = pgTable('ad_spend_logs', {
     .references(() => products.id),
   campaignId: uuid('campaign_id')
     .references(() => campaigns.id),
+  /**
+   * Branch the spend belongs to (column since migration 0041). Stamped at log
+   * time; CPA/ROAS scope spend by it the same way they scope orders by
+   * `orders.branch_id`. Older rows are NULL: readers fall back through
+   * `adSpendBranchSql()` (apps/api/src/marketing/ad-spend-branch-scope.ts).
+   */
+  branchId: uuid('branch_id').references(() => branches.id),
   spendAmount: numeric('spend_amount', { precision: 12, scale: 2 }).notNull(),
   screenshotUrl: text('screenshot_url'),
   /** Optional link to the actual ad creative (Meta Ads Manager URL, TikTok Ads URL, etc.). */

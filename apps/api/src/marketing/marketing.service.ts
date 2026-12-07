@@ -68,6 +68,7 @@ import {
   type FxRateLookup,
   type RevenueSlice,
 } from './revenue-fx';
+import { adSpendBranchScopeCondition } from './ad-spend-branch-scope';
 import { campaignCurrencyCodeSql } from '../common/db/campaign-currency';
 import { countryScopeCondition } from '../common/db/country-scope-condition';
 import { nigeriaDayStart, nigeriaDayEnd, nigeriaCarryOverMonthStart } from '../common/utils/date-range';
@@ -306,6 +307,46 @@ export class MarketingService {
         message: 'Recipient is not a member of the active branch',
       });
     }
+  }
+
+  /**
+   * Branch to stamp on a new ad spend row (`ad_spend_logs.branch_id`), so CPA /
+   * ROAS can scope spend exactly like orders (`orders.branch_id`). Order:
+   * the active branch the MB logged from; else the form's branch; else the
+   * MB's primary branch; else their first branch membership. The last two are
+   * limited to `effectiveBranchIds` (the active company) when one is set.
+   * Mirrors the read-side fallback in `adSpendBranchSql()`.
+   */
+  private async resolveAdSpendBranchIdInTx(
+    tx: MarketingFundingTx,
+    mediaBuyerId: string,
+    branchId: string | null | undefined,
+    effectiveBranchIds: string[] | null | undefined,
+    campaignId?: string | null,
+  ): Promise<string | null> {
+    if (branchId) return branchId;
+    if (campaignId) {
+      const [c] = await tx
+        .select({ branchId: schema.campaigns.branchId })
+        .from(schema.campaigns)
+        .where(eq(schema.campaigns.id, campaignId))
+        .limit(1);
+      if (c?.branchId) return c.branchId;
+    }
+    const inScope = (id: string | null | undefined): id is string =>
+      !!id && (!effectiveBranchIds || effectiveBranchIds.length === 0 || effectiveBranchIds.includes(id));
+    const [u] = await tx
+      .select({ primaryBranchId: schema.users.primaryBranchId })
+      .from(schema.users)
+      .where(eq(schema.users.id, mediaBuyerId))
+      .limit(1);
+    if (inScope(u?.primaryBranchId)) return u.primaryBranchId;
+    const memberships = await tx
+      .select({ branchId: schema.userBranches.branchId })
+      .from(schema.userBranches)
+      .where(eq(schema.userBranches.userId, mediaBuyerId))
+      .orderBy(desc(schema.userBranches.isPrimary), asc(schema.userBranches.branchId));
+    return memberships.find((m) => inScope(m.branchId))?.branchId ?? null;
   }
 
   private async getBranchCampaignIds(branchId?: string | null, effectiveBranchIds?: string[] | null): Promise<string[] | null> {
@@ -3712,12 +3753,16 @@ export class MarketingService {
       // defaults to PENDING in DB.
       const platform = input.platform ?? 'FACEBOOK';
       const category = input.category ?? 'AD_SPEND';
+      const spendBranchId = await this.resolveAdSpendBranchIdInTx(
+        tx, mediaBuyerId, branchId, effectiveBranchIds, input.campaignId || null,
+      );
       const rows = await tx
         .insert(schema.adSpendLogs)
         .values({
           mediaBuyerId,
           productId: input.productId || null,
           campaignId: input.campaignId || null,
+          branchId: spendBranchId,
           spendAmount: sql`${String(input.spendAmount)}::numeric`,
           screenshotUrl: input.screenshotUrl ?? '',
           spendDate: new Date(input.spendDate),
@@ -3796,6 +3841,9 @@ export class MarketingService {
       // Enforce: batch total cannot exceed available funding balance
       const balance = await this.computeMbBalanceInTx(tx, mediaBuyerId, branchId ?? null, effectiveBranchIds);
       this.assertSufficientMbBalance(balance, batchTotal);
+      const spendBranchId = await this.resolveAdSpendBranchIdInTx(
+        tx, mediaBuyerId, branchId, effectiveBranchIds, input.campaignId,
+      );
 
       return tx
         .insert(schema.adSpendLogs)
@@ -3806,6 +3854,7 @@ export class MarketingService {
               mediaBuyerId,
               productId: line.productId,
               campaignId: input.campaignId,
+              branchId: spendBranchId,
               spendAmount: sql`${String(line.spendAmount)}::numeric`,
               // Schema flips screenshot to optional (CEO 2026-05-10) but the
               // ad_spend_logs.screenshot_url column is still NOT NULL — coerce
@@ -4142,11 +4191,24 @@ export class MarketingService {
         this.assertSufficientMbBalance(balance, delta);
       }
 
+      // Keep the row's branch stamp unless the form changed (then follow the
+      // new form's branch) or it was never stamped (legacy rows). The caller
+      // may be an approver in another branch, so their active branch is not
+      // used here.
+      const campaignChanged = !!nextCampaignId && nextCampaignId !== existing.campaignId;
+      const spendBranchId =
+        campaignChanged || !existing.branchId
+          ? ((await this.resolveAdSpendBranchIdInTx(
+              tx, existing.mediaBuyerId, null, effectiveBranchIds, nextCampaignId,
+            )) ?? existing.branchId)
+          : existing.branchId;
+
       const [row] = await tx
         .update(schema.adSpendLogs)
         .set({
           productId: nextProductId,
           campaignId: nextCampaignId,
+          branchId: spendBranchId,
           spendAmount: sql`${input.spendAmount}::numeric`,
           screenshotUrl: input.screenshotUrl,
           spendDate: input.spendDate ? new Date(input.spendDate) : existing.spendDate,
@@ -4909,11 +4971,18 @@ export class MarketingService {
           const balance = await this.computeMbBalanceInTx(tx, mediaBuyerId, branchId ?? null, effectiveBranchIds);
           this.assertSufficientMbBalance(balance, delta);
         }
+        // The snapshot above is recomputed for the active branch, so the row
+        // follows it; with no active branch, keep the stamp it already has.
+        const spendBranchId =
+          branchId ??
+          existing.branchId ??
+          (await this.resolveAdSpendBranchIdInTx(tx, mediaBuyerId, null, effectiveBranchIds));
         const [updated] = await tx
           .update(schema.adSpendLogs)
           .set({
             spendAmount: sql`${String(input.spendAmount)}::numeric`,
             orderCountSnapshot: orderCount,
+            branchId: spendBranchId,
             ...(wasApproved || wasRejected
               ? {
                   status: 'PENDING' as const,
@@ -4941,12 +5010,14 @@ export class MarketingService {
     const row = await withActor(this.db, actor, async (tx) => {
       const balance = await this.computeMbBalanceInTx(tx, mediaBuyerId, branchId ?? null, effectiveBranchIds);
       this.assertSufficientMbBalance(balance, input.spendAmount);
+      const spendBranchId = await this.resolveAdSpendBranchIdInTx(tx, mediaBuyerId, branchId, effectiveBranchIds);
       const [inserted] = await tx
         .insert(schema.adSpendLogs)
         .values({
           mediaBuyerId,
           productId: null,
           campaignId: null,
+          branchId: spendBranchId,
           spendAmount: sql`${String(input.spendAmount)}::numeric`,
           screenshotUrl: null,
           spendDate: new Date(input.spendDate),
@@ -5119,15 +5190,8 @@ export class MarketingService {
    */
   async distinctAdSpendMediaBuyerIds(branchId?: string | null, effectiveBranchIds?: string[] | null): Promise<string[]> {
     const conditions: SQL[] = [];
-    const branchCampaignIds = await this.getBranchCampaignIds(branchId, effectiveBranchIds);
-    if (branchCampaignIds && branchCampaignIds.length === 0) return [];
-    if (branchCampaignIds) {
-      const branchOrDaily = or(
-        inArray(schema.adSpendLogs.campaignId, branchCampaignIds),
-        isNull(schema.adSpendLogs.campaignId),
-      );
-      if (branchOrDaily) conditions.push(branchOrDaily);
-    }
+    const spendBranchCond = adSpendBranchScopeCondition(branchId, effectiveBranchIds);
+    if (spendBranchCond) conditions.push(spendBranchCond);
     const rows = await this.db
       .selectDistinct({ mediaBuyerId: schema.adSpendLogs.mediaBuyerId })
       .from(schema.adSpendLogs)
@@ -5369,29 +5433,11 @@ export class MarketingService {
     if (input.endDate) {
       conditions.push(lte(schema.adSpendLogs.spendDate, nigeriaDayEnd(input.endDate)));
     }
-    const branchCampaignIds = await this.getBranchCampaignIds(branchId, effectiveBranchIds);
-    const branchUserIdsForSpend = await this.getBranchUserIds(branchId, effectiveBranchIds);
-    if (branchCampaignIds && branchCampaignIds.length === 0 && branchUserIdsForSpend && branchUserIdsForSpend.length === 0) {
-      return {
-        records: [],
-        totalSpend: '0',
-        pagination: { page: input.page, limit: input.limit, total: 0 },
-      };
-    }
-    if (branchCampaignIds) {
-      // Campaign-linked rows: must belong to a branch campaign.
-      // NULL-campaign rows (non-AD_SPEND simple expenses): must be from a branch member
-      // so they don't leak across branches.
-      const nullCampaignCondition = branchUserIdsForSpend && branchUserIdsForSpend.length > 0
-        ? and(isNull(schema.adSpendLogs.campaignId), inArray(schema.adSpendLogs.mediaBuyerId, branchUserIdsForSpend))
-        : isNull(schema.adSpendLogs.campaignId);
-      const branchOrDaily = branchCampaignIds.length > 0
-        ? or(
-            inArray(schema.adSpendLogs.campaignId, branchCampaignIds),
-            nullCampaignCondition,
-          )
-        : nullCampaignCondition;
-      if (branchOrDaily) conditions.push(branchOrDaily);
+    {
+      // Same branch rule as CPA/ROAS spend (`adSpendBranchScopeCondition`), so
+      // this page's totals match the leaderboard and stat strips for the scope.
+      const spendBranchCond = adSpendBranchScopeCondition(branchId, effectiveBranchIds);
+      if (spendBranchCond) conditions.push(spendBranchCond);
     }
     const searchTrimmed = input.search?.trim();
     if (searchTrimmed) {
@@ -5457,7 +5503,11 @@ export class MarketingService {
       spendAmount: Number(r.spendAmount),
     }));
     const snapshotMap = legacyRecords.length > 0
-      ? await this.batchAdSpendIntervalSnapshots(snapshotKeys, branchCampaignIds, branchId)
+      ? await this.batchAdSpendIntervalSnapshots(
+          snapshotKeys,
+          await this.getBranchCampaignIds(branchId, effectiveBranchIds),
+          branchId,
+        )
       : new Map<string, { orderCount: number; indicativeCpa: number | null }>();
     const enriched = records.map((r) => {
       // Daily-flow rows use the frozen snapshot from the row itself.
@@ -5538,25 +5588,11 @@ export class MarketingService {
     if (input.endDate) {
       conditions.push(lte(schema.adSpendLogs.spendDate, nigeriaDayEnd(input.endDate)));
     }
-    const branchCampaignIds = await this.getBranchCampaignIds(branchId, effectiveBranchIds);
-    const branchUserIdsForGrouped = await this.getBranchUserIds(branchId, effectiveBranchIds);
-    if (branchCampaignIds && branchCampaignIds.length === 0 && branchUserIdsForGrouped && branchUserIdsForGrouped.length === 0) {
-      return {
-        groups: [],
-        pagination: { page, limit, total: 0 },
-      };
-    }
-    if (branchCampaignIds) {
-      const nullCampaignCondition = branchUserIdsForGrouped && branchUserIdsForGrouped.length > 0
-        ? and(isNull(schema.adSpendLogs.campaignId), inArray(schema.adSpendLogs.mediaBuyerId, branchUserIdsForGrouped))
-        : isNull(schema.adSpendLogs.campaignId);
-      const branchOrDaily = branchCampaignIds.length > 0
-        ? or(
-            inArray(schema.adSpendLogs.campaignId, branchCampaignIds),
-            nullCampaignCondition,
-          )
-        : nullCampaignCondition;
-      if (branchOrDaily) conditions.push(branchOrDaily);
+    {
+      // Same branch rule as CPA/ROAS spend (`adSpendBranchScopeCondition`), so
+      // this page's totals match the leaderboard and stat strips for the scope.
+      const spendBranchCond = adSpendBranchScopeCondition(branchId, effectiveBranchIds);
+      if (spendBranchCond) conditions.push(spendBranchCond);
     }
     const searchTrimmed = input.search?.trim();
     if (searchTrimmed) {
@@ -5726,7 +5762,7 @@ export class MarketingService {
     }
     const snapshotMap = snapshotInputs.length > 0 ? await this.batchAdSpendIntervalSnapshots(
       snapshotInputs,
-      branchCampaignIds,
+      await this.getBranchCampaignIds(branchId, effectiveBranchIds),
       branchId,
     ) : new Map<string, { orderCount: number; indicativeCpa: number | null }>();
 
@@ -5845,22 +5881,11 @@ export class MarketingService {
     if (input.endDate) {
       conditions.push(lte(schema.adSpendLogs.spendDate, nigeriaDayEnd(input.endDate)));
     }
-    const branchCampaignIds = await this.getBranchCampaignIds(branchId, effectiveBranchIds);
-    const branchUserIdsForCounts = await this.getBranchUserIds(branchId, effectiveBranchIds);
-    if (branchCampaignIds && branchCampaignIds.length === 0 && branchUserIdsForCounts && branchUserIdsForCounts.length === 0) {
-      return { PENDING: 0, APPROVED: 0, REJECTED: 0, ALL: 0 };
-    }
-    if (branchCampaignIds) {
-      const nullCampaignCondition = branchUserIdsForCounts && branchUserIdsForCounts.length > 0
-        ? and(isNull(schema.adSpendLogs.campaignId), inArray(schema.adSpendLogs.mediaBuyerId, branchUserIdsForCounts))
-        : isNull(schema.adSpendLogs.campaignId);
-      const branchOrDaily = branchCampaignIds.length > 0
-        ? or(
-            inArray(schema.adSpendLogs.campaignId, branchCampaignIds),
-            nullCampaignCondition,
-          )
-        : nullCampaignCondition;
-      if (branchOrDaily) conditions.push(branchOrDaily);
+    {
+      // Same branch rule as CPA/ROAS spend (`adSpendBranchScopeCondition`), so
+      // this page's totals match the leaderboard and stat strips for the scope.
+      const spendBranchCond = adSpendBranchScopeCondition(branchId, effectiveBranchIds);
+      if (spendBranchCond) conditions.push(spendBranchCond);
     }
     const searchTrimmed = input.search?.trim();
     if (searchTrimmed) {
@@ -5937,22 +5962,11 @@ export class MarketingService {
     if (input.endDate) {
       conditions.push(lte(schema.adSpendLogs.spendDate, nigeriaDayEnd(input.endDate)));
     }
-    const branchCampaignIds = await this.getBranchCampaignIds(branchId, effectiveBranchIds);
-    const branchUserIds = await this.getBranchUserIds(branchId, effectiveBranchIds);
-    if (branchCampaignIds && branchCampaignIds.length === 0 && branchUserIds && branchUserIds.length === 0) {
-      return { PENDING: 0, APPROVED: 0, REJECTED: 0, ALL: 0, totalSpend: 0, pendingSpend: 0 };
-    }
-    if (branchCampaignIds) {
-      const nullCampaignCondition = branchUserIds && branchUserIds.length > 0
-        ? and(isNull(schema.adSpendLogs.campaignId), inArray(schema.adSpendLogs.mediaBuyerId, branchUserIds))
-        : isNull(schema.adSpendLogs.campaignId);
-      const branchOrDaily = branchCampaignIds.length > 0
-        ? or(
-            inArray(schema.adSpendLogs.campaignId, branchCampaignIds),
-            nullCampaignCondition,
-          )
-        : nullCampaignCondition;
-      if (branchOrDaily) conditions.push(branchOrDaily);
+    {
+      // Same branch rule as CPA/ROAS spend (`adSpendBranchScopeCondition`), so
+      // this page's totals match the leaderboard and stat strips for the scope.
+      const spendBranchCond = adSpendBranchScopeCondition(branchId, effectiveBranchIds);
+      if (spendBranchCond) conditions.push(spendBranchCond);
     }
     const whereClause = conditions.length > 0 ? and(...conditions) : undefined;
 
@@ -6035,36 +6049,6 @@ export class MarketingService {
       inArray(schema.adSpendLogs.status, ['APPROVED', 'PENDING']),
       sql`${schema.adSpendLogs.category} != 'AD_SPEND'`,
     ];
-    const branchCampaignIds = await this.getBranchCampaignIds(branchId, effectiveBranchIds);
-    // A branch with zero campaigns has zero spend, but may still service
-    // orders (CS branches receive orders routed via servicing_branch_id).
-    // Only short-circuit when scoped by marketing branch — servicing-scoped
-    // callers (HoCS dashboard) still need order counts computed.
-    if (branchCampaignIds && branchCampaignIds.length === 0 && orderBranchScope !== 'servicing') {
-      return {
-        totalSpend: 0,
-        pendingSpend: 0,
-        approvedSpend: 0,
-        otherExpenses: 0,
-        totalOrders: 0,
-        funnelOrders: 0,
-        deliveredOrders: 0,
-        deliveredThisMonth: 0,
-        deliveredRevenue: 0,
-        deliveredRevenueBreakdown: { funnel: 0, cart: 0 },
-        deliveredRevenueByCurrency: {},
-        unconvertedRevenueByCurrency: {},
-        confirmedOrders: 0,
-        confirmationRate: 0,
-        cpa: 0,
-        funnelCpa: 0,
-        trueRoas: 0,
-        deliveryRate: 0,
-        currencyCode: countryCode,
-        fxRateMissing: false,
-        cpaBase: 0,
-      };
-    }
     // Helper: push the same scope condition into all spend arrays.
     const pushSpendScope = (cond: Parameters<typeof and>[0]) => {
       spendConditions.push(cond);
@@ -6072,60 +6056,13 @@ export class MarketingService {
       otherExpenseConditions.push(cond);
     };
     if (mediaBuyerId && mediaBuyerId !== '__system__') pushSpendScope(eq(schema.adSpendLogs.mediaBuyerId, mediaBuyerId));
-    if (branchCampaignIds && branchCampaignIds.length > 0) {
-      // Daily-flow spend rows (campaignId IS NULL) lack a branch FK, so they
-      // must be scoped by the media buyer's branch membership.  Without this,
-      // an HoM viewing their branch inadvertently aggregates daily spend from
-      // every branch.
-      const needsBranchMbScope =
-        !mediaBuyerId &&
-        !(supervisorScope?.mediaBuyerIds && supervisorScope.mediaBuyerIds.length > 0);
-
-      if (needsBranchMbScope) {
-        // Resolve the MBs in this branch to scope daily spend rows.
-        const branchIds = branchId
-          ? [branchId]
-          : (effectiveBranchIds && effectiveBranchIds.length > 0 ? effectiveBranchIds : null);
-        let branchMbIds: string[] | null = null;
-        if (branchIds) {
-          const mbRows = await this.db
-            .select({ userId: schema.userBranches.userId })
-            .from(schema.userBranches)
-            .innerJoin(schema.users, eq(schema.users.id, schema.userBranches.userId))
-            .where(
-              and(
-                branchIds.length === 1
-                  ? eq(schema.userBranches.branchId, branchIds[0]!)
-                  : inArray(schema.userBranches.branchId, branchIds),
-                inArray(schema.users.role, ['MEDIA_BUYER', 'HEAD_OF_MARKETING']),
-              ),
-            );
-          branchMbIds = mbRows.map((r) => r.userId);
-        }
-
-        if (branchMbIds && branchMbIds.length > 0) {
-          const branchOrDailySpend = or(
-            inArray(schema.adSpendLogs.campaignId, branchCampaignIds),
-            and(
-              isNull(schema.adSpendLogs.campaignId),
-              inArray(schema.adSpendLogs.mediaBuyerId, branchMbIds),
-            ),
-          );
-          if (branchOrDailySpend) pushSpendScope(branchOrDailySpend);
-        } else {
-          // No MBs in branch — only campaign-scoped spend.
-          pushSpendScope(inArray(schema.adSpendLogs.campaignId, branchCampaignIds));
-        }
-      } else {
-        // Already scoped by mediaBuyerId or supervisorScope — safe to include
-        // daily spend rows (the MB filter handles the branch boundary).
-        const branchOrDailySpend = or(
-          inArray(schema.adSpendLogs.campaignId, branchCampaignIds),
-          isNull(schema.adSpendLogs.campaignId),
-        );
-        if (branchOrDailySpend) pushSpendScope(branchOrDailySpend);
-      }
-    }
+    // Spend is scoped by the branch it belongs to, with the SAME branch
+    // condition the orders below use (`orders.branch_id` vs branch /
+    // effectiveBranchIds), so CPA never divides one scope's spend by another
+    // scope's orders. One definition: `adSpendBranchScopeCondition`. Spend is
+    // always marketing-scoped (it has no servicing branch).
+    const spendBranchCond = adSpendBranchScopeCondition(branchId, effectiveBranchIds);
+    if (spendBranchCond) pushSpendScope(spendBranchCond);
     if (
       supervisorScope &&
       !mediaBuyerId &&
@@ -6173,7 +6110,7 @@ export class MarketingService {
         if (assignedCsId) conditions.push(eq(schema.orders.assignedCsId, assignedCsId));
       }
       // Branch-scope the orders side whenever a branch is in play — matches the
-      // spend side above (which filters by `branchCampaignIds` regardless of
+      // spend side above (`adSpendBranchScopeCondition`, applied regardless of
       // mediaBuyerId). Callers that want an org-wide result for one buyer (the
       // team-analysis drill) already pass `branchId = null`, so a non-null
       // branchId here always means "scope to this branch" — including for a
@@ -6710,20 +6647,6 @@ export class MarketingService {
       periodStart = new Date(new Date().getFullYear(), new Date().getMonth(), 1);
     }
 
-    // If the branch has no campaigns, no buyer can have spend on branch campaigns —
-    // mirror the early-return semantics of the single-buyer version.
-    const branchCampaignIds = await this.getBranchCampaignIds(branchId, effectiveBranchIds);
-    if (branchCampaignIds && branchCampaignIds.length === 0) {
-      const zero = this.deriveBuyerMetrics({
-        totalSpend: 0,
-        totalOrders: 0,
-        deliveredOrders: 0,
-        deliveredRevenue: 0,
-        confirmedOrders: 0,
-      });
-      return new Map(buyerIds.map((id) => [id, zero]));
-    }
-
     // Spend conditions (date in WHERE — single index path on `spend_date`).
     // Only AD_SPEND category rows feed into CPA/ROAS (other categories deduct from balance only).
     // Spend is read for EVERY buyer unless the caller restricted the list
@@ -6735,12 +6658,11 @@ export class MarketingService {
       eq(schema.adSpendLogs.category, 'AD_SPEND'),
       ...(restrictToBuyerIds ? [inArray(schema.adSpendLogs.mediaBuyerId, buyerIds)] : []),
     ];
-    if (branchCampaignIds) {
-      const branchOrDailySpend = or(
-        inArray(schema.adSpendLogs.campaignId, branchCampaignIds),
-        isNull(schema.adSpendLogs.campaignId),
-      );
-      if (branchOrDailySpend) spendConditions.push(branchOrDailySpend);
+    {
+      // Same branch condition as `funnelOrdersWhere` (orders.branch_id), so each
+      // buyer's CPA is this scope's spend over this scope's orders.
+      const spendBranchCond = adSpendBranchScopeCondition(branchId, effectiveBranchIds);
+      if (spendBranchCond) spendConditions.push(spendBranchCond);
     }
     if (periodStart) spendConditions.push(gte(schema.adSpendLogs.spendDate, periodStart));
     if (periodEnd) spendConditions.push(lte(schema.adSpendLogs.spendDate, periodEnd));
@@ -7003,17 +6925,17 @@ export class MarketingService {
     ]);
 
     const eligibleIds = new Set(eligibleBuyers.map((b) => b.id));
-    // Inactive/probation buyers with orders in the period — look up their names
-    // so they appear as rows in the leaderboard. Only include those assigned to
-    // the selected branch so MBs from other branches don't leak in.
+    // Inactive/probation buyers, and buyers who have since left this branch,
+    // with orders or spend in the period: look up their names so they appear
+    // as rows in the leaderboard. `metricsByBuyer` is already scoped to this
+    // branch/company row by row (orders.branch_id, adSpendBranchSql), so no
+    // other branch's data can leak in, and the rows add up to the stat strip
+    // (getPerformanceMetrics) for the same scope.
     // When restrictToMediaBuyerIds is provided (supervisor view), skip this —
     // only show the supervisor's team members, not other branch members.
     let extraBuyers: Array<{ id: string; name: string; email: string | null; status: string }> = [];
     if (!restrictToMediaBuyerIds || restrictToMediaBuyerIds.length === 0) {
-      const branchUserIdSet = branchUserIds ? new Set(branchUserIds) : null;
-      const extraBuyerIds = [...metricsByBuyer.keys()].filter(
-        (id) => !eligibleIds.has(id) && (!branchUserIdSet || branchUserIdSet.has(id)),
-      );
+      const extraBuyerIds = [...metricsByBuyer.keys()].filter((id) => !eligibleIds.has(id));
       if (extraBuyerIds.length > 0) {
         extraBuyers = await this.db
           .select({

@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   formatInternationalPhone,
+  hasForeignDialCode,
   phoneSpecForCurrency,
   toDialablePhone,
   toInternationalPhone,
@@ -176,5 +177,27 @@ describe('Ghana (GHS)', () => {
 
   it('does not change the hash', () => {
     expect(normalizePhoneForHash('0241234567')).toBe('233241234567');
+  });
+});
+
+describe('hasForeignDialCode', () => {
+  it('flags another country\'s code on the order', () => {
+    // YNS-116792: a Ghana customer on a Nigerian (naira) form.
+    expect(hasForeignDialCode('+233241234567', 'NGN')).toBe(true);
+    expect(hasForeignDialCode('00233241234567', 'NGN')).toBe(true);
+    expect(hasForeignDialCode('+2348031234567', 'GHS')).toBe(true);
+  });
+
+  it('does not flag the order country\'s own code or local numbers', () => {
+    expect(hasForeignDialCode('+2348031234567', 'NGN')).toBe(false);
+    expect(hasForeignDialCode('08031234567', 'NGN')).toBe(false);
+    expect(hasForeignDialCode('0241234567', 'NGN')).toBe(false);
+    expect(hasForeignDialCode('233241234567', 'NGN')).toBe(false);
+  });
+
+  it('says nothing when the order country is unknown or shared', () => {
+    expect(hasForeignDialCode('+233241234567', null)).toBe(false);
+    expect(hasForeignDialCode('+233241234567', 'XOF')).toBe(false);
+    expect(hasForeignDialCode('', 'NGN')).toBe(false);
   });
 });

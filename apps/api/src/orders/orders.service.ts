@@ -24,7 +24,7 @@ import {
   FORM_PRODUCT_PLACEHOLDER,
   z,
 } from '@yannis/shared';
-import { EDGE_FORM_ACTOR_ID, SYSTEM_ACTOR_ID, canonicalPermissionCode, formatOrderNumber, buildOrderClipboardSummaryText, formatPhoneForClipboardPaste, formatOrderCustomerPhoneDisplay, formatCustomerPhoneForDisplay, toInternationalPhone, type CallablePhone, resolveOrderClipboardPhone, retrackCategoryLabel, normalizePhoneForHash, phoneSearchVariants, symbolForCurrencyCode, STRICT_PHONE_MODE_KEY, isStrictPhoneModeOn, isStrictPhoneModeRole, resolveDuplicateRules, type DuplicateRules, STOCK_HOLDING_STATUSES, fallbackDeliveryState, type StaffStatusFilter } from '@yannis/shared';
+import { EDGE_FORM_ACTOR_ID, SYSTEM_ACTOR_ID, canonicalPermissionCode, formatOrderNumber, buildOrderClipboardSummaryText, formatPhoneForClipboardPaste, formatOrderCustomerPhoneDisplay, formatCustomerPhoneForDisplay, toInternationalPhone, hasForeignDialCode, type CallablePhone, resolveOrderClipboardPhone, retrackCategoryLabel, normalizePhoneForHash, phoneSearchVariants, symbolForCurrencyCode, STRICT_PHONE_MODE_KEY, isStrictPhoneModeOn, isStrictPhoneModeRole, resolveDuplicateRules, type DuplicateRules, STOCK_HOLDING_STATUSES, fallbackDeliveryState, type StaffStatusFilter } from '@yannis/shared';
 import { DRIZZLE, REDIS } from '../database/database.module';
 import { importStatusForAssignee } from './import-status';
 import { withActor, withActorAndBranch, type Tx } from '../common/db/with-actor';
@@ -207,7 +207,7 @@ function toCallablePhone(rawPhone: string, currencyCode: string | null | undefin
     phone: formatPhoneForClipboardPaste(rawPhone, currencyCode),
     isDialable: true,
     display: formatCustomerPhoneForDisplay(rawPhone, currencyCode),
-    prefixMismatch: intl ? !intl.prefixMatchesCountry : false,
+    prefixMismatch: intl ? !intl.prefixMatchesCountry : hasForeignDialCode(rawPhone, currencyCode),
   };
 }
 
@@ -320,6 +320,20 @@ export interface OrderStatusCountsOptions {
   /** Multi-country data-scope (`ctx.effectiveCurrencyCodes`). Stacks on branch
    *  scope. `null`/undefined = no country filter. See `countryScopeCondition`. */
   effectiveCurrencyCodes?: string[] | null;
+}
+
+/** "2026-12-08" → "8 Dec 2026" for timeline text. Date-only values are read as UTC so the day never shifts. */
+function formatTimelineDate(value: string | Date): string {
+  const raw = typeof value === 'string' ? value : value.toISOString();
+  const dateOnly = /^\d{4}-\d{2}-\d{2}$/.test(raw);
+  const d = new Date(dateOnly ? `${raw}T00:00:00Z` : raw);
+  if (Number.isNaN(d.getTime())) return raw;
+  return d.toLocaleDateString('en-NG', {
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+    ...(dateOnly ? { timeZone: 'UTC' } : { timeZone: 'Africa/Lagos' }),
+  });
 }
 
 @Injectable()
@@ -2719,8 +2733,8 @@ export class OrdersService {
     }
 
     // Set when the customer submitted without a delivery state and we filled in
-    // the country's main state (owner decision 2026-12-07). Written to the
-    // order timeline below so CS confirms the state on the call.
+    // the country's main state (owner decision 2026-12-07). No automated
+    // comment is posted on the order (owner 2026-12-07: CS saw it as spam).
     let deliveryStateFallback: string | null = null;
     // Required form questions the submit arrived without; noted for CS below.
     let missingCustomFormLabels: string[] = [];
@@ -3365,18 +3379,6 @@ export class OrdersService {
         actorName: 'System',
         description: `The order came in without these required answers: ${missingCustomFormLabels.join(', ')}. Ask the customer on the call.`,
         metadata: { reason: 'MISSING_REQUIRED_FORM_ANSWERS', labels: missingCustomFormLabels },
-        branchId: order.branchId ?? null,
-      });
-    }
-
-    if (deliveryStateFallback) {
-      void this.writeTimelineEvent({
-        orderId: order.id,
-        eventType: 'CS_ORDER_COMMENT',
-        actorId: null,
-        actorName: 'System',
-        description: `The customer did not choose a delivery state, so it was set to ${deliveryStateFallback}. Confirm the state with the customer.`,
-        metadata: { reason: 'DELIVERY_STATE_FALLBACK', deliveryState: deliveryStateFallback },
         branchId: order.branchId ?? null,
       });
     }
@@ -9275,7 +9277,9 @@ export class OrdersService {
     // Cart-graduated exclusion: when cart-graduated orders are counted separately
     // (in the breakdown modal), exclude them from the funnel count.
     if (opts.excludeCartGraduated) {
-      conditions.push(sql`(${schema.orders.orderSource} IS DISTINCT FROM 'online')`);
+      // Same cart-copy rule as orders.list / getStatusCounts (legacy copies too):
+      // the marketing strip adds cart_orders DELIVERED/REMITTED separately.
+      conditions.push(sql`NOT ${isCartGraduatedCopy()}`);
     }
     if (opts.orderSource === 'edge-form') {
       conditions.push(sql`(${schema.orders.orderSource} IS NULL OR ${schema.orders.orderSource} = 'edge-form' OR ${schema.orders.orderSource} = 'online')`);
@@ -9357,7 +9361,9 @@ export class OrdersService {
       conditions.push(sql`(${schema.orders.orderSource} IS DISTINCT FROM 'delivered_follow_up' AND ${schema.orders.orderSource} IS DISTINCT FROM 'graduated_follow_up')`);
     }
     if (opts.excludeCartGraduated) {
-      conditions.push(sql`(${schema.orders.orderSource} IS DISTINCT FROM 'online')`);
+      // Same cart-copy rule as orders.list / getStatusCounts (legacy copies too):
+      // the marketing strip adds cart_orders DELIVERED/REMITTED separately.
+      conditions.push(sql`NOT ${isCartGraduatedCopy()}`);
     }
     if (opts.orderSource === 'edge-form') {
       conditions.push(sql`(${schema.orders.orderSource} IS NULL OR ${schema.orders.orderSource} = 'edge-form' OR ${schema.orders.orderSource} = 'online')`);
@@ -11848,9 +11854,13 @@ export class OrdersService {
     order: Pick<
       typeof schema.orders.$inferSelect,
       'id' | 'sourceCartOrderId' | 'sourceFollowUpOrderId'
-    >,
+    > & { pipeline?: string | null },
     newStatus: string,
   ) {
+    // One orders table (0371): a cart order merged into orders IS its source row.
+    // Its old cart id (kept in source_cart_order_id) no longer has a row of its own.
+    if (order.pipeline === 'cart') return;
+
     const updatePayload = {
       status: newStatus,
       updatedAt: new Date(),
@@ -14026,7 +14036,7 @@ export class OrdersService {
         }
       case 'CONFIRMED':
         return options?.preferredDeliveryDate
-          ? `Order confirmed for delivery on ${options.preferredDeliveryDate}`
+          ? `Order confirmed for delivery on ${formatTimelineDate(options.preferredDeliveryDate)}`
           : 'Order confirmed';
       case 'CANCELLED':
         return `Order cancelled${reasonSuffix}`;

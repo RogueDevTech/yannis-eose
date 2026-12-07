@@ -39,7 +39,13 @@ describe.skipIf(SKIP)('syncRemittedToSourceTables — parent→child REMITTED mi
   const DELETED_CART_ORDER_ID = '00000000-0000-4000-8000-00000000e208';
   const DELETED_CART_PARENT_ID = '00000000-0000-4000-8000-00000000e209';
 
+  // After 0371 (one orders table) a graduated cart order is ONE row: there is no
+  // separate cart child to mirror, and the old two-row shape cannot be seeded
+  // (cart_orders is a view). These cart cases only apply before the move.
+  let cartMerged = false;
+
   beforeAll(async () => {
+    cartMerged = (await pgClient`SELECT to_regclass('public.cart_orders_legacy') IS NOT NULL AS m`)[0]?.m === true;
     await cleanup();
     await pgClient`SET session_replication_role = replica`.catch(() => {});
     // A group + branch (scopes the phone-hash fallback; FK targets don't matter here).
@@ -111,6 +117,7 @@ describe.skipIf(SKIP)('syncRemittedToSourceTables — parent→child REMITTED mi
   }
 
   it('syncs a DELIVERED child to REMITTED (the always-worked baseline)', async () => {
+    if (cartMerged) return;
     await seedCartChild('DELIVERED');
     await seedCartParent();
     await syncRemittedToSourceTables(db as never, [remittedRow(CART_PARENT_ID)]);
@@ -118,6 +125,7 @@ describe.skipIf(SKIP)('syncRemittedToSourceTables — parent→child REMITTED mi
   });
 
   it('REGRESSION: syncs a child lagging at AGENT_ASSIGNED (was silently skipped by the DELIVERED-only guard)', async () => {
+    if (cartMerged) return;
     await seedCartChild('AGENT_ASSIGNED');
     await seedCartParent();
     await syncRemittedToSourceTables(db as never, [remittedRow(CART_PARENT_ID)]);
@@ -125,6 +133,7 @@ describe.skipIf(SKIP)('syncRemittedToSourceTables — parent→child REMITTED mi
   });
 
   it('REGRESSION: syncs a child lagging even further back at CS_ENGAGED', async () => {
+    if (cartMerged) return;
     await seedCartChild('CS_ENGAGED');
     await seedCartParent();
     await syncRemittedToSourceTables(db as never, [remittedRow(CART_PARENT_ID)]);
@@ -132,6 +141,7 @@ describe.skipIf(SKIP)('syncRemittedToSourceTables — parent→child REMITTED mi
   });
 
   it('does NOT touch a deleted child row (deleted_at guard preserved)', async () => {
+    if (cartMerged) return;
     await seedCartChild('DELIVERED', /* deleted */ true, DELETED_CART_ORDER_ID);
     await seedCartParent(DELETED_CART_PARENT_ID, DELETED_CART_ORDER_ID);
     await syncRemittedToSourceTables(db as never, [remittedRow(DELETED_CART_PARENT_ID)]);
@@ -140,6 +150,7 @@ describe.skipIf(SKIP)('syncRemittedToSourceTables — parent→child REMITTED mi
   });
 
   it('is idempotent — re-running on an already-REMITTED child leaves it REMITTED', async () => {
+    if (cartMerged) return;
     await seedCartChild('AGENT_ASSIGNED');
     await seedCartParent();
     await syncRemittedToSourceTables(db as never, [remittedRow(CART_PARENT_ID)]);

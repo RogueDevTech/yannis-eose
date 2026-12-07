@@ -2144,11 +2144,17 @@ export function DeliveryRemittancesPage({
                     disabled={!o.invoice}
                     className="min-w-0 flex-1 text-left disabled:cursor-default"
                   >
-                    <p className="font-mono text-sm font-medium text-brand-600 dark:text-brand-400 truncate">
-                      {o.invoice?.referenceFormatted ?? 'No invoice'}
+                    {/* Order number first, as on desktop: Finance matches the delivery company's
+                        statement by order, and "No invoice" cards were otherwise indistinguishable. */}
+                    <p className="font-mono text-sm font-medium text-app-fg truncate">
+                      {o.orderNumber ? formatOrderNumber(o.orderNumber, companyPrefix) : '—'}
                     </p>
                     <p className="text-xs text-app-fg-muted truncate">
                       {o.invoice?.recipientInfo?.name ?? o.customerName}
+                      {' · '}
+                      <span className={o.invoice ? 'font-mono text-brand-600 dark:text-brand-400' : undefined}>
+                        {o.invoice?.referenceFormatted ?? 'No invoice'}
+                      </span>
                     </p>
                   </button>
                   <div className="shrink-0 text-right">

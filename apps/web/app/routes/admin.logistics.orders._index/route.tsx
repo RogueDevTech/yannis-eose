@@ -145,7 +145,7 @@ export async function loader({ request }: LoaderFunctionArgs) {
     orderDetailBasePath: '/admin/orders',
     orderDetailFrom: 'logistics' as const,
     pageDescription:
-      'All orders across the funnel. Open a confirmed one to allocate, dispatch, or confirm delivery.',
+      'Every order, with the delivery company it is assigned to and where it is.',
   };
 
   const pageData = (async () => {

@@ -61,6 +61,14 @@ export const cartOrdersRouter = router({
       );
     }),
 
+  /**
+   * One orders table (0371): an old cart order id that became its graduated
+   * copy's row resolves to that row's id; any other id comes back unchanged.
+   */
+  resolveId: permissionProcedure('orders.read')
+    .input(z.object({ id: z.string().uuid() }))
+    .query(async ({ input }) => ({ id: await getCartOrdersService().resolveCartOrderId(input.id) })),
+
   getById: permissionProcedure('orders.read')
     .input(cartOrderDetailSchema)
     .query(async ({ input, ctx }) => {

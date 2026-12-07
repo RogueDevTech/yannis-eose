@@ -146,6 +146,28 @@ export function toInternationalPhone(
   };
 }
 
+/**
+ * True when the stored number carries another country's dialling code than the
+ * order's ('+233…' on a naira order: a Ghana customer on a Nigerian form).
+ * toInternationalPhone cannot parse such a number for the order's country, so
+ * without this the CS "check number" hint stayed silent on the clearest case.
+ * Only numbers written with '+' or '00' count: a bare digit run is ambiguous.
+ */
+export function hasForeignDialCode(
+  raw: string | null | undefined,
+  currencyCode: string | null | undefined,
+): boolean {
+  const trimmed = (raw ?? '').trim();
+  if (!trimmed) return false;
+  const spec = phoneSpecForCurrency(currencyCode);
+  if (!spec) return false;
+  let digits = trimmed.replace(/\D/g, '');
+  const international = trimmed.startsWith('+') || digits.startsWith('00');
+  if (!international) return false;
+  if (digits.startsWith('00')) digits = digits.slice(2);
+  return digits.length > 0 && !digits.startsWith(spec.dial);
+}
+
 /** E.164 for dialing / WhatsApp / exports; falls back to the trimmed raw value. */
 export function toDialablePhone(
   raw: string | null | undefined,

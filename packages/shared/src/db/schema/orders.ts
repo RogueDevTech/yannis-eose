@@ -191,6 +191,20 @@ export const orders = pgTable('orders', {
   /** When true, order is frozen — no further status transitions, assignments, or edits allowed.
    *  Set by the follow-up config sync when the order is pulled into follow_up_orders. */
   frozenForFollowUp: boolean('frozen_for_follow_up').default(false).notNull(),
+  /**
+   * One orders table (migration 0368, plan: .claude/docs/one-orders-table-plan.md).
+   * Not read or written yet: cart and follow-up orders still live in their own
+   * tables until the cutover.
+   *  - pipeline: 'funnel' | 'cart' | 'follow_up'.
+   *  - graduatedAt: when a cart/follow-up sale reached the point where the old
+   *    model copied it into orders (NULL = not yet).
+   */
+  pipeline: text('pipeline').default('funnel').notNull(),
+  graduatedAt: timestamp('graduated_at', { withTimezone: true }),
+  sourceCartId: uuid('source_cart_id'),
+  routingRuleId: uuid('routing_rule_id'),
+  routingTeamId: uuid('routing_team_id'),
+  followUpRuleId: uuid('follow_up_rule_id'),
   ...temporalColumns,
   updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
 });

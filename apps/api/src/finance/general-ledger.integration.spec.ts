@@ -36,7 +36,7 @@ describe.skipIf(SKIP_IF_NO_DB)('General Ledger — Integration', () => {
          gl_entries, journal_entries, fiscal_years, accounts,
          delivery_remittance_orders, delivery_remittances,
          shipment_lines, shipments,
-         order_items, orders,
+         order_items, all_orders, -- orders is a view over all_orders (0369)
          logistics_locations, logistics_providers,
          products, branch_groups, users
        RESTART IDENTITY CASCADE`,
