@@ -1927,6 +1927,9 @@ export const ordersRouter = router({
           canCreateOffline: input.canCreateOffline,
           includeCartAbandonment: input.includeCartAbandonment,
           effectiveBranchIds: ctx.effectiveBranchIds,
+          // The bundle's counts are country-scoped: without this, the stat strip kept the
+          // previous country's numbers for up to 15s after a country switch (list was right).
+          effectiveCurrencyCodes: ctx.effectiveCurrencyCodes,
           orderSource: input.orderSource,
           teamId: input.teamId,
         });

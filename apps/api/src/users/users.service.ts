@@ -1290,7 +1290,9 @@ export class UsersService {
     effectiveBranchIds?: string[] | null,
     _activeGroupId?: string | null,
   ): SQL[] {
-    const conditions: SQL[] = [];
+    // The "System" actor row (migration 0367) exists only so automated writes
+    // satisfy actor FKs. It is never a person on the roster.
+    const conditions: SQL[] = [ne(schema.users.id, SYSTEM_ACTOR_ID)];
 
     // Org-wide admin-class users (scope_global = ADMIN / SUPER_ADMIN / SUPPORT)
     // are UNBRANCHED: no user_branches rows and NULL primary_branch_id. Every
