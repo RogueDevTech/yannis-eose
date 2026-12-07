@@ -94,8 +94,10 @@ export async function loader({ request }: LoaderFunctionArgs) {
   }
 
   const page = Math.max(1, parseInt(url.searchParams.get('page') ?? '1', 10));
-  // URL-driven page size — clamped to [20, 50, 100]; the `<Pagination>` per-page picker writes `perPage`.
-  const { perPage: limit } = parsePerPage(url.searchParams);
+  // URL-driven page size: 20 or 50 only. `notifications.list` rejects a limit above 50, and the
+  // loader then falls back to an empty feed, so the default of 100 made this page always say
+  // "No notifications yet".
+  const { perPage: limit } = parsePerPage(url.searchParams, { defaultPerPage: 20, allowed: [20, 50] });
   const unreadOnly = url.searchParams.get('unreadOnly') === 'true';
   const feedInput = encodeURIComponent(JSON.stringify({ page, limit, unreadOnly }));
 
