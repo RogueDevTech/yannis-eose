@@ -86,6 +86,14 @@ function canManageOrderDetail(user: { role: string; permissions?: string[] } | n
   return perms.has(ORDER_DETAIL_ACTION_PERMISSION);
 }
 
+/** followUpOrdersAssign does not assign when the closer worked the source order: it answers
+ *  { sameCloserWarning } instead. Turn that into an error, never a silent "success". */
+function followUpSameCloserError(data: unknown): string | null {
+  const d = (data as { result?: { data?: { sameCloserWarning?: boolean; originalCloserName?: string } } })?.result?.data;
+  if (!d?.sameCloserWarning) return null;
+  return `Not assigned: ${d.originalCloserName ?? 'this closer'} already worked this customer's original order. Pick another closer.`;
+}
+
 export async function loader({ request, params }: LoaderFunctionArgs) {
   let user;
   try {
@@ -794,6 +802,8 @@ export async function action({ request, params }: ActionFunctionArgs) {
         const err = extractApiErrorMessage(res.data, 'Assign failed');
         return json({ error: err }, { status: safeStatus(res.status) });
       }
+      const sameCloser = followUpSameCloserError(res.data);
+      if (sameCloser) return json({ error: sameCloser }, { status: 409 });
       return json({ success: true });
     }
 
