@@ -1751,6 +1751,7 @@ export class FinanceService {
           voucherType: schema.glEntries.voucherType,
           voucherId: schema.glEntries.voucherId,
           remarks: schema.glEntries.remarks,
+          journalDescription: schema.journalEntries.description,
           accountCode: schema.accounts.code,
           accountName: schema.accounts.name,
           accountRootType: schema.accounts.rootType,
@@ -1758,6 +1759,14 @@ export class FinanceService {
         })
         .from(schema.glEntries)
         .innerJoin(schema.accounts, eq(schema.accounts.id, schema.glEntries.accountId))
+        // Journal lines often carry no remarks of their own: show the entry's description.
+        .leftJoin(
+          schema.journalEntries,
+          and(
+            eq(schema.glEntries.voucherType, 'JOURNAL_ENTRY'),
+            eq(schema.journalEntries.id, schema.glEntries.voucherId),
+          ),
+        )
         .where(whereClause)
         .orderBy(desc(schema.glEntries.createdAt))
         .limit(limit)
@@ -1785,7 +1794,7 @@ export class FinanceService {
         amount: String(Math.max(Number(r.debit), Number(r.credit))),
         balanceEffect: Number(r.debit) - Number(r.credit),
         status: 'POSTED',
-        description: r.remarks ?? '',
+        description: r.remarks ?? r.journalDescription ?? '',
         counterpartyName: null,
         userName: null,
         accountCode: r.accountCode,

@@ -96,7 +96,7 @@ export class ExpenseSubmissionService {
           accountId: input.glAccountId,
           debit: amount,
           credit: 0,
-          remarks: `Vendor expense: ${expense.vendorName} — ${expense.description}`,
+          remarks: `Vendor expense: ${expense.vendorName}, ${expense.description}`,
         },
         {
           accountId: creditorsAcct.id,
@@ -112,7 +112,7 @@ export class ExpenseSubmissionService {
         .values({
           groupId,
           postingDate: today,
-          description: `Vendor expense: ${expense.vendorName} — ${expense.description}`,
+          description: `Vendor expense: ${expense.vendorName}, ${expense.description}`,
           totalDebit: sql`${amount}::numeric`,
           totalCredit: sql`${amount}::numeric`,
           status: 'POSTED',
