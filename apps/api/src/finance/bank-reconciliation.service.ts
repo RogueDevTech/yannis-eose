@@ -6,6 +6,7 @@ import {
   db as schema,
   type CreateBankReconciliationInput,
   type MatchLineInput,
+  type BankReconMatchCandidatesInput,
   type UnmatchLineInput,
   type CompleteBankReconciliationInput,
   type ListBankReconciliationsInput,
@@ -167,6 +168,7 @@ export class BankReconciliationService {
         .select({
           id: schema.bankReconLines.id,
           groupId: schema.bankReconciliations.groupId,
+          bankAccountId: schema.bankReconciliations.bankAccountId,
         })
         .from(schema.bankReconLines)
         .innerJoin(
@@ -184,18 +186,28 @@ export class BankReconciliationService {
       const [glEntry] = await tx
         .select({
           id: schema.glEntries.id,
+          accountId: schema.glEntries.accountId,
           postingDate: schema.glEntries.postingDate,
           debit: schema.glEntries.debit,
           credit: schema.glEntries.credit,
           remarks: schema.glEntries.remarks,
+          journalDescription: schema.journalEntries.description,
           groupId: schema.glEntries.groupId,
         })
         .from(schema.glEntries)
+        .leftJoin(
+          schema.journalEntries,
+          and(eq(schema.glEntries.voucherType, 'JOURNAL_ENTRY'), eq(schema.journalEntries.id, schema.glEntries.voucherId)),
+        )
         .where(eq(schema.glEntries.id, input.glEntryId))
         .limit(1);
 
       if (!glEntry) {
         throw new TRPCError({ code: 'NOT_FOUND', message: 'GL entry not found.' });
+      }
+      // A statement line can only match a movement on the bank account being reconciled.
+      if (glEntry.accountId !== line.bankAccountId) {
+        throw new TRPCError({ code: 'BAD_REQUEST', message: 'That ledger line is not on this bank account.' });
       }
       // The matched GL entry must belong to the same company as the recon line.
       assertGroupInScope(glEntry.groupId, activeGroupId, { message: 'This GL entry is outside your active company.' });
@@ -207,7 +219,7 @@ export class BankReconciliationService {
         .set({
           glEntryId: glEntry.id,
           glDate: glEntry.postingDate,
-          glDescription: glEntry.remarks,
+          glDescription: glEntry.remarks ?? glEntry.journalDescription,
           glAmount: sql`${glAmount}::numeric`,
           status: 'MATCHED',
           matchedAt: new Date(),
@@ -217,6 +229,71 @@ export class BankReconciliationService {
 
       return updated;
     });
+  }
+
+  /**
+   * Ledger lines on the reconciliation's bank account that this statement line could match:
+   * within 31 days, not matched by any other statement line, closest amount first, then
+   * closest date. Replaces pasting a GL entry id by hand.
+   */
+  async listMatchCandidates(input: BankReconMatchCandidatesInput, activeGroupId?: string | null) {
+    const [line] = await this.db
+      .select({
+        id: schema.bankReconLines.id,
+        statementDate: schema.bankReconLines.statementDate,
+        statementAmount: schema.bankReconLines.statementAmount,
+        groupId: schema.bankReconciliations.groupId,
+        bankAccountId: schema.bankReconciliations.bankAccountId,
+        reconStatementDate: schema.bankReconciliations.statementDate,
+      })
+      .from(schema.bankReconLines)
+      .innerJoin(schema.bankReconciliations, eq(schema.bankReconciliations.id, schema.bankReconLines.reconciliationId))
+      .where(eq(schema.bankReconLines.id, input.lineId))
+      .limit(1);
+    if (!line) {
+      throw new TRPCError({ code: 'NOT_FOUND', message: 'Reconciliation line not found.' });
+    }
+    assertGroupInScope(line.groupId, activeGroupId, { message: 'This reconciliation is outside your active company.' });
+
+    const onDate = line.statementDate ?? line.reconStatementDate;
+    const amount = Number(line.statementAmount ?? 0);
+    const glAmount = sql`(${schema.glEntries.debit} - ${schema.glEntries.credit})`;
+    const rows = await this.db
+      .select({
+        id: schema.glEntries.id,
+        postingDate: schema.glEntries.postingDate,
+        amount: sql<string>`${glAmount}::text`,
+        remarks: schema.glEntries.remarks,
+        journalDescription: schema.journalEntries.description,
+        voucherType: schema.glEntries.voucherType,
+      })
+      .from(schema.glEntries)
+      .leftJoin(
+        schema.journalEntries,
+        and(eq(schema.glEntries.voucherType, 'JOURNAL_ENTRY'), eq(schema.journalEntries.id, schema.glEntries.voucherId)),
+      )
+      .where(
+        and(
+          eq(schema.glEntries.accountId, line.bankAccountId),
+          gte(schema.glEntries.postingDate, sql`(${onDate}::date - INTERVAL '31 days')::date`),
+          lte(schema.glEntries.postingDate, sql`(${onDate}::date + INTERVAL '31 days')::date`),
+          sql`NOT EXISTS (SELECT 1 FROM ${schema.bankReconLines} m
+                WHERE m.gl_entry_id = ${schema.glEntries.id} AND m.id <> ${line.id})`,
+        ),
+      )
+      .orderBy(
+        sql`ABS(${glAmount} - ${amount}::numeric)`,
+        sql`ABS(${schema.glEntries.postingDate} - ${onDate}::date)`,
+      )
+      .limit(20);
+
+    return rows.map((r) => ({
+      id: r.id,
+      postingDate: r.postingDate,
+      amount: Number(r.amount),
+      description: r.remarks ?? r.journalDescription ?? r.voucherType.replace(/_/g, ' ').toLowerCase(),
+      exact: Number(r.amount) === amount,
+    }));
   }
 
   async unmatchLine(input: UnmatchLineInput, actor: Actor, activeGroupId?: string | null) {
@@ -273,12 +350,16 @@ export class BankReconciliationService {
         throw new TRPCError({ code: 'BAD_REQUEST', message: 'Reconciliation already completed.' });
       }
 
-      const difference = Number(recon.statementBalance) - Number(recon.glBalance);
+      // The ledger as it stands now: entries booked during the reconciliation (a missing bank
+      // fee, say) count. The balance taken when it was created went stale. Frozen from here on.
+      const glBalance = await this.getGlBalance(recon.bankAccountId, recon.statementDate);
+      const difference = Number(recon.statementBalance) - glBalance;
 
       const [updated] = await tx
         .update(schema.bankReconciliations)
         .set({
           status: 'COMPLETED',
+          glBalance: sql`${glBalance}::numeric`,
           difference: sql`${difference}::numeric`,
           completedBy: actor.id,
           completedAt: new Date(),
@@ -370,11 +451,17 @@ export class BankReconciliationService {
       .where(eq(schema.bankReconLines.reconciliationId, input.reconciliationId))
       .orderBy(schema.bankReconLines.statementDate);
 
+    // While in progress, show the ledger balance as it is now (a fee booked to clear a
+    // difference must clear it); a completed one keeps the balance it was signed off with.
+    const glBalance =
+      recon.status === 'COMPLETED' ? Number(recon.glBalance) : await this.getGlBalance(recon.bankAccountId, recon.statementDate);
+    const difference = recon.status === 'COMPLETED' ? Number(recon.difference) : Number(recon.statementBalance) - glBalance;
+
     return {
       ...recon,
       statementBalance: Number(recon.statementBalance),
-      glBalance: Number(recon.glBalance),
-      difference: Number(recon.difference),
+      glBalance,
+      difference,
       lines: lines.map((l) => ({
         ...l,
         statementAmount: l.statementAmount ? Number(l.statementAmount) : null,

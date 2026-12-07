@@ -41,6 +41,7 @@ import {
   vatReturnSummarySchema,
   createBankReconciliationSchema,
   matchLineSchema,
+  bankReconMatchCandidatesSchema,
   unmatchLineSchema,
   completeBankReconciliationSchema,
   listBankReconciliationsSchema,
@@ -524,6 +525,12 @@ export const generalLedgerRouter = router({
     .input(matchLineSchema)
     .mutation(async ({ input, ctx }) => {
       return getBankReconciliationService().matchLine(input, { id: ctx.user.id }, resolveGroupId(undefined, ctx.activeGroupId, ctx.user.role));
+    }),
+
+  bankReconMatchCandidates: permissionProcedure('accounting.read', 'finance.audit.read')
+    .input(bankReconMatchCandidatesSchema)
+    .query(async ({ input, ctx }) => {
+      return getBankReconciliationService().listMatchCandidates(input, resolveGroupId(undefined, ctx.activeGroupId, ctx.user.role));
     }),
 
   unmatchBankReconLine: permissionProcedure('accounting.write')

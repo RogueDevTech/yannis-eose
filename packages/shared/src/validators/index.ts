@@ -903,6 +903,7 @@ export type {
 export {
   createReconciliationSchema as createBankReconciliationSchema,
   matchLineSchema,
+  bankReconMatchCandidatesSchema,
   unmatchLineSchema,
   completeReconciliationSchema as completeBankReconciliationSchema,
   listReconciliationsSchema as listBankReconciliationsSchema,
@@ -912,6 +913,7 @@ export {
 export type {
   CreateReconciliationInput as CreateBankReconciliationInput,
   MatchLineInput,
+  BankReconMatchCandidatesInput,
   UnmatchLineInput,
   CompleteReconciliationInput as CompleteBankReconciliationInput,
   ListReconciliationsInput as ListBankReconciliationsInput,

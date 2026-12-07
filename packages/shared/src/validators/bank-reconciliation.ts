@@ -25,6 +25,12 @@ export const matchLineSchema = z.object({
 });
 export type MatchLineInput = z.infer<typeof matchLineSchema>;
 
+/** Ledger lines a statement line could match: same bank account, not matched elsewhere. */
+export const bankReconMatchCandidatesSchema = z.object({
+  lineId: z.string().uuid(),
+});
+export type BankReconMatchCandidatesInput = z.infer<typeof bankReconMatchCandidatesSchema>;
+
 export const unmatchLineSchema = z.object({
   lineId: z.string().uuid(),
 });
