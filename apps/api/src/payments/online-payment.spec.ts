@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeAll } from 'vitest';
 import * as crypto from 'crypto';
-import { amountToChargeKobo, isValidPaymentEmail, onlinePaymentPrecheck } from './online-payment';
+import { amountToChargeKobo, isValidPaymentEmail, onlinePaymentPrecheck, onlineChargeKobo, paysOrderTotal, paystackFeeOnKobo, withPaystackFeeKobo } from './online-payment';
 import { PaystackService, PaystackUnavailableError } from './paystack.service';
 
 describe('Pay online: precheck never rejects, only downgrades', () => {
@@ -99,5 +99,51 @@ describe('Paystack webhook signature', () => {
     const raw = '{"event":"charge.success","data":{"reference":"order-1"}}';
     expect(svc.verifyWebhookSignature(Buffer.from(raw.replace('order-1', 'order-2')), sign(raw))).toBe(false);
     expect(svc.verifyWebhookSignature(Buffer.from(raw), '')).toBe(false);
+  });
+});
+
+describe('Pay online: the customer pays the Paystack fee', () => {
+  const nets = (orderKobo: number) => {
+    const charged = withPaystackFeeKobo(orderKobo);
+    return { charged, net: charged - paystackFeeOnKobo(charged) };
+  };
+
+  it('we always receive the full order total, and never overcharge by more than a kobo', () => {
+    for (const naira of [1, 500, 2_000, 2_450, 2_500, 10_000, 45_000, 100_000, 132_000, 133_000, 300_000, 1_000_000]) {
+      const orderKobo = naira * 100;
+      const { charged, net } = nets(orderKobo);
+      expect(net).toBeGreaterThanOrEqual(orderKobo);
+      // One kobo less would not cover the order: it is the smallest charge.
+      expect(charged - 1 - paystackFeeOnKobo(charged - 1)).toBeLessThan(orderKobo);
+    }
+  });
+
+  it('matches Paystack pricing: 1.5% + ₦100, ₦100 waived under ₦2,500, capped at ₦2,000', () => {
+    expect(paystackFeeOnKobo(200_000)).toBe(3_000); // ₦2,000 -> ₦30
+    expect(paystackFeeOnKobo(1_000_000)).toBe(25_000); // ₦10,000 -> ₦250
+    expect(paystackFeeOnKobo(30_000_000)).toBe(200_000); // ₦300,000 -> capped ₦2,000
+    expect(withPaystackFeeKobo(30_000_000)).toBe(30_200_000); // ₦300,000 order -> ₦302,000
+    expect(withPaystackFeeKobo(4_500_000)).toBe(4_578_681); // ₦45,000 order -> ₦45,786.81
+  });
+
+  it('a payment of the total alone, or the total plus the fee, pays the order; anything else does not', () => {
+    expect(paysOrderTotal(4_500_000, 4_500_000)).toBe(true);
+    expect(paysOrderTotal(withPaystackFeeKobo(4_500_000), 4_500_000)).toBe(true);
+    expect(paysOrderTotal(withPaystackFeeKobo(4_500_000) - 1, 4_500_000)).toBe(false);
+    expect(paysOrderTotal(4_400_000, 4_500_000)).toBe(false);
+    expect(paysOrderTotal(0, 0)).toBe(false);
+  });
+
+  it('PAYSTACK_CUSTOMER_PAYS_FEE=false charges the order total only', () => {
+    const before = process.env.PAYSTACK_CUSTOMER_PAYS_FEE;
+    try {
+      delete process.env.PAYSTACK_CUSTOMER_PAYS_FEE;
+      expect(onlineChargeKobo(4_500_000)).toBe(withPaystackFeeKobo(4_500_000));
+      process.env.PAYSTACK_CUSTOMER_PAYS_FEE = 'false';
+      expect(onlineChargeKobo(4_500_000)).toBe(4_500_000);
+    } finally {
+      if (before === undefined) delete process.env.PAYSTACK_CUSTOMER_PAYS_FEE;
+      else process.env.PAYSTACK_CUSTOMER_PAYS_FEE = before;
+    }
   });
 });

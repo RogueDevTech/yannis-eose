@@ -98,6 +98,8 @@ import {
   PAID_ONLINE,
   REFUNDED_ONLINE,
   amountToChargeKobo,
+  onlineChargeKobo,
+  paysOrderTotal,
   onlinePaymentPrecheck,
   type OnlinePaymentSkipReason,
   type PaymentMethod,
@@ -3583,10 +3585,11 @@ export class OrdersService {
         const callbackUrl = `${callbackBase.replace(/\/$/, '')}/payments/complete`;
         started = await this.paystackService.initializeTransaction({
           email: (orderInput.customerEmail ?? '').trim(),
-          amountInKobo: amountKobo,
+          // The customer also pays Paystack's fee, so we receive the full total.
+          amountInKobo: onlineChargeKobo(amountKobo),
           reference: `order-${order.id}`,
           callbackUrl,
-          metadata: { orderId: order.id },
+          metadata: { orderId: order.id, orderTotalKobo: String(amountKobo) },
         });
         if (!started) paymentSkipReason = 'PAYSTACK_REFUSED';
       }
@@ -8395,7 +8398,7 @@ export class OrdersService {
     if (!this.paystackService.isConfigured()) return false;
     const verified = await this.paystackService.verifyTransaction(reference);
     if (!verified || verified.status !== 'success' || verified.currency !== PAYSTACK_CURRENCY) return false;
-    return verified.amount === Math.round(Number(totalAmount ?? 0) * 100);
+    return paysOrderTotal(verified.amount, Math.round(Number(totalAmount ?? 0) * 100));
   }
 
   /**
@@ -8449,7 +8452,7 @@ export class OrdersService {
         );
         orderAmountKobo = Math.round(sum * 100);
       }
-      if (verified.amount !== orderAmountKobo) {
+      if (!paysOrderTotal(verified.amount, orderAmountKobo)) {
         // Paid, but not the amount the customer was quoted: no order is created
         // automatically. Finance is told so the money is never silently lost.
         this.alertUnrecordedPayment(reference, `the amount paid does not match the order (expected ${orderAmountKobo} kobo)`, verified.amount);
@@ -8696,7 +8699,7 @@ export class OrdersService {
 
     const naira = (kobo: number) => `₦${(kobo / 100).toLocaleString('en-NG', { maximumFractionDigits: 2 })}`;
     const orderAmountKobo = Math.round((parseFloat(String(order.totalAmount ?? 0)) || 0) * 100);
-    if (verified.amount !== orderAmountKobo) {
+    if (!paysOrderTotal(verified.amount, orderAmountKobo)) {
       // The money arrived but does not match the order (the total was changed
       // after the link was sent). Never lost: it is recorded on the timeline and
       // finance is told, once per payment (redirect, webhook and retries all land
@@ -8760,7 +8763,14 @@ export class OrdersService {
       description: late
         ? `Online payment received after the order was ${String(order.status).toLowerCase()}. Finance: check for a double payment or refund it.`
         : 'Online payment received. Do not collect cash on delivery.',
-      metadata: { paymentReference: reference, ...(late ? { receivedAfterStatus: order.status } : {}) },
+      metadata: {
+        paymentReference: reference,
+        paidKobo: verified.amount,
+        orderTotalKobo: orderAmountKobo,
+        // Paystack's charge, paid by the customer on top of the order total.
+        customerFeeKobo: Math.max(0, verified.amount - orderAmountKobo),
+        ...(late ? { receivedAfterStatus: order.status } : {}),
+      },
       branchId: order.branchId ?? null,
     });
     if (late) {
