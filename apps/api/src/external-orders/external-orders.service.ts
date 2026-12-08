@@ -215,10 +215,27 @@ export class ExternalOrdersService {
     currency: string,
     offerCheck: OfferCheckResult | null,
   ): Promise<{ orderId: string | null; duplicate: boolean }> {
+    // Double-tap guard. orders.create only runs its 2-minute "same phone, same
+    // form" guard when there is a campaign, and external rows have none. Two
+    // Sheet rows (two rowids) from one customer pressing submit twice would
+    // otherwise make two orders: same phone + product from an external form
+    // within 2 minutes returns the first order.
+    const phoneHash = this.ordersService.hashPhone(row.phone);
+    const [recent] = (await this.db.execute(sql`
+      SELECT o.id FROM orders o
+      WHERE o.customer_phone_hash = ${phoneHash}
+        AND o.capture_source = ${EXTERNAL_FORM_CAPTURE_SOURCE}
+        AND o.deleted_at IS NULL AND o.status NOT IN ('DELETED', 'CANCELLED')
+        AND o.created_at >= now() - interval '2 minutes'
+        AND EXISTS (SELECT 1 FROM order_items oi WHERE oi.order_id = o.id AND oi.product_id = ${productId})
+      ORDER BY o.created_at DESC LIMIT 1
+    `)) as unknown as Array<{ id: string }>;
+    if (recent) return { orderId: recent.id, duplicate: true };
+
     const input: CreateOrderInput = {
       mediaBuyerId,
       customerName: row.name,
-      customerPhoneHash: this.ordersService.hashPhone(row.phone),
+      customerPhoneHash: phoneHash,
       customerPhone: row.phone,
       customerAddress: row.address,
       deliveryAddress: row.address,
