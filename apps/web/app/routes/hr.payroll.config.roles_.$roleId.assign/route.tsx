@@ -87,7 +87,7 @@ export async function loader({ request, params }: LoaderFunctionArgs) {
     if (!payRole) throw redirect('/hr/payroll/config/roles');
 
     const usersPayload = usersRes.ok
-      ? (usersRes.data as { result?: { data?: { users?: Array<Record<string, unknown>>; total?: number } } })?.result?.data
+      ? (usersRes.data as { result?: { data?: { users?: Array<Record<string, unknown>>; pagination?: { total?: number } } } })?.result?.data
       : null;
     let staff: StaffRow[] = (usersPayload?.users ?? []).map((u) => ({
       id: String(u.id ?? ''),
@@ -104,7 +104,8 @@ export async function loader({ request, params }: LoaderFunctionArgs) {
       staff = staff.filter((s) => s.payRoleId && s.payRoleId !== roleId);
     }
 
-    const total = usersPayload?.total ?? 0;
+    // users.list reports its count in pagination.total (reading `total` left 0: no pager, no count).
+    const total = usersPayload?.pagination?.total ?? 0;
 
     let contractors: ContractorAssignRow[] = contractorsRes.ok
       ? (((contractorsRes.data as {
