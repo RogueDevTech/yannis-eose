@@ -396,7 +396,7 @@ function ColumnsReferenceGrid({ branches }: { branches: BranchInfo[] }) {
             <p className="text-sm text-app-fg leading-relaxed">{detailColumn.description}</p>
             <div className="rounded-md border border-app-border bg-app-hover/40 px-3 py-2 space-y-1.5">
               <p className="text-micro font-semibold uppercase tracking-wider text-app-fg-muted">
-                Header names — case &amp; spacing don&apos;t matter
+                Header names: case and spacing don&apos;t matter
               </p>
               <p className="text-xs text-app-fg-muted">
                 The matcher lowercases the column header and treats spaces or dashes as underscores.
@@ -415,7 +415,7 @@ function ColumnsReferenceGrid({ branches }: { branches: BranchInfo[] }) {
             {detailColumn.referenceGuide && detailColumn.referenceGuide.length > 0 ? (
               <div className="space-y-2">
                 <p className="text-mini font-semibold uppercase tracking-wider text-app-fg-muted">
-                  Full list — spreadsheet cell may use either column
+                  Full list: a cell may use either column
                 </p>
                 <ul className="flex flex-col gap-2">
                   {detailColumn.referenceGuide.map((row) => (
@@ -439,7 +439,7 @@ function ColumnsReferenceGrid({ branches }: { branches: BranchInfo[] }) {
                     detailColumn.header === 'additional_branches') &&
                   branches.length > 0 ? (
                     <span className="ml-1.5 text-micro font-normal normal-case tracking-normal text-app-fg-muted">
-                      — pulled from your branches
+                      from your branches
                     </span>
                   ) : null}
                 </p>
@@ -557,7 +557,7 @@ export function UsersImportModal({ open, onClose, onComplete }: UsersImportModal
       Name: 'Required. Min 2 characters.',
       Email: 'Required. Must be unique.',
       Role:
-        'Required. Pick a value from the Reference sheet — enum (CS_CLOSER) or label (Sales Closer) both work.',
+        'Required. Pick a value from the Reference sheet: enum (CS_CLOSER) or label (Sales Closer) both work.',
       Phone: 'Required. Nigerian number.',
       'Primary Branch':
         'Required. Use the branch CODE first; NAME also works. See Reference sheet for the full list.',
@@ -750,7 +750,7 @@ export function UsersImportModal({ open, onClose, onComplete }: UsersImportModal
         <div className="px-5 py-5 space-y-5">
           <div className="flex flex-wrap items-center justify-between gap-2 -mb-2">
             <p className="text-xs text-app-fg-muted">
-              New here? Grab the starter template — headers + sample rows + a Reference sheet of valid roles and branches.
+              New here? Grab the starter template: headers, sample rows and a Reference sheet of valid roles and branches.
             </p>
             <Button
               type="button"

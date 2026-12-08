@@ -510,7 +510,7 @@ export function ImportBulkData<
             <p className="text-mini font-semibold uppercase tracking-wider text-app-fg-muted">
               Expected columns
               <span className="ml-1.5 font-normal normal-case tracking-normal text-micro text-app-fg-muted">
-                — tap one for details · <span className="text-danger-500">*</span> required
+                Tap one for details. <span className="text-danger-500">*</span> required
               </span>
             </p>
             {referenceContent}
