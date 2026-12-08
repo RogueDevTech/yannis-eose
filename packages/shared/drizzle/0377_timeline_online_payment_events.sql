@@ -1,4 +1,4 @@
--- Migration 0376: Pay online timeline events (2026-12-08).
+-- Migration 0377 (renumbered from 0376, which #843 also used; idempotent): Pay online timeline events (2026-12-08).
 --
 -- PAYMENT_NOT_STARTED: the customer chose Pay online but no Paystack payment
 -- was started (no valid email, not a naira order, price to check, Paystack
