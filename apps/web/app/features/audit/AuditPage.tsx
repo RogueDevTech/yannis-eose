@@ -1236,7 +1236,7 @@ export function AuditPage({
       <PageHeader
         title="Audit Trail"
         mobileInlineActions
-        description="Complete history of all data changes. Every mutation is permanently recorded."
+        description="Every change in the app, who made it and when. Nothing here can be edited or deleted."
         actions={
           <PageHeaderMobileTools
             sheetTitle="Actions"

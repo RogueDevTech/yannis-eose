@@ -44,7 +44,7 @@ export function AuditLoadingShell({
       <PageHeader
         title="Audit Trail"
         mobileInlineActions
-        description="Immutable record of changes across the platform."
+        description="Every change in the app, who made it and when. Nothing here can be edited or deleted."
         actions={
           <PageHeaderMobileTools
             sheetTitle="Actions"
