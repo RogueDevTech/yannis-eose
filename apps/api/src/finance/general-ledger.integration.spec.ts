@@ -363,6 +363,37 @@ describe.skipIf(SKIP_IF_NO_DB)('General Ledger — Integration', () => {
     expect(await acctNet(acc.get('Discount Fees')!)).toBe(1000);
   });
 
+  it('paid online settlement: bank gets the full total, AR is credited, posts once', async () => {
+    const actor = await createTestUser(db as never, { role: 'FINANCE_OFFICER' });
+    await setSessionActor(pgClient, actor.id);
+    await seedFiscalYear();
+    // Real mapping code for the bank (BANK_PRIMARY = 1112); Debtors resolves by type.
+    const acc = await seedAccounts([
+      { code: 'Debtors', name: 'Debtors', rootType: 'ASSET', accountType: 'RECEIVABLE' },
+      { code: '1112', name: 'First Bank', rootType: 'ASSET', accountType: 'BANK' },
+    ]);
+    const [ord] = await db
+      .insert(schema.orders)
+      .values({
+        customerName: 'Paid Online',
+        customerPhoneHash: `h-${randomUUID()}`,
+        status: 'DELIVERED',
+        totalAmount: '45000',
+        deliveryFee: '2000',
+        deliveredAt: new Date(),
+        paymentMethod: 'PAY_ONLINE',
+        paymentStatus: 'PAID',
+      })
+      .returning({ id: schema.orders.id });
+
+    expect((await svc.postOnlinePaymentSettlement(ord!.id, { id: actor.id })).posted).toBe(true);
+    expect((await svc.postOnlinePaymentSettlement(ord!.id, { id: actor.id })).reason).toBe('already-posted');
+    // Clears the 45,000 receivable the sale raised at delivery.
+    expect(await acctNet(acc.get('Debtors')!)).toBe(-45000);
+    // Full total to the bank: no 3PL delivery fee netted, the 3PL collected no cash.
+    expect(await acctNet(acc.get('1112')!)).toBe(45000);
+  });
+
   // ── Phase 4: purchase receipt ────────────────────────────────────────────────
 
   it('purchase receipt debits Stock In Hand and credits Creditors', async () => {

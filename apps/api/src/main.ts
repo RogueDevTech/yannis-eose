@@ -28,7 +28,9 @@ import { RedisHealthService } from './database/redis-health.service';
 import { FailoverIoAdapter } from './events/failover-io.adapter';
 
 async function bootstrap() {
-  const app = await NestFactory.create(AppModule);
+  // rawBody: the Paystack webhook signature is an HMAC of the exact request
+  // bytes (req.rawBody); JSON parsing for every other route is unchanged.
+  const app = await NestFactory.create(AppModule, { rawBody: true });
   // Enable Nest's shutdown hooks so providers with OnModuleDestroy /
   // OnApplicationShutdown (DB pool, Redis client, sockets, schedulers) tear
   // down cleanly when the process receives SIGTERM/SIGINT. Without this,

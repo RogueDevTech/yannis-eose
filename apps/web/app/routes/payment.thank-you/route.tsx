@@ -1,9 +1,8 @@
 import type { LoaderFunctionArgs, MetaFunction } from '@remix-run/node';
 import { useSearchParams } from '@remix-run/react';
-import { Link } from '@remix-run/react';
 
 export const meta: MetaFunction = () => [
-  { title: 'Payment successful — Yannis EOSE' },
+  { title: 'Thank you' },
 ];
 
 export async function loader({ request }: LoaderFunctionArgs) {
@@ -13,6 +12,11 @@ export async function loader({ request }: LoaderFunctionArgs) {
 export default function PaymentThankYou() {
   const [searchParams] = useSearchParams();
   const orderId = searchParams.get('orderId');
+  // status=received: the order was taken but no online payment started
+  // (the customer pays on delivery). status=checking: Paystack could not be
+  // reached to confirm yet; the webhook settles it. Default: confirmed paid.
+  const status = searchParams.get('status');
+  const paid = status !== 'received' && status !== 'checking';
 
   return (
     <div className="min-h-screen flex items-center justify-center bg-app-canvas p-4">
@@ -22,21 +26,19 @@ export default function PaymentThankYou() {
             <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
           </svg>
         </div>
-        <h1 className="text-2xl font-bold text-app-fg mb-2">Payment successful</h1>
+        <h1 className="text-2xl font-bold text-app-fg mb-2">{paid ? 'Payment successful' : 'Order received'}</h1>
         <p className="text-app-fg-muted mb-6">
-          Thank you for your order. We have received your payment and will process your order shortly.
+          {paid
+            ? 'Thank you for your order. We have received your payment and will process your order shortly.'
+            : status === 'checking'
+              ? 'Thank you for your order. We are confirming your payment. Please do not pay again. Our team will call you to confirm.'
+              : 'Thank you for your order. You will pay when it is delivered. Our team will call you to confirm.'}
           {orderId && (
             <span className="block mt-2 text-sm font-mono text-app-fg-muted dark:text-app-fg-muted">
               Order reference: {orderId}
             </span>
           )}
         </p>
-        <Link
-          to="/"
-          className="inline-flex items-center justify-center rounded-lg bg-brand-600 px-4 py-2.5 text-sm font-medium text-white hover:bg-brand-700 focus:outline-none focus:ring-2 focus:ring-brand-500 focus:ring-offset-2 dark:focus:ring-offset-surface-900"
-        >
-          Return home
-        </Link>
       </div>
     </div>
   );
