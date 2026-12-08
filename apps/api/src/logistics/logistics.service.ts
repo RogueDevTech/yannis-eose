@@ -220,6 +220,13 @@ export async function syncRemittedToSourceTables(
   }
 }
 
+/**
+ * Unified Logistics list and counts: the `orders` leg. Funnel rows only (legacy
+ * follow-up rows kept in orders before follow_up_orders existed show once
+ * delivered). Cart and follow-up orders come from their own legs.
+ */
+const LOGISTICS_FUNNEL_LEG = sql` AND pipeline = 'funnel' AND (is_follow_up = false OR status IN ('DELIVERED', 'REMITTED'))`;
+
 @Injectable()
 export class LogisticsService implements OnModuleInit {
   private readonly logger = new Logger(LogisticsService.name);
@@ -1661,10 +1668,11 @@ export class LogisticsService implements OnModuleInit {
       ? sql` AND preferred_delivery_date IS NOT NULL AND preferred_delivery_date::date < CURRENT_DATE AND status NOT IN ('DELIVERED', 'REMITTED', 'RETURNED', 'RESTOCKED', 'WRITTEN_OFF')`
       : sql``;
 
-    // The orders table needs extra exclusion: skip DELETED-status and
-    // follow-up copies that haven't graduated (they live in follow_up_orders).
-    // But include graduated follow-ups (is_follow_up=true with DELIVERED/REMITTED).
-    const ordersExtraWhere = sql` AND (is_follow_up = false OR status IN ('DELIVERED', 'REMITTED'))`;
+    // The orders leg takes funnel rows only. Cart and follow-up orders (graduated
+    // ones too: since 0371/0372 they are the SAME row in orders and in their
+    // pipeline view) come from their own leg, so every order is listed once.
+    // Prod 2026-12-08: without the pipeline filter 2,589 orders were listed twice.
+    const ordersExtraWhere = LOGISTICS_FUNNEL_LEG;
 
     const unionQuery = sql`
       WITH unified AS (
@@ -1803,7 +1811,7 @@ export class LogisticsService implements OnModuleInit {
     ];
     const statusFilterSql = sql`status IN (${sql.join(logisticsStatuses.map((s) => sql`${s}`), sql`, `)})`;
 
-    const ordersExtraWhere = sql` AND (is_follow_up = false OR status IN ('DELIVERED', 'REMITTED'))`;
+    const ordersExtraWhere = LOGISTICS_FUNNEL_LEG;
 
     const query = sql`
       WITH unified AS (
