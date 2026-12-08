@@ -15,6 +15,7 @@ import {
   resolveComparePeriod,
   formatCompareValue,
   computeCompareChange,
+  compareTone,
   type CompareGranularity,
 } from '~/features/compare/compare-registry';
 
@@ -102,6 +103,7 @@ export async function loader({ request }: LoaderFunctionArgs) {
         bFormatted: formatCompareValue(b, m.kind),
         changeLabel: change.label,
         direction: change.direction,
+        tone: compareTone(m.key, change.direction),
         a,
         b,
         kind: m.kind,

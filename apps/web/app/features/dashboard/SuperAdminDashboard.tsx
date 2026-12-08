@@ -334,10 +334,10 @@ export function SuperAdminDashboard({ data, userName, filters }: SuperAdminDashb
         open={breakdownModal === 'heroRevenue'}
         onClose={() => setBreakdownModal(null)}
         title="Delivered revenue: Breakdown"
-        description="DELIVERED + REMITTED order value, by created date in the selected period. Includes marketing funnel (edge-form/import) and cart graduated only."
+        description="Value of Delivered and Remitted orders created in these dates. Form and imported orders, plus cart orders that were delivered."
         lines={[
-          { label: 'Funnel (edge-form / import)', value: fmt(marketingSafe.funnelRevenue) },
-          { label: 'Cart graduated', value: fmt(marketingSafe.cartRevenue) },
+          { label: 'Form and imported orders', value: fmt(marketingSafe.funnelRevenue) },
+          { label: 'Cart orders (delivered)', value: fmt(marketingSafe.cartRevenue) },
           { label: 'Total', value: fmt(marketingSafe.deliveredRevenue), bold: true },
         ]}
       />
@@ -345,7 +345,7 @@ export function SuperAdminDashboard({ data, userName, filters }: SuperAdminDashb
         open={breakdownModal === 'heroAdSpend'}
         onClose={() => setBreakdownModal(null)}
         title="Ad spend: Breakdown"
-        description="The hero tile shows approved AD_SPEND only. That approved amount is the denominator for ROAS."
+        description="Only approved ad spend counts here. ROAS divides delivered revenue by this amount."
         lines={[
           { label: 'Approved (ROAS basis)', value: fmt(marketingSafe.approvedSpend) },
           { label: 'Pending (unapproved)', value: fmt(marketingSafe.pendingSpend), muted: true },
@@ -583,7 +583,7 @@ export function SuperAdminDashboard({ data, userName, filters }: SuperAdminDashb
                 title="Marketing Total: Breakdown"
                 description="Funnel orders from marketing forms only. Excludes offline, follow-up, and cart orders."
                 lines={[
-                  { label: 'Form orders (edge-form)', value: ordersTotal },
+                  { label: 'Form orders', value: ordersTotal },
                 ]}
               />
             </div>

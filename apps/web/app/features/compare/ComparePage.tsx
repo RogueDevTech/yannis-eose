@@ -28,6 +28,8 @@ export interface CompareRow {
   bFormatted: string;
   changeLabel: string;
   direction: 'up' | 'down' | 'flat';
+  /** Colour: a rise in a cost is bad (red), a rise in revenue good (green). */
+  tone: 'good' | 'bad' | 'flat';
   /** Raw values + relative magnitude — used to rank the highlights strip. */
   a: number;
   b: number;
@@ -69,9 +71,9 @@ const TOOLTIP_CONTENT_STYLE = {
 const TOOLTIP_LABEL_STYLE = { color: 'rgb(var(--app-fg))', fontWeight: 600, marginBottom: '2px', fontSize: '12px' } as const;
 const TOOLTIP_ITEM_STYLE = { color: 'rgb(var(--app-fg-muted))', padding: 0, fontSize: '12px' } as const;
 
-const toneClass: Record<CompareRow['direction'], string> = {
-  up: 'text-success-600 dark:text-success-400',
-  down: 'text-danger-600 dark:text-danger-400',
+const toneClass: Record<CompareRow['tone'], string> = {
+  good: 'text-success-600 dark:text-success-400',
+  bad: 'text-danger-600 dark:text-danger-400',
   flat: 'text-app-fg-muted',
 };
 
@@ -200,7 +202,7 @@ export function ComparePage({
                 plainValue: true,
                 value: (
                   <span className="flex flex-col leading-tight">
-                    <span className={`inline-flex items-center gap-1 text-lg md:text-xl font-bold tabular-nums ${toneClass[h.direction]}`}>
+                    <span className={`inline-flex items-center gap-1 text-lg md:text-xl font-bold tabular-nums ${toneClass[h.tone]}`}>
                       {h.direction === 'up' ? '↑' : h.direction === 'down' ? '↓' : ''}
                       {h.changeLabel}
                     </span>
@@ -259,7 +261,7 @@ export function ComparePage({
                 <li key={r.label} className="rounded-lg border border-app-border bg-app-elevated p-3">
                   <div className="flex items-start justify-between gap-2">
                     <span className="text-sm font-medium text-app-fg">{r.label}</span>
-                    <span className={`text-sm font-semibold tabular-nums ${toneClass[r.direction]}`}>
+                    <span className={`text-sm font-semibold tabular-nums ${toneClass[r.tone]}`}>
                       {r.changeLabel}
                     </span>
                   </div>
@@ -294,7 +296,7 @@ export function ComparePage({
                       <td className={td}>{r.label}</td>
                       <td className={`${tdRight} text-app-fg`}>{r.aFormatted}</td>
                       <td className={`${tdRight} text-app-fg-muted`}>{r.bFormatted}</td>
-                      <td className={`${tdRight} ${toneClass[r.direction]}`}>{r.changeLabel}</td>
+                      <td className={`${tdRight} ${toneClass[r.tone]}`}>{r.changeLabel}</td>
                     </tr>
                   ))}
                 </tbody>

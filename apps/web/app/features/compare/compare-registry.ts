@@ -865,6 +865,24 @@ export function formatCompareValue(value: number, kind: CompareMetricKind): stri
   return value.toLocaleString();
 }
 
+/**
+ * Is a rise good, bad or neither? Costs and problems going up are bad (red); spend and
+ * funding going up are neither (grey): more spend is a choice, not a result. Everything
+ * else going up is good (green). Keyed by metric key, shared by every compare source.
+ */
+const LOWER_IS_BETTER = new Set([
+  'cpa', 'landedCost', 'deliveryFee', 'deliveryFees', 'otherExpenses', 'abandonedCarts',
+  'unprocessed', 'pending', 'pendingCount', 'pendingRemittance', 'disputedCount',
+  'fundingDisputed', 'totalDisputed', 'resubmissions',
+]);
+const NEUTRAL = new Set(['adSpend', 'totalSpend', 'approvedSpend', 'pendingSpend', 'fundingSent', 'totalSent', 'sentCount']);
+
+export function compareTone(key: string, direction: 'up' | 'down' | 'flat'): 'good' | 'bad' | 'flat' {
+  if (direction === 'flat' || NEUTRAL.has(key)) return 'flat';
+  const rose = direction === 'up';
+  return rose !== LOWER_IS_BETTER.has(key) ? 'good' : 'bad';
+}
+
 /** Change label + direction between two values for a metric kind. */
 export function computeCompareChange(
   now: number,
