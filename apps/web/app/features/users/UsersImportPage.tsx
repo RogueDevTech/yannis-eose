@@ -61,6 +61,9 @@ function normalizePhoneFromSheet(raw: string): string {
     }
   }
   if (/^234\d{10}$/.test(v)) v = `+${v}`;
+  // Spreadsheets store 08031234567 as the number 8031234567. Ten digits starting 7, 8 or 9
+  // can only be a Nigerian mobile with its leading 0 dropped (other countries' are 9 digits).
+  if (/^[789]\d{9}$/.test(v)) v = `0${v}`;
   return v;
 }
 
@@ -104,7 +107,7 @@ export function UsersImportPage({ branches }: UsersImportPageProps) {
       {
         header: 'Phone',
         headerClassName: 'min-w-[9rem]',
-        errorTokens: ['phone must be'],
+        errorTokens: ['phone number', 'phone was corrupted'],
         errorLabel: 'Phone',
         getDisplayValue: (row) => row.phone,
         renderCell: ({ row, disabled, errored, patch }) => (
