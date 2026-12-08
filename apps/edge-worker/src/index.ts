@@ -922,6 +922,8 @@ function getFormStyles(accentColor: string): string {
     .yannis-form-card .msg-near-btn{margin:0 0 .75rem;font-weight:600}
     .yannis-form-card .hidden{display:none}
     .yannis-form-card .required{color:#dc2626;font-weight:700}
+    .yannis-form-card .pay-fee-note{font-size:.8125rem;color:#6b7280;margin:-.25rem 0 1rem}
+    .yannis-form-card .pay-fee-note.hidden{display:none}
     .yannis-form-card .field-error{color:#dc2626;font-size:.75rem;margin:-0.75rem 0 .75rem;display:block}
     .yannis-form-card input.input-error,.yannis-form-card textarea.input-error,.yannis-form-card select.input-error{border-color:#dc2626}
     .yannis-form-card .yd.input-error .yd-trigger{border:2px solid #dc2626;background:#fef2f2;box-shadow:0 0 0 3px rgba(220,38,38,.15)}
@@ -2126,7 +2128,9 @@ function getFormScript(
       if (pmSelect) {
         var emailWrap = document.getElementById('customerEmailWrap');
         var emailInput = document.getElementById('customerEmail');
+        var feeNote = document.getElementById('payOnlineFeeNote');
         function togglePaymentEmail() {
+          if (feeNote) feeNote.classList.toggle('hidden', pmSelect.value !== 'PAY_ONLINE');
           if (!emailInput) return;
           var standaloneEmail = form.dataset.showCustomerEmail === 'true';
           var requireStandalone = form.dataset.requireCustomerEmail === 'true';
@@ -2985,10 +2989,19 @@ function renderStandardField(
       ${showStandaloneEmail ? '' : `<div id="customerEmailWrap" class="hidden">
         <label for="customerEmail">${escapeHtml(emailLabel)} (to pay online) <span class="required">*</span></label>
         <input id="customerEmail" name="customerEmail" type="text" inputmode="email" autocomplete="email" autocapitalize="off" spellcheck="false" placeholder="your@email.com">
-      </div>`}`;
+      </div>`}
+      <p id="payOnlineFeeNote" class="pay-fee-note hidden">${PAY_ONLINE_FEE_NOTE}</p>`;
     }
   }
 }
+
+/**
+ * Shown under Payment Method when Pay online is chosen: the customer pays
+ * Paystack's charge on top of the order (owner 2026-12-08). Same numbers as
+ * PAYSTACK_FEE in apps/api/src/payments/online-payment.ts.
+ */
+export const PAY_ONLINE_FEE_NOTE =
+  'A small Paystack charge (1.5% + ₦100, at most ₦2,000) is added when you pay online.';
 
 type CampaignCustomField = NonNullable<NonNullable<CampaignConfig['formConfig']>['customFields']>[number];
 
