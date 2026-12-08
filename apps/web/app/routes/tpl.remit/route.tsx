@@ -123,15 +123,22 @@ export async function action({ request }: ActionFunctionArgs) {
       return json({ error: 'Upload at least one payment receipt' }, { status: 400 });
     }
 
+    const skipDuplicateWarning = formData.get('skipDuplicateWarning')?.toString() === 'true';
     const res = await apiRequest<unknown>('/trpc/logistics.createDeliveryRemittance', {
       method: 'POST',
       cookie,
-      body: { orderIds, receiptUrls },
+      body: { orderIds, receiptUrls, skipDuplicateWarning },
     });
 
     if (!res.ok) {
       const err = extractApiErrorMessage(res.data, 'Failed to submit delivery remittance');
       return json({ error: err }, { status: safeStatus(res.status) });
+    }
+    // Same customer + product already remitted this month: the API creates nothing and returns
+    // warnings. Show them (the partner can submit anyway) instead of a false "submitted".
+    const resData = (res.data as { result?: { data?: { duplicateWarnings?: unknown[] } } })?.result?.data;
+    if (Array.isArray(resData?.duplicateWarnings) && resData.duplicateWarnings.length > 0) {
+      return json({ duplicateWarnings: resData.duplicateWarnings });
     }
     return json({ success: true });
   }

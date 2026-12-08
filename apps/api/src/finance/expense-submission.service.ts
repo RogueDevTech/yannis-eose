@@ -15,6 +15,7 @@ import { DRIZZLE } from '../database/database.module';
 import { withActor } from '../common/db/with-actor';
 import { assertGroupInScope } from '../common/db/assert-entity-in-scope';
 import { GeneralLedgerService, type PostVoucherLine } from './general-ledger.service';
+import { nigeriaToday } from '../common/utils/date-range';
 
 type Drizzle = PostgresJsDatabase<typeof schema>;
 type Tx = Parameters<Parameters<Drizzle['transaction']>[0]>[0];
@@ -90,19 +91,21 @@ export class ExpenseSubmissionService {
       }
 
       // Build the GL posting: Dr [coded account] / Cr Creditors.
-      const today = new Date().toISOString().slice(0, 10);
+      // Nigeria's calendar day (the UTC day is still yesterday until 1 am).
+      const today = nigeriaToday();
       const lines: PostVoucherLine[] = [
         {
           accountId: input.glAccountId,
           debit: amount,
           credit: 0,
-          remarks: `Vendor expense: ${expense.vendorName} — ${expense.description}`,
+          remarks: `Vendor expense: ${expense.vendorName}, ${expense.description}`,
         },
         {
           accountId: creditorsAcct.id,
           debit: 0,
           credit: amount,
-          remarks: `Vendor expense: ${expense.vendorName}`,
+          // The party for AP aging: the vendor, like supplier postings (not 'Vendor expense: X').
+          remarks: expense.vendorName,
         },
       ];
 
@@ -112,7 +115,7 @@ export class ExpenseSubmissionService {
         .values({
           groupId,
           postingDate: today,
-          description: `Vendor expense: ${expense.vendorName} — ${expense.description}`,
+          description: `Vendor expense: ${expense.vendorName}, ${expense.description}`,
           totalDebit: sql`${amount}::numeric`,
           totalCredit: sql`${amount}::numeric`,
           status: 'POSTED',

@@ -3,6 +3,8 @@ import { defer, json } from '@remix-run/node';
 import { useLoaderData } from '@remix-run/react';
 import { apiRequest, getSessionCookie, requirePermissionOrRoles, parsePerPage } from '~/lib/api.server';
 import { extractApiErrorMessage } from '~/lib/api-error';
+import { isAdminLevel } from '~/lib/rbac';
+import { canonicalPermissionCode } from '~/lib/permission-codes';
 import { cachedClientLoader } from '~/lib/loader-cache';
 import { CachedAwait } from '~/components/ui/cached-await';
 import { ExpenseSubmissionsLoadingShell } from '~/features/accounting/AccountingDeferredLoadingShells';
@@ -29,7 +31,7 @@ const EMPTY: ListResponse = {
 };
 
 export async function loader({ request }: LoaderFunctionArgs) {
-  await requirePermissionOrRoles(request, {
+  const user = await requirePermissionOrRoles(request, {
     roles: ['SUPER_ADMIN', 'ADMIN', 'FINANCE_OFFICER', 'HEAD_OF_CS', 'HEAD_OF_MARKETING', 'HEAD_OF_LOGISTICS', 'HR_MANAGER'],
     permission: 'accounting.read',
   });
@@ -39,7 +41,12 @@ export async function loader({ request }: LoaderFunctionArgs) {
   const { perPage } = parsePerPage(url.searchParams, { defaultPerPage: 50 });
   const status = url.searchParams.get('status') || undefined;
 
-  const shell = { canWrite: true };
+  // Approve / Reject call generalLedger.approveExpense / rejectExpense, gated by accounting.write.
+  // This was hard-coded to true, so every head who can open the page (and submit) saw Approve and
+  // Reject on their own expenses.
+  const userPerms = (user?.permissions ?? []).map((p) => canonicalPermissionCode(p));
+  const canWrite = isAdminLevel(user) || userPerms.includes(canonicalPermissionCode('accounting.write'));
+  const shell = { canWrite };
 
   const pageData = (async () => {
     const [expensesRes, accountsRes] = await Promise.all([

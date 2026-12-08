@@ -41,6 +41,7 @@ import {
   getAuditDescriptionPieces,
   type AuditDescriptionPiece,
 } from './audit-entry-summary';
+import { useBranchNames } from './use-branch-names';
 
 // ── Polling config ───────────────────────────────────────────────
 const POLL_INTERVAL_MS = 20_000;  // 20 seconds
@@ -306,6 +307,7 @@ function formatValue(
   actorNames: ActorMap,
   asOf: string,
   permissionNames: PermissionNameMap,
+  branchNames: Record<string, string> = {},
 ): string {
   if (val === null || val === undefined) return '-';
   if (typeof val === 'boolean') return val ? 'Yes' : 'No';
@@ -322,6 +324,11 @@ function formatValue(
 
   if (isUUID(val) && (key === 'permission_id' || key === 'permissionId')) {
     return permissionNames[strVal] ?? `${strVal.slice(0, 8)}...`;
+  }
+
+  // Branch references show the branch name, not a cut-off id.
+  if (isUUID(val) && /branch_?id$/i.test(key) && branchNames[strVal]) {
+    return branchNames[strVal];
   }
 
   // UUID fields that reference users — resolve to name AS OF the audit row's timestamp.
@@ -391,9 +398,8 @@ function UnknownActorModal({
           <p className="text-sm text-app-fg-muted">
             {changedBy === EDGE_FORM_ACTOR_ID ? (
               <>
-                <strong>Edge Form</strong>: This change was performed by the sales form hosted on the Cloudflare Edge.
-                Orders created via the Edge form are captured without a logged-in user; the audit trail uses this reserved
-                actor ID to distinguish them from other system actions (e.g. scheduled jobs, migrations).
+                <strong>Sales form</strong>: this change came from a customer submitting a sales form. Nobody was
+                signed in, so it is recorded as the sales form, not as a person or the system.
               </>
             ) : (
               <>
@@ -749,6 +755,7 @@ function DetailModal({
   onUnknownActorClick?: (changedBy: string | null, displayName: string) => void;
   onPreviewImage?: (url: string) => void;
 }) {
+  const branchNames = useBranchNames();
   const fieldRows = useMemo(
     () =>
       Object.entries(entry.data)
@@ -770,7 +777,7 @@ function DetailModal({
         <div className="flex items-center justify-between px-6 py-4 border-b border-app-border shrink-0">
           <div>
             <h3 className="text-lg font-semibold text-app-fg">
-              Record Detail
+              Record detail
             </h3>
             <p className="text-sm text-app-fg mt-1 max-w-xl leading-snug">
               {generateAuditDescription(entry, actorNames, locationNames, permissionNames)}
@@ -793,7 +800,7 @@ function DetailModal({
         <div className="px-6 py-3 bg-app-hover border-b border-app-border shrink-0">
           <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 text-sm">
             <div>
-              <span className="text-app-fg-muted">Changed By</span>
+              <span className="text-app-fg-muted">Changed by</span>
               {actorKnown && entry.changedBy ? (
                 <Link
                   to={`/hr/users/${entry.changedBy}`}
@@ -821,15 +828,18 @@ function DetailModal({
               )}
             </div>
             <div>
-              <span className="text-app-fg-muted">Valid From</span>
+              {/* valid_from never moves on update: it is when the record was created.
+                  valid_to is when this version was replaced, i.e. when the change happened
+                  (the same time the list shows). */}
+              <span className="text-app-fg-muted">Record created</span>
               <p className="text-app-fg text-xs mt-0.5">
                 {formatDate(entry.validFrom)}
               </p>
             </div>
             <div>
-              <span className="text-app-fg-muted">Valid To</span>
+              <span className="text-app-fg-muted">Changed</span>
               <p className="text-app-fg text-xs mt-0.5">
-                {entry.validTo ? formatDate(entry.validTo) : 'Current'}
+                {entry.validTo ? formatDate(entry.validTo) : 'Current version'}
               </p>
             </div>
           </div>
@@ -867,7 +877,7 @@ function DetailModal({
                         />
                       </div>
                     ) : (
-                      formatValue(r.key, r.value, actorNames, asOf, permissionNames)
+                      formatValue(r.key, r.value, actorNames, asOf, permissionNames, branchNames)
                     )}
                   </div>
                 ),
@@ -948,6 +958,7 @@ function TimeTravelPanel({
   permissionNames: PermissionNameMap;
   onPreviewImage?: (url: string) => void;
 }) {
+  const branchNames = useBranchNames();
   const fetcher = useFetcher();
   const [ttTable, setTtTable] = useState(AUDITABLE_TABLES[0] ?? '');
   const [ttRecordId, setTtRecordId] = useState('');
@@ -1053,7 +1064,7 @@ function TimeTravelPanel({
                         />
                       </div>
                     ) : (
-                      formatValue(r.key, r.value, actorNames, ttAsOf, permissionNames)
+                      formatValue(r.key, r.value, actorNames, ttAsOf, permissionNames, branchNames)
                     )}
                   </div>
                 ),
@@ -1235,7 +1246,7 @@ export function AuditPage({
       <PageHeader
         title="Audit Trail"
         mobileInlineActions
-        description="Complete history of all data changes. Every mutation is permanently recorded."
+        description="Every change in the app, who made it and when. Nothing here can be edited or deleted."
         actions={
           <PageHeaderMobileTools
             sheetTitle="Actions"
@@ -1271,10 +1282,10 @@ export function AuditPage({
                   <SearchableSelect
                     value={filters.tableName}
                     onChange={(v) => updateFilter('tableName', v)}
-                    placeholder="All Tables"
+                    placeholder="All tables"
                     searchPlaceholder="Search tables..."
                     options={[
-                      { value: '', label: 'All Tables' },
+                      { value: '', label: 'All tables' },
                       ...AUDITABLE_TABLES.map((t) => ({ value: t, label: formatAuditTableName(t) })),
                     ]}
                     wrapperClassName="w-full"
@@ -1287,7 +1298,7 @@ export function AuditPage({
                       id="audit-actor-filter-mobile"
                       value={filters.actorId}
                       onChange={(v) => updateFilter('actorId', v)}
-                      placeholder="All Users"
+                      placeholder="All users"
                       searchPlaceholder="Search users…"
                       options={actorPickerOptions}
                       wrapperClassName="w-full"
@@ -1374,10 +1385,10 @@ export function AuditPage({
             <SearchableSelect
               value={filters.tableName}
               onChange={(v) => updateFilter('tableName', v)}
-              placeholder="All Tables"
+              placeholder="All tables"
               searchPlaceholder="Search tables..."
               options={[
-                { value: '', label: 'All Tables' },
+                { value: '', label: 'All tables' },
                 ...AUDITABLE_TABLES.map((t) => ({ value: t, label: formatAuditTableName(t) })),
               ]}
               wrapperClassName="w-full sm:w-56"
@@ -1387,7 +1398,7 @@ export function AuditPage({
                 id="audit-actor-filter"
                 value={filters.actorId}
                 onChange={(v) => updateFilter('actorId', v)}
-                placeholder="All Users"
+                placeholder="All users"
                 searchPlaceholder="Search users…"
                 options={actorPickerOptions}
                 wrapperClassName="w-full sm:w-72"
@@ -1416,7 +1427,7 @@ export function AuditPage({
       <LocalExportModal
         open={showExportModal}
         onClose={() => setShowExportModal(false)}
-        title="Export Audit Log"
+        title="Export audit log"
         description="Choose format and columns for the current audit rows."
         filenamePrefix="audit-log"
         rows={rows.map((entry) => ({

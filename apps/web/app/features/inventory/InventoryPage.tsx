@@ -1,6 +1,6 @@
 import { ReservationHoldersModal } from './ReservationHoldersModal';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Link, useFetcher, useSearchParams } from '@remix-run/react';
+import { Link, useFetcher, useLocation, useSearchParams } from '@remix-run/react';
 import { useCloseOnFetcherSuccess } from '~/hooks/useCloseOnFetcherSuccess';
 import { isOptimisticId } from '~/lib/optimistic';
 import { ExportModal } from '~/components/ui/export-modal';
@@ -234,6 +234,8 @@ export function InventoryPage(props: InventoryStreamData) {
   // `levelsProductFilter` empty string = no filter (backend default).
   type LevelsSort = 'default' | 'lowestAvailable' | 'highestAvailable';
   const [searchParams, setSearchParams] = useSearchParams();
+  // The stock detail page lives under /admin, which redirects 3PL users home: no View link in the 3PL portal.
+  const canOpenLevelDetail = !useLocation().pathname.startsWith('/tpl');
 
   const updateLevelsParam = (key: 'productId' | 'locationId' | 'providerId' | 'shipmentId' | 'sort' | 'search', value: string) => {
     setSearchParams((prev) => {
@@ -637,7 +639,7 @@ export function InventoryPage(props: InventoryStreamData) {
         const isOptimistic = isOptimisticId(level.id);
         return (
           <div className="inline-flex items-center justify-end gap-1.5">
-            {isOptimistic ? (
+            {!canOpenLevelDetail ? null : isOptimistic ? (
               <TableActionButton inert variant="primary">View</TableActionButton>
             ) : (
               <TableActionButton to={`/admin/inventory/${level.id}`} prefetch="intent" variant="primary">
@@ -1397,7 +1399,7 @@ export function InventoryPage(props: InventoryStreamData) {
 
           {/* Actions */}
           <div className="flex items-center gap-2 pt-2 border-t border-app-border">
-            {!isEmptyLocationRow(peekLevel.id) && (
+            {canOpenLevelDetail && !isEmptyLocationRow(peekLevel.id) && (
               <Link
                 to={`/admin/inventory/${peekLevel.id}`}
                 prefetch="intent"
@@ -1838,7 +1840,7 @@ function TransfersTab({
         loading={routeLoaderBusy}
         loadingVariant="overlay"
         emptyTitle="No transfers yet"
-        emptyDescription="Record and manage transfers from Admin → Transfers."
+        emptyDescription="Stock moved between locations shows here."
         withCard={false}
         className="overflow-hidden rounded-xl border border-app-border"
       />

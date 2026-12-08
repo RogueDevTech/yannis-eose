@@ -14,6 +14,7 @@ import { getNotificationLink, getNotificationAction, formatNotificationTime, for
 import { clearLoaderCache } from '~/lib/loader-cache';
 import { useNotificationsState } from '~/contexts/notifications-state';
 import { viewableCountryCodes } from '~/lib/offer-currency-scope';
+import { formatRole } from '~/features/users/types';
 interface Notification {
   id: string;
   type: string;
@@ -1850,9 +1851,3 @@ function HeaderCountrySwitcher({
   );
 }
 
-function formatRole(role: string): string {
-  return role
-    .split('_')
-    .map((w) => w.charAt(0) + w.slice(1).toLowerCase())
-    .join(' ');
-}

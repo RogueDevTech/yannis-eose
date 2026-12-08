@@ -879,7 +879,7 @@ export function FormsPage({
                   </code>
                 </div>
                 <p className="text-xs text-app-fg-muted mt-1">
-                  Inject the form into any page via Shadow DOM — isolated from parent styles.
+                  Add the form to any page. Your page's styles cannot change how it looks.
                 </p>
               </div>
             </div>

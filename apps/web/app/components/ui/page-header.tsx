@@ -14,6 +14,7 @@
  */
 
 import { Link } from '@remix-run/react';
+import { TutorialHint } from './tutorial-hint';
 
 interface PageHeaderProps {
   /** Page title. Usually a string; accepts a node so loading shells can pass a
@@ -69,7 +70,8 @@ export function PageHeader({
           mobileInlineActions && actions ? 'relative' : '',
         ].join(' ')}
       >
-        <div className="min-w-0 w-full md:flex-1">
+        {/* md:min-w-[12rem]: a long actions row wraps instead of squeezing the title to nothing. */}
+        <div className="min-w-0 w-full md:flex-1 md:min-w-[12rem]">
           <div className="flex items-center gap-2 min-w-0">
             {backTo && (
               <Link
@@ -83,7 +85,8 @@ export function PageHeader({
                 </svg>
               </Link>
             )}
-            <h1 className="min-w-0 flex-1 text-xl font-bold text-app-fg md:truncate">{title}</h1>
+            <h1 className="min-w-0 text-xl font-bold text-app-fg md:truncate">{title}</h1>
+            <TutorialHint />
           </div>
           {description && (
             // CEO directive 2026-05-19: hide page-description on mobile across
@@ -102,8 +105,8 @@ export function PageHeader({
               // width; visible Actions live in MobileDateFilterRow. Desktop uses
               // the normal right-side actions row.
               mobileInlineActions
-                ? 'absolute right-0 top-0 flex shrink-0 items-center justify-end md:static md:flex md:flex-wrap md:gap-2 md:justify-end'
-                : 'flex flex-wrap items-center gap-2 md:shrink-0 md:justify-end',
+                ? 'absolute right-0 top-0 flex shrink-0 items-center justify-end md:static md:flex md:min-w-0 md:shrink md:flex-wrap md:gap-2 md:justify-end'
+                : 'flex flex-wrap items-center gap-2 md:min-w-0 md:shrink md:justify-end',
             ].join(' ')}
           >
             {actions}

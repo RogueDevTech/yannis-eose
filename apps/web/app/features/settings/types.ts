@@ -1,6 +1,7 @@
 export const ROLE_LABELS: Record<string, string> = {
   SUPER_ADMIN: 'Super Admin',
   ADMIN: 'Admin',
+  BRANCH_ADMIN: 'Branch Admin',
   HEAD_OF_MARKETING: 'Head of Marketing',
   MEDIA_BUYER: 'Media Buyer',
   HEAD_OF_CS: 'Head of CS',

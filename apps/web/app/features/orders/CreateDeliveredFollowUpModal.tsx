@@ -293,7 +293,7 @@ export function CreateDeliveredFollowUpModal({
                 label="Gender"
                 value={customerGender}
                 onChange={(e) => setCustomerGender(e.target.value as 'male' | 'female' | '')}
-                placeholder="—"
+                placeholder="Optional"
                 options={[
                   { value: 'male', label: 'Male' },
                   { value: 'female', label: 'Female' },

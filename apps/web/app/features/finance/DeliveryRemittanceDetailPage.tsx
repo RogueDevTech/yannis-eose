@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Link, useFetcher, useLocation, useNavigate } from '@remix-run/react';
+import { Link, useFetcher, useLocation, useNavigate, useRevalidator } from '@remix-run/react';
+import { invalidateCachedLoader } from '~/lib/loader-cache';
+import { useCloseOnFetcherSuccess } from '~/hooks/useCloseOnFetcherSuccess';
 import { generateInvoicePdf } from '~/lib/invoice-pdf';
 import { InvoicePreviewModal } from '~/components/ui/invoice-preview-modal';
 import { ReceiptPreviewModal } from '~/components/ui/receipt-preview-modal';
@@ -65,6 +67,16 @@ export function DeliveryRemittanceDetailPage({
   useFetcherToast(fetcher.data, {
     successMessage: disputeMode ? 'Remittance disputed' : 'Remittance marked as received',
   });
+
+  // The route's clientLoader is cached (stale-while-revalidate): after Received / dispute the
+  // post-action revalidation served the cached batch, so the page kept showing Pending with both
+  // buttons. Bust the entry and refetch, as AttendancePage does.
+  const revalidator = useRevalidator();
+  useCloseOnFetcherSuccess(fetcher, () => {
+    invalidateCachedLoader(location.pathname);
+    invalidateCachedLoader('/admin/finance/delivery-remittances');
+    revalidator.revalidate();
+  }, { revalidateOnIdle: false });
 
   const actionError = fetcher.data?.error;
   useEffect(() => {

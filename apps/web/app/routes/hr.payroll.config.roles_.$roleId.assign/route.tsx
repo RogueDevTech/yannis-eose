@@ -56,9 +56,11 @@ export async function loader({ request, params }: LoaderFunctionArgs) {
   const people: 'staff' | 'contractors' = peopleParam === 'contractors' ? 'contractors' : 'staff';
 
   const pageData = (async () => {
+    // The pay-role status filter is applied here, not by users.list: load everyone (up to
+    // 1000) when it is on, so it sees every page, then page the filtered rows below.
     const usersInput: Record<string, unknown> = {
-      page,
-      limit: PAGE_SIZE,
+      page: assignStatus ? 1 : page,
+      limit: assignStatus ? 1000 : PAGE_SIZE,
       sortBy: 'name',
       sortOrder: 'asc',
       companyWideUserList: true,
@@ -87,7 +89,7 @@ export async function loader({ request, params }: LoaderFunctionArgs) {
     if (!payRole) throw redirect('/hr/payroll/config/roles');
 
     const usersPayload = usersRes.ok
-      ? (usersRes.data as { result?: { data?: { users?: Array<Record<string, unknown>>; total?: number } } })?.result?.data
+      ? (usersRes.data as { result?: { data?: { users?: Array<Record<string, unknown>>; pagination?: { total?: number } } } })?.result?.data
       : null;
     let staff: StaffRow[] = (usersPayload?.users ?? []).map((u) => ({
       id: String(u.id ?? ''),
@@ -104,7 +106,12 @@ export async function loader({ request, params }: LoaderFunctionArgs) {
       staff = staff.filter((s) => s.payRoleId && s.payRoleId !== roleId);
     }
 
-    const total = usersPayload?.total ?? 0;
+    // users.list reports its count in pagination.total (reading `total` left 0: no pager, no count).
+    let total = usersPayload?.pagination?.total ?? 0;
+    if (assignStatus) {
+      total = staff.length;
+      staff = staff.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
+    }
 
     let contractors: ContractorAssignRow[] = contractorsRes.ok
       ? (((contractorsRes.data as {

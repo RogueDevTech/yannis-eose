@@ -4,6 +4,7 @@
  */
 import { EDGE_FORM_ACTOR_ID } from '@yannis/shared';
 import { formatNaira } from '~/lib/format-amount';
+import { ROLE_LABELS } from '~/features/settings/types';
 import type { ActorMap, AuditEntry, PermissionNameMap } from './types';
 
 /** Read the first present field from history payloads (snake_case vs camelCase). */
@@ -78,22 +79,8 @@ export function formatAuditTableName(name: string): string {
   return AUDIT_TABLE_LABELS[name] ?? name.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
 }
 
-/** Role chips in summaries — mirror AuditPage structured display. */
-export const ROLE_LABELS: Record<string, string> = {
-  SUPER_ADMIN: 'Super Admin',
-  ADMIN: 'Admin',
-  HEAD_OF_MARKETING: 'Head of Marketing',
-  MEDIA_BUYER: 'Media Buyer',
-  HEAD_OF_CS: 'Head of CS',
-  CS_CLOSER: 'Sales Closer',
-  FINANCE_OFFICER: 'Finance Officer',
-  ACCOUNTANT: 'Accountant',
-  HEAD_OF_LOGISTICS: 'Head of Logistics',
-  STOCK_MANAGER: 'Stock Manager',
-  TPL_MANAGER: '3PL Manager',
-  TPL_RIDER: '3PL Rider',
-  HR_MANAGER: 'HR Manager',
-};
+/** Role names in summaries: the app's one list (settings/types). */
+export { ROLE_LABELS };
 
 export const STATUS_LABELS: Record<string, string> = {
   ACTIVE: 'Active',

@@ -110,6 +110,8 @@ export interface PayrollBatch {
   id: string;
   /** Null for null-scope batches (scopeType CONTRACTORS / ALL). */
   branchId: string | null;
+  /** Set by listMonthlyPayrolls (joined from branches). */
+  branchName?: string | null;
   periodMonth: string;
   /** Null for null-scope batches (scopeType CONTRACTORS / ALL). */
   department: PayrollDepartment | null;

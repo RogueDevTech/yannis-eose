@@ -1,0 +1,117 @@
+// 39: Stock sent back by a partner (3PL Manager sends, Head of Logistics confirms).
+// The Head of Logistics' "Logistics remittances" page (/admin/logistics/remittances) is Stock
+// Transfer Confirmations: stock a delivery partner sends back to a warehouse, confirmed on arrival.
+// (Cash remittances are Finance's: video 41.) Part 1: the 3PL Manager's Remit page, Stock transfer
+// to warehouse, with the waybill (scripts/demo-videos/assets/demo-waybill.png, marked DEMO).
+// Part 2: the Head of Logistics confirms it. Mock data only.
+import { fileURLToPath } from 'node:url'
+import { sleep } from '../lib.mjs'
+import { skipOnboarding, clearPhonePrompts } from './common.mjs'
+
+const TPL = 'tpl.osun@yannis.demo'
+const HOL = 'hol@yannis.demo'
+const WAYBILL = fileURLToPath(new URL('../assets/demo-waybill.png', import.meta.url))
+const vis = (loc) => loc.filter({ visible: true }).first()
+
+async function open(s, email, path, { phone = false } = {}) {
+  const { page } = s
+  await s.signIn(email)
+  if (!phone) {
+    await s.settle(1200)
+    await skipOnboarding(page)
+  }
+  await s.goto(path)
+  await s.settle(3200)
+  if (phone) await clearPhonePrompts(page, 5000)
+}
+async function pick(s, trigger, search, option) {
+  const { page } = s
+  await s.click(trigger, 600)
+  await page.keyboard.type(search, { delay: 80 })
+  await sleep(600)
+  await s.click(vis(page.getByRole('option', { name: option })), 500)
+}
+
+export default {
+  id: '39',
+  series: 'Logistics',
+  title: 'Stock sent back by a partner',
+  subtitle: 'A delivery partner returns stock to the warehouse; logistics confirms it arrived.',
+  audience: '3PL Managers and Heads of Logistics',
+  signedInAs: '3PL Manager and Head of Logistics (demo accounts)',
+  endText: 'Confirm returned stock the day it arrives, so the partner’s stock and yours both stay right.',
+  next: '40 Finance overview and true profit',
+
+  parts: [
+    {
+      title: 'Send stock back',
+      who: '3PL Manager',
+      sub: 'Product, warehouse, units and the waybill.',
+      steps: ['Product', 'Warehouse and units', 'Waybill', 'Submit'],
+      async run(s) {
+        const { page } = s
+        await open(s, TPL, '/tpl/remit')
+        const form = vis(page.getByText('Stock transfer to warehouse', { exact: true }))
+        await form.scrollIntoViewIfNeeded()
+        s.showtime()
+        await s.caption('Slow seller at your hub? Send it back to the company warehouse', 3000)
+        await s.caption('Step 1: the product', 300)
+        await pick(s, page.locator('#remit-productId'), 'NBS', /^NBS-23/)
+        await s.caption('Step 2: the warehouse, and how many units', 300)
+        await pick(s, page.locator('#remit-toLocationId'), 'Lagos Main', /Lagos Main Warehouse/)
+        await s.type(page.locator('#quantity-sent'), '20', 90)
+        await s.caption('Step 3: a photo of the waybill', 300)
+        await page.locator('main input[type=file]').last().setInputFiles(WAYBILL)
+        await sleep(3500)
+        await s.caption('Step 4: Submit remittance', 300)
+        await s.click(vis(page.getByRole('button', { name: 'Submit remittance', exact: true })), 400)
+        await s.settle(3000)
+        await s.moveTo(vis(page.getByText('Your remittances', { exact: true })))
+        await s.caption('Sent. The units stay yours until logistics confirms they arrived', 3200)
+      },
+    },
+    {
+      title: 'Confirm it arrived',
+      who: 'Head of Logistics',
+      sub: 'Stock Transfer Confirmations.',
+      steps: ['Pending', 'Confirm'],
+      async run(s) {
+        const { page } = s
+        await open(s, HOL, '/admin/logistics/remittances')
+        s.showtime()
+        await s.caption('Logistics remittances: stock partners send back, to confirm on arrival', 3200)
+        await s.caption('Step 1: click Pending', 300)
+        await s.click(vis(page.locator('main').getByText('Pending', { exact: true })), 400)
+        await s.settle(2600)
+        const row = vis(page.locator('main tbody tr').first())
+        await s.moveTo(row)
+        await s.caption('Who sent it, what and how many', 2600)
+        await s.caption('Step 2: View, check the count and the waybill, then confirm', 300)
+        await s.click(vis(row.getByRole('link', { name: 'View' }).or(row.getByRole('button', { name: 'View' }))), 1400)
+        await s.settle(1600)
+        await s.click(vis(page.getByRole('button', { name: /^(Confirm|Verify|Mark received|Receive)/ })), 1200)
+        const go = page.getByRole('dialog').last().getByRole('button', { name: /^(Confirm|Verify|Mark received|Receive)/ })
+        if (await go.count()) await s.click(vis(go), 400)
+        await s.settle(3000)
+        await s.caption('Received. The units leave the partner’s stock and join the warehouse', 3200)
+      },
+    },
+  ],
+
+  mobileParts: [
+    {
+      title: 'Confirmations on your phone',
+      who: 'Head of Logistics',
+      sub: 'Every transfer and its status.',
+      steps: ['Totals', 'Transfers'],
+      async run(s) {
+        await open(s, HOL, '/admin/logistics/remittances', { phone: true })
+        s.showtime()
+        await s.caption('Stock Transfer Confirmations on a phone: pending first', 2800)
+        await s.caption('Then each transfer with its status', 300)
+        await s.scroll(600, 80, 40)
+        await sleep(1500)
+      },
+    },
+  ],
+}

@@ -770,7 +770,6 @@ export function StaffOnboardingPage({
           <PageHeaderMobileTools
             sheetTitle="Actions"
             triggerAriaLabel="Onboarding toolbar"
-            saveFilterKey
             desktop={
               <div className="flex flex-wrap items-center gap-2">
                 <StatusBadge

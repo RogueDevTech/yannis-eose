@@ -166,7 +166,7 @@ export function PageHeaderMobileTools({
       {/* Desktop: inline actions. With `desktopActions`, the quick items stay
           inline and an Actions button opens the sheet (same as mobile) so a busy
           header stays tidy. Without it, everything renders inline as before. */}
-      <div className="hidden shrink-0 flex-wrap items-center gap-2 md:flex">
+      <div className="hidden min-w-0 flex-wrap items-center justify-end gap-2 md:flex">
         {desktop}
         {!desktopActions && resolvedFilterKey && (
           <SaveFilterPrefsButton pageKey={resolvedFilterKey} hasSavedPrefs={hasSavedPrefs} filtersChanged={filtersChanged} />

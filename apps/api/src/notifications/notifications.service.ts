@@ -1,7 +1,7 @@
 import { Injectable, Inject, Logger } from '@nestjs/common';
 import { TRPCError } from '@trpc/server';
 import { Cron } from '@nestjs/schedule';
-import { eq, and, desc, count, inArray, or, gte, lte, lt, sql } from 'drizzle-orm';
+import { eq, and, desc, count, inArray, isNull, or, gte, lte, lt, sql } from 'drizzle-orm';
 import type { SQL } from 'drizzle-orm';
 import type { PostgresJsDatabase } from 'drizzle-orm/postgres-js';
 import sgMail from '@sendgrid/mail';
@@ -971,9 +971,9 @@ export class NotificationsService {
 
   /**
    * Daily retention sweep — deletes:
-   *   - Read notifications older than 30 days (the user already saw them)
-   *   - Unread notifications older than 30 days too (owner 2026-12-08: keep
-   *     30 days of everything; was 90 days for unread)
+   *   - Read notifications older than 60 days (the user already saw them)
+   *   - Unread notifications older than 60 days too (owner 2026-12-08: keep
+   *     60 days of everything; was 90 days for unread)
    *
    * Push delivery rows are NOT touched — they live on `push_delivery_log` for
    * its own retention. Audit / temporal data is unaffected.
@@ -986,8 +986,8 @@ export class NotificationsService {
   async cleanupOldNotifications(): Promise<void> {
     try {
       const now = Date.now();
-      const READ_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
-      const UNREAD_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
+      const READ_RETENTION_MS = 60 * 24 * 60 * 60 * 1000;
+      const UNREAD_RETENTION_MS = 60 * 24 * 60 * 60 * 1000;
       const readCutoff = new Date(now - READ_RETENTION_MS);
       const unreadCutoff = new Date(now - UNREAD_RETENTION_MS);
 
@@ -1007,7 +1007,7 @@ export class NotificationsService {
         .returning({ id: schema.notifications.id });
 
       this.logger.log(
-        `Notification cleanup: removed ${readDeleted.length} read (>30d) + ${unreadDeleted.length} unread (>30d) notifications`,
+        `Notification cleanup: removed ${readDeleted.length} read (>60d) + ${unreadDeleted.length} unread (>60d) notifications`,
       );
 
       // The unread-count cache is keyed per-user; invalidate broadly so any
@@ -1511,11 +1511,19 @@ export class NotificationsService {
     const TTL = 300; // seconds
     return this.cache.getOrSet(cacheKey, TTL, async () => {
       // Company-group isolation: when effectiveBranchIds is set, scope to those branches
+      // Org-wide rules (branch_id NULL, made by Super Admin / Admin) apply to every company,
+      // so they are listed too. Without this a Super Admin with a company selected never
+      // saw the rules they had just created.
       if (!branchId && effectiveBranchIds && effectiveBranchIds.length > 0) {
         return this.db
           .select()
           .from(schema.pushAutomationRules)
-          .where(inArray(schema.pushAutomationRules.branchId, effectiveBranchIds))
+          .where(
+            or(
+              inArray(schema.pushAutomationRules.branchId, effectiveBranchIds),
+              isNull(schema.pushAutomationRules.branchId),
+            ),
+          )
           .orderBy(desc(schema.pushAutomationRules.validFrom));
       }
 

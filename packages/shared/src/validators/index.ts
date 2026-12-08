@@ -359,7 +359,6 @@ export {
   expenseCategorySchema,
   expenseCategoryValues,
   listAdSpendSchema,
-  listAdSpendGroupedSchema,
   adSpendStatusCountsSchema,
   approveAdSpendSchema,
   rejectAdSpendSchema,
@@ -414,7 +413,6 @@ export type {
   CreateAdSpendBatchInput,
   AdPlatform,
   ListAdSpendInput,
-  ListAdSpendGroupedInput,
   AdSpendStatusCountsInput,
   ApproveAdSpendInput,
   RejectAdSpendInput,
@@ -903,6 +901,7 @@ export type {
 export {
   createReconciliationSchema as createBankReconciliationSchema,
   matchLineSchema,
+  bankReconMatchCandidatesSchema,
   unmatchLineSchema,
   completeReconciliationSchema as completeBankReconciliationSchema,
   listReconciliationsSchema as listBankReconciliationsSchema,
@@ -912,6 +911,7 @@ export {
 export type {
   CreateReconciliationInput as CreateBankReconciliationInput,
   MatchLineInput,
+  BankReconMatchCandidatesInput,
   UnmatchLineInput,
   CompleteReconciliationInput as CompleteBankReconciliationInput,
   ListReconciliationsInput as ListBankReconciliationsInput,

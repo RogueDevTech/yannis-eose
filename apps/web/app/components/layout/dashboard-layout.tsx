@@ -720,6 +720,12 @@ const navStructure: NavGroupDef[] = [
         icon: SidebarIcons.notifications,
       },
       {
+        label: 'Tutorials',
+        href: '/admin/tutorials',
+        keywords: ['help', 'videos', 'how to', 'training', 'guide', 'learn'],
+        icon: SidebarIcons.tutorials,
+      },
+      {
         label: 'Settings',
         href: '/admin/settings',
         keywords: ['preferences', 'configuration', 'theme', 'security', 'system'],

@@ -53,6 +53,14 @@ export const shouldRevalidate: ShouldRevalidateFunction = ({
 
 const ABANDONED_CART_STATUS = 'ABANDONED_CART';
 
+/** followUpOrdersAssign does not assign when the closer worked the source order: it answers
+ *  { sameCloserWarning } instead. Turn that into an error, never a silent "success". */
+function followUpSameCloserError(data: unknown): string | null {
+  const d = (data as { result?: { data?: { sameCloserWarning?: boolean; originalCloserName?: string } } })?.result?.data;
+  if (!d?.sameCloserWarning) return null;
+  return `Not assigned: ${d.originalCloserName ?? 'this closer'} already worked this customer's original order. Pick another closer.`;
+}
+
 export async function loader({ request }: LoaderFunctionArgs) {
   await requirePermissionOrRoles(request, {
     permission: 'orders.followUp',
@@ -708,6 +716,8 @@ export async function action({ request }: ActionFunctionArgs) {
       method: 'POST', cookie, body: { orderId, closerId },
     });
     if (!res.ok) return json({ error: extractApiErrorMessage(res.data, 'Failed to assign') }, { status: safeStatus(res.status) });
+    const sameCloser = followUpSameCloserError(res.data);
+    if (sameCloser) return json({ error: sameCloser }, { status: 409 });
     return json({ success: true });
   }
 

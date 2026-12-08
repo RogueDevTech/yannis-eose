@@ -64,6 +64,7 @@ export function FinanceCashRemittanceSection({
   // The API says which currency its totals are in: the one country in scope, or
   // NGN when several countries were converted at current FX rates.
   const activeCurrencyCode = pulse.summaryCurrencyCode ?? baseCurrency.code;
+  // Shown on every money breakdown: each total here mixes countries the same way.
   const fxNote = pulse.fxConverted
     ? `Other countries converted to ₦ at current FX rates.${
         pulse.unconvertedCurrencies?.length
@@ -188,7 +189,7 @@ export function FinanceCashRemittanceSection({
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
             <div className="rounded-lg border border-app-border bg-app-hover/60 p-3">
               <p className="text-xs font-medium text-app-fg-muted flex items-center">
-                Gross Order Value ({pulse.receivedCount + pulse.pendingRemittanceBatchCount + pulse.disputedRemittanceBatchCount})
+                Gross Order Value ({pulse.receivedCount})
                 <InfoIcon onClick={() => setInfoModal('gross')} />
               </p>
               <p className="mt-1 text-base font-semibold tabular-nums text-app-fg">
@@ -222,7 +223,7 @@ export function FinanceCashRemittanceSection({
             </div>
             <div className="rounded-lg border border-app-border bg-app-hover/60 p-3">
               <p className="text-xs font-medium text-app-fg-muted flex items-center">
-                Expected Net ({pulse.receivedCount + pulse.pendingRemittanceBatchCount + pulse.disputedRemittanceBatchCount})
+                Expected Net ({pulse.receivedCount})
                 <InfoIcon onClick={() => setInfoModal('net')} />
               </p>
               <p className="mt-1 text-base font-semibold tabular-nums text-success-600 dark:text-success-400">
@@ -247,6 +248,7 @@ export function FinanceCashRemittanceSection({
         {/* Info modals */}
         <FormulaBreakdownModal
           currencyCode={activeCurrencyCode}
+          note={fxNote}
           open={infoModal === 'delivered'}
           onClose={() => setInfoModal(null)}
           title="Total Delivered"
@@ -257,6 +259,7 @@ export function FinanceCashRemittanceSection({
         />
         <FormulaBreakdownModal
           currencyCode={activeCurrencyCode}
+          note={fxNote}
           open={infoModal === 'remitted'}
           onClose={() => setInfoModal(null)}
           title="Remitted"
@@ -287,6 +290,7 @@ export function FinanceCashRemittanceSection({
         />
         <FormulaBreakdownModal
           currencyCode={activeCurrencyCode}
+          note={fxNote}
           open={infoModal === 'awaiting'}
           onClose={() => setInfoModal(null)}
           title="Awaiting: All time"
@@ -299,6 +303,7 @@ export function FinanceCashRemittanceSection({
         />
         <FormulaBreakdownModal
           currencyCode={activeCurrencyCode}
+          note={fxNote}
           open={infoModal === 'pending'}
           onClose={() => setInfoModal(null)}
           title="Pending Batches"
@@ -309,6 +314,7 @@ export function FinanceCashRemittanceSection({
         />
         <FormulaBreakdownModal
           currencyCode={activeCurrencyCode}
+          note={fxNote}
           open={infoModal === 'disputed'}
           onClose={() => setInfoModal(null)}
           title="Disputed"
@@ -319,6 +325,7 @@ export function FinanceCashRemittanceSection({
         />
         <FormulaBreakdownModal
           currencyCode={activeCurrencyCode}
+          note={fxNote}
           open={infoModal === 'gross'}
           onClose={() => setInfoModal(null)}
           title="Gross Order Value"
@@ -329,6 +336,7 @@ export function FinanceCashRemittanceSection({
         />
         <FormulaBreakdownModal
           currencyCode={activeCurrencyCode}
+          note={fxNote}
           open={infoModal === 'net'}
           onClose={() => setInfoModal(null)}
           title="Expected Net"

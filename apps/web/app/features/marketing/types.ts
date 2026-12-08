@@ -528,49 +528,6 @@ export interface MarketingFundingLoaderData {
 }
 
 export type AdSpendStatusFilter = 'PENDING' | 'APPROVED' | 'REJECTED';
-export type RolledStatus = 'PENDING' | 'APPROVED' | 'REJECTED' | 'MIXED';
-
-/** Single line within an ad-spend day group (Phase 17 accordion). */
-export interface AdSpendGroupLine {
-  id: string;
-  mediaBuyerId: string;
-  mediaBuyerName: string | null;
-  productId: string;
-  productName: string | null;
-  campaignId: string;
-  campaignName: string | null;
-  spendAmount: string;
-  screenshotUrl: string;
-  adUrl: string | null;
-  platform: AdPlatform;
-  platformCustomLabel?: string | null;
-  category?: ExpenseCategory;
-  description?: string | null;
-  spendDate: string;
-  status: 'PENDING' | 'APPROVED' | 'REJECTED';
-  rejectionReason: string | null;
-  approvedAt: string | null;
-  rejectedAt: string | null;
-  createdAt: string;
-  /** Same interval window as detailed `listAdSpend` / Log Ad Spend preview. */
-  orderCount?: number;
-  indicativeCpa?: number | null;
-}
-
-/** One accordion row = one (date × MB) batch with its line items. */
-export interface AdSpendGroup {
-  spendDate: string;
-  mediaBuyerId: string;
-  mediaBuyerName: string | null;
-  lineCount: number;
-  totalAmount: string;
-  rolledStatus: RolledStatus;
-  /** All orders (any status) attributed to this media buyer on this UTC spend date. */
-  overallOrderCount: number;
-  /** `totalAmount / overallOrderCount` when orders exist; otherwise null. */
-  overallCpa: number | null;
-  lines: AdSpendGroupLine[];
-}
 
 /** `/admin/marketing/expenses` loader + component props */
 export interface MarketingAdSpendLoaderData {
@@ -619,14 +576,6 @@ export interface MarketingAdSpendLoaderData {
   canApproveAdSpend: boolean;
   /** Team supervisor: may approve/reject only their team's entries, never their own. */
   adSpendTeamOnlyModeration?: boolean;
-  /** Grouped accordion view (Phase 17). Groups are page-sliced — pagination is on groups. */
-  /** Loaded post-mount from `/api/marketing-ad-spend-secondary`. */
-  groups: AdSpendGroup[] | null;
-  groupsTotal: number;
-  groupsPage: number;
-  groupsTotalPages: number;
-  /** URL-driven rows-per-page for the daily-grouped accordion (`?gPerPage=`). */
-  groupsPerPage: number;
   /** Current user's id — used to gate per-line "Edit" actions on the accordion
    *  (MB can edit their own PENDING/REJECTED rows; moderators can edit any). */
   currentUserId: string;

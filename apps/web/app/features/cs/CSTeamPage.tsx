@@ -939,7 +939,9 @@ export function CSTeamPage({
             mobileGrid
             items={[
               {
-                label: <span className="flex items-center">Unassigned<StatInfoIcon onClick={() => setBreakdownModal('unassigned')} /></span>,
+                // Not "Unassigned": that word means "no closer" everywhere else, and this is every order
+                // not yet confirmed or delivered (most of them do have a closer).
+                label: <span className="flex items-center">Not confirmed<StatInfoIcon onClick={() => setBreakdownModal('unassigned')} /></span>,
                 value: (unassignedDisplay > 0 ? unassignedDisplay : 0).toString(),
                 valueClassName: unassignedDisplay > 0 ? 'text-warning-600 dark:text-warning-400' : 'text-app-fg',
                 title: 'Orders not yet confirmed or delivered in this period',
@@ -1020,7 +1022,7 @@ export function CSTeamPage({
                   </div>
                 </Modal>
                 <Modal open={breakdownModal === 'unassigned'} onClose={() => setBreakdownModal(null)} maxWidth="max-w-sm" contentClassName="p-5">
-                  <h2 className="text-base font-semibold text-app-fg mb-1">Unassigned: Breakdown</h2>
+                  <h2 className="text-base font-semibold text-app-fg mb-1">Not confirmed: Breakdown</h2>
                   <p className="text-sm text-app-fg-muted mb-4">
                     {hasCategoryFilter ? 'Filtered by selected categories.' : 'Engaged minus confirmed, by order category.'}
                   </p>
@@ -1040,7 +1042,7 @@ export function CSTeamPage({
                       <span className="text-sm tabular-nums text-app-fg">&minus; {summary.confirmedTotal.toLocaleString()}</span>
                     </div>
                     <div className="flex items-center justify-between gap-4 py-1.5 font-semibold border-t border-app-border pt-2.5 mt-1">
-                      <span className="text-sm text-app-fg">Unassigned</span>
+                      <span className="text-sm text-app-fg">Not confirmed</span>
                       <span className="text-sm tabular-nums text-app-fg">{(summary.engagedTotal - summary.confirmedTotal).toLocaleString()}</span>
                     </div>
                   </div>

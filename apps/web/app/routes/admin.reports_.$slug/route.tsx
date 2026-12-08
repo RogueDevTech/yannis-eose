@@ -1,7 +1,7 @@
 import type { LoaderFunctionArgs, MetaFunction } from '@remix-run/node';
 import { json } from '@remix-run/node';
 import { useLoaderData } from '@remix-run/react';
-import { requireRole, apiRequest, getSessionCookie } from '~/lib/api.server';
+import { requireRole, apiRequest, getSessionCookie, defaultThisMonthRange } from '~/lib/api.server';
 import { PageHeader } from '~/components/ui/page-header';
 import { EmptyState } from '~/components/ui/empty-state';
 import { ReportShell } from '~/features/reports/ReportShell';
@@ -63,9 +63,16 @@ export async function loader({ request, params }: LoaderFunctionArgs) {
   }
 
   const url = new URL(request.url);
-  const startDate = url.searchParams.get('startDate') ?? '';
-  const endDate = url.searchParams.get('endDate') ?? '';
+  let startDate = url.searchParams.get('startDate') ?? '';
+  let endDate = url.searchParams.get('endDate') ?? '';
   const periodAllTime = url.searchParams.get('period') === 'all_time';
+  // No dates in the URL: the date filter shows "This month", so fetch this month
+  // (it used to fetch all time while the filter said This month).
+  if (!periodAllTime && !startDate && !endDate) {
+    const range = defaultThisMonthRange();
+    startDate = range.startDate;
+    endDate = range.endDate;
+  }
 
   // Wired reports fetch their rows from the mapped tRPC procedure for the
   // resolved date window. All-time passes no dates (the procedure treats

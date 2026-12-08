@@ -3459,6 +3459,7 @@ export class UsersService {
           .delete(schema.userPermissions)
           .where(eq(schema.userPermissions.userId, userId));
         await tx.delete(schema.userBranches).where(eq(schema.userBranches.userId, userId));
+        await tx.delete(schema.userCountries).where(eq(schema.userCountries.userId, userId));
         await tx
           .delete(schema.emailChangeRequests)
           .where(

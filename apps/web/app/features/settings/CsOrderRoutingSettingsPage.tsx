@@ -382,7 +382,7 @@ export function CsOrderRoutingSettingsPage({
   return (
     <div className="space-y-6">
       <PageHeader
-        title="Sales Routing"
+        title="Sales routing"
         description="Choose which Sales branch handles new marketing orders."
         backTo="/admin/settings"
       />
@@ -410,7 +410,7 @@ export function CsOrderRoutingSettingsPage({
                 value: 'split_all',
                 label: 'Split across all CS branches (default)',
                 description:
-                  'Every order is load-balanced across CS in every branch — lowest pending wins.',
+                  'Every order goes to the closer with the fewest pending orders, in any branch.',
               },
               {
                 value: 'same_branch',
@@ -428,7 +428,7 @@ export function CsOrderRoutingSettingsPage({
           {modeIsDirty ? (
             <div className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-warning-200 dark:border-warning-800 bg-warning-50 dark:bg-warning-950/40 px-3 py-2">
               <p className="text-sm text-warning-700 dark:text-warning-400">
-                Unsaved change — click Save to apply.
+                Unsaved change. Click Save to apply.
               </p>
               <Button
                 type="button"
@@ -586,7 +586,7 @@ export function CsOrderRoutingSettingsPage({
                         }
                         title={
                           selectedCountryTaken
-                            ? 'Already routed for the selected country — Remove it first, or pick a different country.'
+                            ? 'Already routed for the selected country. Remove it first, or pick a different country.'
                             : undefined
                         }
                       />
@@ -601,7 +601,7 @@ export function CsOrderRoutingSettingsPage({
                         {productRules.length === 0 ? (
                           <span
                             className="text-xs italic text-warning-700 dark:text-warning-400"
-                            title="No CS branch assigned — pick one and click Assign selected."
+                            title="No CS branch assigned. Pick one and click Assign selected."
                           >
                             Not assigned
                           </span>

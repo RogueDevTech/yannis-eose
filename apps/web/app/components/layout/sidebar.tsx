@@ -828,6 +828,13 @@ export const SidebarIcons = {
       <path strokeLinecap="round" strokeLinejoin="round" d="M12 21v-8.25M15.75 21v-8.25M8.25 21v-8.25M3 9l9-6 9 6m-1.5 12V10.332A48.36 48.36 0 0012 9.75c-2.551 0-5.056.2-7.5.582V21M3 21h18M12 6.75h.008v.008H12V6.75z" />
     </svg>
   ),
+  /** Tutorials: play button in a circle. */
+  tutorials: (
+    <svg fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}>
+      <path strokeLinecap="round" strokeLinejoin="round" d="M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+      <path strokeLinecap="round" strokeLinejoin="round" d="M15.91 11.67a.38.38 0 010 .66l-5.6 3.12a.38.38 0 01-.56-.33V8.88c0-.29.31-.47.56-.33l5.6 3.12z" />
+    </svg>
+  ),
   /** My Profile — distinct from `users` (the staff directory) so the sidebar entry reads as personal. */
   profile: (
     <svg fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}>

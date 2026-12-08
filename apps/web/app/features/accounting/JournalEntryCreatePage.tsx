@@ -1,4 +1,5 @@
 import { useMemo, useState, useCallback } from 'react';
+import { getLagosCalendarYmd } from '~/lib/order-delivery-today';
 import { Link, useFetcher, useNavigate } from '@remix-run/react';
 import { PageHeader } from '~/components/ui/page-header';
 import { Button } from '~/components/ui/button';
@@ -31,7 +32,8 @@ export function JournalEntryCreatePage({ accounts }: JournalEntryCreatePageProps
   useFetcherToast(fetcher.data);
   useCloseOnFetcherSuccess(fetcher, () => navigate('/admin/accounting/journal-entries'));
 
-  const today = new Date().toISOString().slice(0, 10);
+  // Nigeria's calendar day: UTC was the day before until 1 am.
+  const today = getLagosCalendarYmd();
   const [postingDate, setPostingDate] = useState(today);
   const [description, setDescription] = useState('');
   const [lines, setLines] = useState<LineDraft[]>([newLine(), newLine()]);

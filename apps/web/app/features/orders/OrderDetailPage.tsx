@@ -309,6 +309,18 @@ const DETAIL_CURRENCY_CLASS = 'font-semibold text-success-600 dark:text-success-
  * (module-level context has no React hooks) — resolves the symbol from the
  * shared static map, so NGN stays ₦ and e.g. GHS renders GH₵.
  */
+/** Call History labels: plain words instead of the call_status enum. */
+const CALL_STATUS_LABEL: Record<string, string> = {
+  INITIATED: 'Calling',
+  RINGING: 'Ringing',
+  IN_PROGRESS: 'On the call',
+  COMPLETED: 'Call completed',
+  FAILED: 'Call failed',
+  NO_ANSWER: 'No answer',
+  BUSY: 'Line busy',
+  MANUAL_CALL: 'Called on own phone',
+};
+
 function formatOrderMoney(amount: number, currencyCode: string | null | undefined): string {
   return formatMoney(amount, { symbol: symbolForCurrencyCode(currencyCode), precision: 2 });
 }
@@ -1842,7 +1854,7 @@ export function OrderDetailPage({
           )}
           {/* Logistics viewers get the granular stepper (Agent assigned…), so the badge
               must name the same stage instead of collapsing it to "Confirmed". */}
-          <OrderStatusBadge status={order.status} expanded={isLogisticsViewer} />
+          <OrderStatusBadge status={order.status} expanded={isLogisticsViewer} showRemitted={viewerSeesCashRemittanceStep} />
           <OverdueAllocationBadge status={order.status} allocatedAt={order.allocatedAt} reservationReleasedAt={order.reservationReleasedAt} />
         </div>
       </div>
@@ -1858,8 +1870,6 @@ export function OrderDetailPage({
           className="inline-flex items-center gap-2 rounded-md border border-app-border bg-app-elevated px-3 py-1.5 text-xs font-medium text-app-fg-muted hover:text-app-fg hover:border-brand-300 dark:hover:border-brand-700 transition-colors w-fit"
         >
           <span className="text-app-fg-muted">Cash remittance:</span>
-          <span className="font-mono">{order.remittanceId.slice(0, 8)}…</span>
-          <span className="text-app-fg-muted">·</span>
           <span>
             {order.remittanceStatus === 'RECEIVED'
               ? 'Settled'
@@ -1960,8 +1970,9 @@ export function OrderDetailPage({
                   : 'Possibly a duplicate'}
               </p>
               <p className="mt-0.5 text-warning-800 dark:text-warning-200/90">
-                Same phone matched another non-cancelled order. Review and resolve from the Sales queue
-                duplicates tab.
+                {/* The queue's duplicates tab was removed (fbe66aac), so do not send people there. */}
+                Same phone matched another order. Compare them, call the customer, and tell your Head of
+                CS which order to keep.
               </p>
             </div>
             {order.duplicateOfId && (
@@ -2654,7 +2665,7 @@ export function OrderDetailPage({
                         </div>
                         <div>
                           <p className="text-sm font-medium text-app-fg">
-                            {call.callStatus}
+                            {CALL_STATUS_LABEL[call.callStatus] ?? call.callStatus}
                             {call.callStatus === 'COMPLETED' && (call.durationSeconds ?? 0) >= 15 && (
                               <span className="ml-2 text-xs text-success-600 dark:text-success-400 font-normal">
                                 Confirm gate met
@@ -2662,13 +2673,16 @@ export function OrderDetailPage({
                             )}
                           </p>
                           <p className="text-xs text-app-fg-muted">
-                            {new Date(call.startedAt).toLocaleString('en-NG')}
+                            {formatOrderTimestamp(call.startedAt)}
                           </p>
                         </div>
                       </div>
-                      <span className="text-sm font-mono text-app-fg-muted">
-                        {call.durationSeconds ?? 0}s
-                      </span>
+                      {/* A call on the closer's own phone has no measured length. */}
+                      {call.callStatus !== 'MANUAL_CALL' && (
+                        <span className="text-sm font-mono text-app-fg-muted">
+                          {call.durationSeconds ?? 0}s
+                        </span>
+                      )}
                     </div>
                   ))}
                 </div>
@@ -3261,6 +3275,10 @@ export function OrderDetailPage({
                 deliveryAddress={order.deliveryAddress}
                 productName={order.orderItems[0]?.productName ?? null}
                 estimatedDate={order.preferredDeliveryDate ?? null}
+                orderNumberLabel={order.orderNumber != null ? formatOrderNumber(order.orderNumber, orderPrefix) : null}
+                quantity={order.orderItems[0]?.quantity ?? null}
+                totalAmountLabel={order.totalAmount != null ? formatOrderMoney(Number(order.totalAmount), order.currencyCode) : null}
+                paymentStatus={order.paymentStatus ?? null}
                 showCallTab={voipEnabled}
                 callContent={
                   voipEnabled && (order.status === 'CS_ENGAGED' || ((order.status === 'UNPROCESSED' || order.status === 'CS_ASSIGNED') && canTransitionTo('CS_ENGAGED'))) ? (
@@ -4668,7 +4686,10 @@ export function OrderDetailPage({
                             }`}
                           >
                             <p className="text-sm font-semibold text-app-fg">Custom</p>
-                            <p className="text-xs text-app-fg-muted mt-1">Set your own quantity & price. Requires approval.</p>
+                            <p className="text-xs text-app-fg-muted mt-1">
+                              {/* Approvers (canEditLinePrices) save directly: no "Requires approval" for them. */}
+                              {canEditLinePrices ? 'Set your own quantity & price.' : 'Set your own quantity & price. Requires approval.'}
+                            </p>
                           </button>
                         </div>
                       </div>

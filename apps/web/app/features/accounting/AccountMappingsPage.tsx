@@ -1,5 +1,6 @@
 import { useMemo, useCallback, useState, useEffect, useRef } from 'react';
 import { Link, useFetcher, useRevalidator } from '@remix-run/react';
+import { OPTIONAL_GL_MAPPING_KEYS } from '@yannis/shared';
 import { PageHeader } from '~/components/ui/page-header';
 import { PageHeaderMobileTools } from '~/components/ui/page-header-mobile-tools';
 import { PageRefreshButton } from '~/components/ui/page-refresh-button';
@@ -186,7 +187,8 @@ export function AccountConfigPage({
   const totalCount = mappings.length;
   const customCount = mappings.filter((m) => m.isCustom).length;
   const defaultCount = totalCount - customCount;
-  const missingCount = mappings.filter((m) => !m.accountId).length;
+  // An optional key left unmapped (a second bank the company does not have) is not missing.
+  const missingCount = mappings.filter((m) => !m.accountId && !OPTIONAL_GL_MAPPING_KEYS.has(m.mappingKey)).length;
 
   const [localOverrides, setLocalOverrides] = useState<Record<string, string>>({});
   const saveFetcher = useFetcher<{ success?: boolean; error?: string }>();
@@ -435,7 +437,7 @@ export function AccountConfigPage({
           {missingCount > 0 && (
             <div className="rounded-lg border border-warning-200 dark:border-warning-800 bg-warning-50/60 dark:bg-warning-900/20 px-4 py-3">
               <p className="text-sm font-medium text-warning-800 dark:text-warning-200">
-                {missingCount} mapping{missingCount !== 1 ? 's' : ''} have no matching account
+                {missingCount} mapping{missingCount !== 1 ? 's have' : ' has'} no matching account
               </p>
               <p className="text-xs text-warning-700 dark:text-warning-300 mt-0.5">
                 Remap each to an existing account, then save. Add new accounts on the Accounts tab.
@@ -448,7 +450,7 @@ export function AccountConfigPage({
               {grouped.map(({ category, items }) => {
                 const isExpanded = expanded.has(category);
                 const customInGroup = items.filter((m) => m.isCustom).length;
-                const missingInGroup = items.filter((m) => !m.accountId).length;
+                const missingInGroup = items.filter((m) => !m.accountId && !OPTIONAL_GL_MAPPING_KEYS.has(m.mappingKey)).length;
                 return (
                   <div key={category}>
                     <button
@@ -498,7 +500,7 @@ export function AccountConfigPage({
           </div>
 
           {canWrite && (
-            <div className="sticky bottom-0 bg-app-bg border-t border-app-border py-3 -mx-4 px-4 md:-mx-6 md:px-6 flex items-center gap-3">
+            <div className="sticky bottom-0 z-10 bg-app-canvas border-t border-app-border py-3 -mx-4 px-4 md:-mx-6 md:px-6 flex items-center gap-3">
               <Button
                 variant="primary"
                 size="sm"
@@ -835,7 +837,9 @@ function MappingRow({
 }) {
   const currentValue = localValue ?? mapping.accountId;
   const isDirty = localValue !== undefined;
-  const isMissing = !mapping.accountId && !localValue;
+  const isOptional = OPTIONAL_GL_MAPPING_KEYS.has(mapping.mappingKey);
+  const isUnset = !mapping.accountId && !localValue;
+  const isMissing = isUnset && !isOptional;
   const help = MAPPING_HELP[mapping.mappingKey];
 
   return (
@@ -863,6 +867,10 @@ function MappingRow({
           ) : isMissing ? (
             <span className="inline-flex items-center rounded-full bg-danger-100 dark:bg-danger-900/30 px-1.5 py-0.5 text-[10px] font-semibold text-danger-700 dark:text-danger-300">
               Missing account
+            </span>
+          ) : isUnset ? (
+            <span className="inline-flex items-center rounded-full bg-app-hover px-1.5 py-0.5 text-[10px] font-semibold text-app-fg-muted">
+              Optional
             </span>
           ) : mapping.isCustom ? (
             <span className="inline-flex items-center rounded-full bg-brand-100 dark:bg-brand-900/30 px-1.5 py-0.5 text-[10px] font-semibold text-brand-700 dark:text-brand-300">
@@ -898,7 +906,7 @@ function MappingRow({
             value={currentValue}
             onChange={(v) => onChange(mapping.mappingKey, v)}
             options={accountOptions}
-            placeholder={isMissing ? 'Select an account...' : 'Select account...'}
+            placeholder={isUnset ? 'Select an account...' : 'Select account...'}
             searchPlaceholder="Search by code or name..."
             disabled={!canWrite}
             controlSize="sm"

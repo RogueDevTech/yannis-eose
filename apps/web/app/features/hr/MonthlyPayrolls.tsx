@@ -136,7 +136,7 @@ function MonthGroup({
   const rows: BatchRow[] = group.items.map((b) => ({
     ...b,
     _branchName: batchBranchLabel(
-      b.branchId ? branchById.get(b.branchId) : null,
+      b.branchName ?? (b.branchId ? branchById.get(b.branchId) : null),
       b.branchId,
       b.scopeType,
     ),

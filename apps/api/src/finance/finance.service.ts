@@ -374,10 +374,10 @@ export class FinanceService {
       conditions.push(eq(schema.invoices.status, input.status));
     }
     if (input.startDate) {
-      conditions.push(gte(schema.invoices.createdAt, new Date(input.startDate)));
+      conditions.push(gte(schema.invoices.createdAt, nigeriaDayStart(input.startDate)));
     }
     if (input.endDate) {
-      conditions.push(lte(schema.invoices.createdAt, new Date(input.endDate)));
+      conditions.push(lte(schema.invoices.createdAt, nigeriaDayEnd(input.endDate)));
     }
     const bCond = branchScopeCondition(schema.orders.servicingBranchId, branchId, effectiveBranchIds);
     const needsBranchJoin = !!bCond;
@@ -459,10 +459,10 @@ export class FinanceService {
     // ── 1. Revenue from delivered orders ──────────────────
     const orderConditions: Parameters<typeof and>[0][] = [];
     if (input.startDate) {
-      orderConditions.push(gte(schema.orders.deliveredAt, new Date(input.startDate)));
+      orderConditions.push(gte(schema.orders.deliveredAt, nigeriaDayStart(input.startDate)));
     }
     if (input.endDate) {
-      orderConditions.push(lte(schema.orders.deliveredAt, new Date(input.endDate)));
+      orderConditions.push(lte(schema.orders.deliveredAt, nigeriaDayEnd(input.endDate)));
     }
     {
       // P&L follows the CS servicing branch — the branch that actually worked
@@ -600,10 +600,10 @@ export class FinanceService {
       eq(schema.stockMovements.movementType, 'WRITE_OFF'),
     ];
     if (input.startDate) {
-      writeOffConditions.push(gte(schema.stockMovements.createdAt, new Date(input.startDate)));
+      writeOffConditions.push(gte(schema.stockMovements.createdAt, nigeriaDayStart(input.startDate)));
     }
     if (input.endDate) {
-      writeOffConditions.push(lte(schema.stockMovements.createdAt, new Date(input.endDate)));
+      writeOffConditions.push(lte(schema.stockMovements.createdAt, nigeriaDayEnd(input.endDate)));
     }
     if (scopedGroupId) {
       writeOffConditions.push(
@@ -619,10 +619,10 @@ export class FinanceService {
       eq(schema.stockTransfers.transferStatus, 'DISPUTED'),
     ];
     if (input.startDate) {
-      shrinkageConditions.push(gte(schema.stockTransfers.verifiedAt, new Date(input.startDate)));
+      shrinkageConditions.push(gte(schema.stockTransfers.verifiedAt, nigeriaDayStart(input.startDate)));
     }
     if (input.endDate) {
-      shrinkageConditions.push(lte(schema.stockTransfers.verifiedAt, new Date(input.endDate)));
+      shrinkageConditions.push(lte(schema.stockTransfers.verifiedAt, nigeriaDayEnd(input.endDate)));
     }
     if (scopedGroupId) {
       shrinkageConditions.push(
@@ -850,14 +850,19 @@ export class FinanceService {
       }
     }
 
+    // Spend logged against a campaign but not a product (the usual case) belongs to
+    // the campaign's product when the campaign sells exactly one. Spend with neither
+    // stays unallocated, as before.
+    const adProduct = sql<string | null>`COALESCE(${schema.adSpendLogs.productId}, CASE WHEN jsonb_array_length(COALESCE(${schema.campaigns.productIds}, '[]'::jsonb)) = 1 THEN (${schema.campaigns.productIds}->>0)::uuid END)`;
     const adRows = await this.db
       .select({
-        productId: schema.adSpendLogs.productId,
+        productId: adProduct,
         total: sum(schema.adSpendLogs.spendAmount),
       })
       .from(schema.adSpendLogs)
+      .leftJoin(schema.campaigns, eq(schema.campaigns.id, schema.adSpendLogs.campaignId))
       .where(adSpendWhere)
-      .groupBy(schema.adSpendLogs.productId);
+      .groupBy(adProduct);
 
     const adByProduct = new Map<string, number>();
     for (const r of adRows) {
@@ -1751,6 +1756,7 @@ export class FinanceService {
           voucherType: schema.glEntries.voucherType,
           voucherId: schema.glEntries.voucherId,
           remarks: schema.glEntries.remarks,
+          journalDescription: schema.journalEntries.description,
           accountCode: schema.accounts.code,
           accountName: schema.accounts.name,
           accountRootType: schema.accounts.rootType,
@@ -1758,6 +1764,14 @@ export class FinanceService {
         })
         .from(schema.glEntries)
         .innerJoin(schema.accounts, eq(schema.accounts.id, schema.glEntries.accountId))
+        // Journal lines often carry no remarks of their own: show the entry's description.
+        .leftJoin(
+          schema.journalEntries,
+          and(
+            eq(schema.glEntries.voucherType, 'JOURNAL_ENTRY'),
+            eq(schema.journalEntries.id, schema.glEntries.voucherId),
+          ),
+        )
         .where(whereClause)
         .orderBy(desc(schema.glEntries.createdAt))
         .limit(limit)
@@ -1785,7 +1799,7 @@ export class FinanceService {
         amount: String(Math.max(Number(r.debit), Number(r.credit))),
         balanceEffect: Number(r.debit) - Number(r.credit),
         status: 'POSTED',
-        description: r.remarks ?? '',
+        description: r.remarks ?? r.journalDescription ?? '',
         counterpartyName: null,
         userName: null,
         accountCode: r.accountCode,

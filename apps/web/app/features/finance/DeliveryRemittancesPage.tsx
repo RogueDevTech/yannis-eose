@@ -1241,7 +1241,9 @@ export function DeliveryRemittancesPage({
         {(() => {
           const pendingGross = Number((summary as unknown as Record<string, unknown>).pendingGrossAmount ?? 0);
           const disputedGross = Number((summary as unknown as Record<string, unknown>).disputedGrossAmount ?? 0);
-          const awaitingPeriodCount = Number(s.deliveredOnlyCount ?? s.awaitingPeriodCount ?? 0);
+          // Delivered and not on any remittance yet: the same orders as the Awaiting remittance tab and
+          // the Finance overview. (Delivered orders already sent on a batch are in Pending / Disputed.)
+          const awaitingPeriodCount = Number(s.awaitingPeriodCount ?? s.deliveredOnlyCount ?? 0);
           return (
             <OverviewStatStrip
               mobileGrid
@@ -1257,9 +1259,9 @@ export function DeliveryRemittancesPage({
                 },
                 {
                   label: `Awaiting · Period (${awaitingPeriodCount})`,
-                  value: <NairaPrice amount={s.deliveredOnlyAmount as string ?? s.awaitingPeriodGrossAmount as string ?? '0'} currencyCode={activeCurrencyCode} />,
+                  value: <NairaPrice amount={s.awaitingPeriodGrossAmount as string ?? s.deliveredOnlyAmount as string ?? '0'} currencyCode={activeCurrencyCode} />,
                   valueClassName: 'text-blue-600 dark:text-blue-400 tabular-nums',
-                  title: 'Orders with status DELIVERED in selected period (not yet remitted)',
+                  title: 'Delivered in the selected period and not on any remittance yet',
                   onClick: () => { primeSamePathRefetch(); setSearchParams((p) => { const n = new URLSearchParams(p); n.delete('tab'); n.delete('status'); n.set('page', '1'); return n; }, { replace: true }); },
                   active: viewTab === 'eligible' && !pendingStatus,
                 },

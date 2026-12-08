@@ -1737,7 +1737,7 @@ export const branchesRouter = router({
       const branchIds = branchRows.map((b) => b.id);
 
       // Parallel aggregate queries
-      const [memberCountRows, productCount, commissionPlanCount, settlementConfigCount] =
+      const [memberCountRows, distinctMembers, productCount, commissionPlanCount, settlementConfigCount] =
         await Promise.all([
           // Members per branch
           branchIds.length > 0
@@ -1747,6 +1747,15 @@ export const branchesRouter = router({
                 .where(inArray(schema.userBranches.branchId, branchIds))
                 .groupBy(schema.userBranches.branchId)
             : Promise.resolve([]),
+          // People in the company, each once (someone in two branches is one member).
+          // Same count as the Company Groups list.
+          branchIds.length > 0
+            ? db
+                .select({ count: sql<number>`COUNT(DISTINCT ${schema.userBranches.userId})` })
+                .from(schema.userBranches)
+                .where(inArray(schema.userBranches.branchId, branchIds))
+                .then((r) => Number(r[0]?.count ?? 0))
+            : Promise.resolve(0),
           // Products scoped to this group
           db
             .select({ count: count() })
@@ -1768,7 +1777,7 @@ export const branchesRouter = router({
         ]);
 
       const memberCountMap = new Map(memberCountRows.map((r) => [r.branchId, Number(r.count)]));
-      const totalMembers = memberCountRows.reduce((sum, r) => sum + Number(r.count), 0);
+      const totalMembers = distinctMembers;
 
       const branches = branchRows.map((b) => ({
         ...b,

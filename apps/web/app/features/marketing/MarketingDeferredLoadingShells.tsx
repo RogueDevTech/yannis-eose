@@ -628,7 +628,6 @@ export function MarketingAdSpendLoadingShell({
     setSearchParams((p) => {
       const next = new URLSearchParams(p);
       next.set('page', '1');
-      next.set('gpage', '1');
       if (!v || v === 'ALL') next.delete('status');
       else next.set('status', v);
       return next;
@@ -639,7 +638,6 @@ export function MarketingAdSpendLoadingShell({
     setSearchParams((p) => {
       const next = new URLSearchParams(p);
       next.set('page', '1');
-      next.set('gpage', '1');
       if (!v || v === 'ALL') next.delete('productId');
       else next.set('productId', v);
       return next;
@@ -650,7 +648,6 @@ export function MarketingAdSpendLoadingShell({
     setSearchParams((p) => {
       const next = new URLSearchParams(p);
       next.set('page', '1');
-      next.set('gpage', '1');
       if (!v || v === 'ALL') next.delete('campaignId');
       else next.set('campaignId', v);
       return next;
@@ -661,7 +658,6 @@ export function MarketingAdSpendLoadingShell({
     setSearchParams((p) => {
       const next = new URLSearchParams(p);
       next.set('page', '1');
-      next.set('gpage', '1');
       if (!v || v === 'ALL') next.delete('mediaBuyerId');
       else next.set('mediaBuyerId', v);
       return next;
@@ -752,7 +748,6 @@ export function MarketingAdSpendLoadingShell({
                 setSearchParams((p) => {
                   const next = new URLSearchParams(p);
                   next.set('page', '1');
-                  next.set('gpage', '1');
                   if (query) next.set('search', query);
                   else next.delete('search');
                   return next;

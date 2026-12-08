@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useFetcher, useSearchParams } from '@remix-run/react';
 import { PageHeader } from '~/components/ui/page-header';
 import { PageHeaderMobileTools } from '~/components/ui/page-header-mobile-tools';
@@ -16,7 +16,6 @@ import { Modal } from '~/components/ui/modal';
 import { Button } from '~/components/ui/button';
 import { ConfirmActionModal } from '~/components/ui/confirm-action-modal';
 import { Pagination } from '~/components/ui/pagination';
-import { TextInput } from '~/components/ui/text-input';
 import { MobileDateFilterRow } from '~/components/ui/mobile-date-filter-row';
 import { useCloseOnFetcherSuccess } from '~/hooks/useCloseOnFetcherSuccess';
 import {
@@ -25,6 +24,7 @@ import {
 } from '~/hooks/useOptimisticListPatches';
 import { DateTimeText } from '~/components/ui/date-time-text';
 import { formatDateOnly } from '~/lib/format-date';
+import type { BankReconCandidate } from '~/routes/api.bank-recon-candidates';
 
 // ─── Types ──────────────────────────────────────────────────────────────────
 
@@ -279,6 +279,13 @@ function ReconciliationDetail({
   const [unmatchTarget, setUnmatchTarget] = useState<ReconLine | null>(null);
   const [matchLineId, setMatchLineId] = useState<string | null>(null);
   const [matchGlEntryId, setMatchGlEntryId] = useState('');
+  // Ledger lines on this bank account the statement line could match (closest amount first).
+  const candidatesFetcher = useFetcher<{ candidates: BankReconCandidate[]; error?: string }>();
+  useEffect(() => {
+    if (matchLineId) candidatesFetcher.load(`/api/bank-recon-candidates?lineId=${matchLineId}`);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [matchLineId]);
+  const candidates = matchLineId && candidatesFetcher.state === 'idle' ? candidatesFetcher.data?.candidates ?? [] : [];
 
   useCloseOnFetcherSuccess(fetcher, () => {
     setMatchLineId(null);
@@ -560,16 +567,44 @@ function ReconciliationDetail({
       />
 
       {/* Match GL entry modal */}
-      <Modal open={!!matchLineId} onClose={() => setMatchLineId(null)} maxWidth="max-w-sm" contentClassName="p-6 space-y-4">
-        <h3 className="text-base font-semibold text-app-fg">Match GL entry</h3>
-        <p className="text-sm text-app-fg-muted">Paste the GL entry ID to match against this statement line.</p>
-        <TextInput
-          type="text"
-          value={matchGlEntryId}
-          onChange={(e) => setMatchGlEntryId(e.target.value)}
-          placeholder="GL entry ID (UUID)"
-          autoFocus
-        />
+      <Modal open={!!matchLineId} onClose={() => setMatchLineId(null)} maxWidth="max-w-lg" contentClassName="p-6 space-y-4">
+        <h3 className="text-base font-semibold text-app-fg">Match a ledger line</h3>
+        <p className="text-sm text-app-fg-muted">Movements on this bank account, closest amount first.</p>
+        {candidatesFetcher.state !== 'idle' ? (
+          <p className="text-sm text-app-fg-muted">Loading…</p>
+        ) : candidates.length === 0 ? (
+          <p className="text-sm text-app-fg-muted">
+            {candidatesFetcher.data?.error ?? 'No unmatched ledger lines on this account within a month of this date.'}
+          </p>
+        ) : (
+          <div className="max-h-72 space-y-1.5 overflow-y-auto" role="radiogroup" aria-label="Ledger lines">
+            {candidates.map((c) => (
+              <label
+                key={c.id}
+                className={`flex cursor-pointer items-center gap-3 rounded-lg border px-3 py-2 text-sm ${
+                  matchGlEntryId === c.id ? 'border-brand-500 bg-brand-50 dark:bg-brand-900/20' : 'border-app-border hover:bg-app-hover'
+                }`}
+              >
+                <input
+                  type="radio"
+                  name="glEntry"
+                  value={c.id}
+                  checked={matchGlEntryId === c.id}
+                  onChange={() => setMatchGlEntryId(c.id)}
+                  className="h-4 w-4 text-brand-600"
+                />
+                <span className="w-24 shrink-0 text-xs text-app-fg-muted">{formatDateOnly(c.postingDate)}</span>
+                <span className="min-w-0 flex-1 truncate text-app-fg" title={c.description}>{c.description}</span>
+                <span className="shrink-0 tabular-nums font-medium"><NairaPrice amount={c.amount} colorize /></span>
+                {c.exact ? (
+                  <span className="shrink-0 rounded-full bg-success-100 px-1.5 py-0.5 text-[10px] font-semibold text-success-700 dark:bg-success-900/30 dark:text-success-300">
+                    Same amount
+                  </span>
+                ) : null}
+              </label>
+            ))}
+          </div>
+        )}
         <div className="flex gap-2">
           <button type="button" onClick={submitMatch} disabled={!matchGlEntryId.trim() || fetcher.state !== 'idle'} className="btn-primary px-4 py-2 text-sm">
             Match

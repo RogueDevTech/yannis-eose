@@ -33,13 +33,13 @@ interface PayrollOnboardingPageProps {
 
 const ROLE_OPTIONS = [
   { value: '', label: 'All roles' },
-  { value: 'CS_CLOSER', label: 'CS Closer' },
+  { value: 'CS_CLOSER', label: 'Sales Closer' },
   { value: 'MEDIA_BUYER', label: 'Media Buyer' },
   { value: 'HEAD_OF_CS', label: 'Head of CS' },
   { value: 'HEAD_OF_MARKETING', label: 'Head of Marketing' },
   { value: 'HEAD_OF_LOGISTICS', label: 'Head of Logistics' },
   { value: 'STOCK_MANAGER', label: 'Stock Manager' },
-  { value: 'TPL_MANAGER', label: 'TPL Manager' },
+  { value: 'TPL_MANAGER', label: '3PL Manager' },
   { value: 'FINANCE_OFFICER', label: 'Finance Officer' },
   { value: 'HR_MANAGER', label: 'HR Manager' },
 ];
