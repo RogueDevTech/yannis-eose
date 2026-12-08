@@ -2,6 +2,7 @@ import { redirect } from '@remix-run/node';
 import { isNetworkErrorLike } from './network-error';
 import { canAccessGlobalAuditLog, isAdminLevel, isOrgWideDepartmentHead } from './rbac';
 import { canonicalPermissionCode } from './permission-codes';
+import { DEFAULT_PAGE_SIZE_OPTIONS } from './page-size-options';
 import {
   decodeSessionBundleCookie,
   type SessionBundlePayload,
@@ -134,7 +135,6 @@ export function defaultThisMonthRange(): { startDate: string; endDate: string } 
  * picker writes its own search param (the matching `<Pagination pageSizeParam>` must agree):
  *   const { perPage: requestsPerPage } = parsePerPage(url.searchParams, { param: 'requestsPerPage' });
  */
-const DEFAULT_PAGE_SIZE_OPTIONS: readonly number[] = [20, 50, 100, 200, 400, 500, 600, 800, 1000];
 
 export function parsePerPage(
   searchParams: URLSearchParams,

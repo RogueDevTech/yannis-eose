@@ -100,7 +100,7 @@ export interface CompactTablePagination {
   /** Forwarded to `Pagination` `className` (e.g. `sm:justify-end`). */
   controlsClassName?: string;
   /** Forwarded to `Pagination` — opts in to the per-page picker. */
-  pageSizeOptions?: number[];
+  pageSizeOptions?: readonly number[];
   pageSize?: number;
   pageSizeParam?: string;
   onPageSizeChange?: (size: number) => void;

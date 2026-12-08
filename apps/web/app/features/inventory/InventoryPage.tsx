@@ -195,6 +195,7 @@ export function InventoryPage(props: InventoryStreamData) {
     levelsPage = 1,
     levelsTotalPages = 1,
     levelsLimit = 20,
+    levelsPageSizeOptions,
     levelsProductFilter: serverProductFilter = '', levelsLocationFilter: serverLocationFilter = '',
     levelsProviderFilter: serverProviderFilter = '', levelsShipmentFilter: serverShipmentFilter = '',
     levelsSearch: serverSearch = '',
@@ -1706,7 +1707,7 @@ export function InventoryPage(props: InventoryStreamData) {
                 ? `Showing ${(levelsPage - 1) * levelsLimit + 1}–${Math.min(levelsPage * levelsLimit, totalLevels)} of ${totalLevels} rows`
                 : 'No rows'}
             </p>
-            <Pagination page={levelsPage} totalPages={levelsTotalPages} pageParam="page" pageSize={levelsLimit} pageSizeParam="perPage" />
+            <Pagination page={levelsPage} totalPages={levelsTotalPages} pageParam="page" pageSize={levelsLimit} pageSizeParam="perPage" pageSizeOptions={levelsPageSizeOptions} />
           </div>
         )}
         </>

@@ -12,6 +12,7 @@ import {
   safeStatus,
   defaultThisMonthRange,
 } from '~/lib/api.server';
+import { LOGISTICS_ORDERS_PAGE_SIZE_OPTIONS } from '~/lib/page-size-options';
 import { extractApiErrorMessage } from '~/lib/api-error';
 import { canViewAllBranches } from '~/lib/rbac';
 import { usePageRefreshOnEvent, usePollingFallback } from '~/hooks/useSocket';
@@ -23,9 +24,6 @@ export const meta: MetaFunction = () => [
   { title: 'Logistics Orders — Yannis EOSE' },
 ];
 
-/** Default page size for the logistics orders table — historical default is 40. The user
- *  can switch via `?perPage=`. Keeps 40 in the allowed set so the default URL works. */
-const LOGISTICS_PAGE_SIZE_OPTIONS = [20, 40, 50, 100, 200, 500, 1000];
 // Logistics is the middle-man between marketing/CS and delivery, so they need
 // full-funnel visibility — including pre-confirmation orders (UNPROCESSED /
 // CS_ASSIGNED / CS_ENGAGED) they can't act on yet but must be able to see and
@@ -62,11 +60,10 @@ export async function loader({ request }: LoaderFunctionArgs) {
   const user = await requirePermission(request, 'logistics.read');
   const cookie = getSessionCookie(request);
   const url = new URL(request.url);
-  // URL-driven page size — defaults to 40 (this page's historical default), allows
-  // [20, 40, 50, 100]. The shared <Pagination> picker reads this from `?perPage=`.
+  // URL-driven page size (`?perPage=`), same list as the page's picker.
   const { perPage: ORDERS_PER_PAGE } = parsePerPage(url.searchParams, {
     defaultPerPage: 100,
-    allowed: LOGISTICS_PAGE_SIZE_OPTIONS,
+    allowed: LOGISTICS_ORDERS_PAGE_SIZE_OPTIONS,
   });
 
   const isTplManager = user.role === 'TPL_MANAGER';

@@ -25,6 +25,9 @@ import {
   createWarehouseSchema,
   updateWarehouseSchema,
   listWarehousesSchema,
+  INVENTORY_ADMIN_LEVELS_LIMIT_MAX,
+  INVENTORY_TPL_LEVELS_LIMIT_MAX,
+  LIST_PAGE_LIMIT_MAX,
 } from '@yannis/shared';
 import type { InventoryService } from '../../inventory/inventory.service';
 import type { ShipmentsService } from '../../inventory/shipments.service';
@@ -132,7 +135,7 @@ export const inventoryRouter = router({
       productId: z.string().uuid(),
       locationId: z.string().uuid(),
       page: z.number().int().min(1).default(1),
-      limit: z.number().int().min(1).max(200).default(20),
+      limit: z.number().int().min(1).max(LIST_PAGE_LIMIT_MAX).default(20),
       startDate: z.string().optional(),
       endDate: z.string().optional(),
     }))
@@ -493,7 +496,7 @@ export const inventoryRouter = router({
         // Levels filter scope.
         locationId: z.string().uuid().optional(),
         levelsPage: z.number().int().min(1).default(1),
-        levelsLimit: z.number().int().min(1).max(200).default(100),
+        levelsLimit: z.number().int().min(1).max(INVENTORY_TPL_LEVELS_LIMIT_MAX).default(100),
         // Movements filter scope.
         movementsPage: z.number().int().min(1).default(1),
         movementsLimit: z.number().int().min(1).max(200).default(50),
@@ -590,7 +593,7 @@ export const inventoryRouter = router({
         sortBy: z.enum(['updatedAt', 'available']).default('updatedAt'),
         sortOrder: z.enum(['asc', 'desc']).default('desc'),
         levelsPage: z.number().int().min(1).default(1),
-        levelsLimit: z.number().int().min(1).max(100).default(20),
+        levelsLimit: z.number().int().min(1).max(INVENTORY_ADMIN_LEVELS_LIMIT_MAX).default(20),
         // Shipments page (single-page strip on the page).
         shipmentsLimit: z.number().int().min(1).max(200).default(100),
         warehousesLimit: z.number().int().min(1).max(100).default(50),

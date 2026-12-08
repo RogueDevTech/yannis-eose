@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { LIST_PAGE_LIMIT_MAX } from '@yannis/shared';
 import { router, authedProcedure } from '../trpc';
 import type { PermissionRequestsService } from '../../permission-requests/permission-requests.service';
 
@@ -35,7 +36,7 @@ export const permissionRequestsRouter = router({
         .object({
           status: z.enum(['ALL', 'PENDING', 'APPROVED', 'REJECTED']).optional(),
           page: z.number().int().min(1).default(1),
-          limit: z.number().int().min(1).max(100).default(20),
+          limit: z.number().int().min(1).max(LIST_PAGE_LIMIT_MAX).default(20),
         })
         .optional(),
     )

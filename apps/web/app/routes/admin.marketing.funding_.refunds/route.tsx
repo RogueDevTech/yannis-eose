@@ -51,7 +51,7 @@ export async function loader({ request }: LoaderFunctionArgs) {
   const search = url.searchParams.get('search')?.trim() ?? '';
   const page = Math.max(1, parseInt(url.searchParams.get('page') || '1', 10) || 1);
   const { perPage } = parsePerPage(url.searchParams, { defaultPerPage: 20 });
-  const input = { view, page, limit: Math.min(perPage, 100), ...(status ? { status } : {}), ...(search ? { search } : {}) };
+  const input = { view, page, limit: perPage, ...(status ? { status } : {}), ...(search ? { search } : {}) };
 
   const [listRes, refundableRes] = await Promise.all([
     apiRequest<unknown>(`/trpc/marketing.listFundingRefunds?input=${encodeURIComponent(JSON.stringify(input))}`, {

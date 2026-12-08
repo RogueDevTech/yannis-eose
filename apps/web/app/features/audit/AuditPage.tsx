@@ -21,6 +21,7 @@ import { TextInput } from '~/components/ui/text-input';
 import { LocalExportModal } from '~/components/ui/local-export-modal';
 import { Spinner } from '~/components/ui/spinner';
 import { ToolbarFiltersCollapsible } from '~/components/ui/toolbar-filters-collapsible';
+import { AUDIT_LOG_PAGE_SIZE_OPTIONS } from '~/lib/page-size-options';
 import type {
   ActorMap,
   AuditActorFilterOption,
@@ -1589,7 +1590,7 @@ export function AuditPage({
           pageParam="page"
           pageSize={filters.limit}
           pageSizeParam="perPage"
-          pageSizeOptions={[20, 50, 100]}
+          pageSizeOptions={AUDIT_LOG_PAGE_SIZE_OPTIONS}
           showWhenSinglePage
         />
       </div>

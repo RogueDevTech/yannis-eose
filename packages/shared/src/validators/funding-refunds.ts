@@ -55,7 +55,7 @@ export const listFundingRefundsSchema = z.object({
   status: z.enum(FUNDING_REFUND_STATUSES).optional(),
   search: z.string().trim().max(200).optional(),
   page: z.number().int().min(1).default(1),
-  limit: z.number().int().min(1).max(100).default(20),
+  limit: z.number().int().min(1).max(1000).default(20),
 });
 export type ListFundingRefundsInput = z.infer<typeof listFundingRefundsSchema>;
 
@@ -91,7 +91,7 @@ export const listFundingAdjustmentsSchema = z.object({
   status: z.enum(FUNDING_ADJUSTMENT_STATUSES).optional(),
   userId: z.string().uuid().optional(),
   page: z.number().int().min(1).default(1),
-  limit: z.number().int().min(1).max(100).default(20),
+  limit: z.number().int().min(1).max(1000).default(20),
 });
 export type ListFundingAdjustmentsInput = z.infer<typeof listFundingAdjustmentsSchema>;
 
