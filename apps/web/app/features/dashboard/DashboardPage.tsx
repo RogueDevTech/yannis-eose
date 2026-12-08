@@ -632,7 +632,7 @@ function CSDashboard({
               tileClassName="min-w-[6rem]"
               items={[
                 { label: 'Total', value: offTotal, valueClassName: 'text-app-fg', to: link('/admin/sales/offline-orders') },
-                { label: 'Unassigned', value: offUnassigned, valueClassName: offUnassigned > 0 ? 'text-warning-600 dark:text-warning-400' : 'text-app-fg', to: link('/admin/sales/offline-orders', { status: 'UNPROCESSED' }) },
+                { label: 'Unassigned', value: offUnassigned, valueClassName: 'text-warning-600 dark:text-warning-400', to: link('/admin/sales/offline-orders', { status: 'UNPROCESSED' }) },
                 { label: 'Assigned', value: offAssigned, valueClassName: 'text-info-600 dark:text-info-400', to: link('/admin/sales/offline-orders', { status: 'CS_ASSIGNED' }) },
                 { label: 'Unconfirmed', value: offEngaged, valueClassName: 'text-cyan-600 dark:text-cyan-400', to: link('/admin/sales/offline-orders', { status: 'CS_ENGAGED' }) },
                 { label: 'Confirmed', value: offConfirmed, valueClassName: 'text-brand-600 dark:text-brand-400', to: link('/admin/sales/offline-orders', { status: 'CONFIRMED' }) },
@@ -1713,7 +1713,7 @@ function DeliveredFollowUpDashboardStrip({ filters }: { filters?: { startDate: s
               tileClassName="min-w-[6rem]"
               items={[
                 { label: 'Total', value: total, valueClassName: 'text-app-fg', to: dfuLink() },
-                { label: 'Unassigned', value: unassigned, valueClassName: unassigned > 0 ? 'text-warning-600 dark:text-warning-400' : 'text-app-fg', to: dfuLink({ status: 'UNPROCESSED' }) },
+                { label: 'Unassigned', value: unassigned, valueClassName: 'text-warning-600 dark:text-warning-400', to: dfuLink({ status: 'UNPROCESSED' }) },
                 { label: 'Assigned', value: assigned, valueClassName: 'text-info-600 dark:text-info-400', to: dfuLink({ status: 'CS_ASSIGNED' }) },
                 { label: 'Unconfirmed', value: engaged, valueClassName: 'text-cyan-600 dark:text-cyan-400', to: dfuLink({ status: 'CS_ENGAGED' }) },
                 { label: 'Confirmed', value: confirmed, valueClassName: 'text-brand-600 dark:text-brand-400', to: dfuLink({ status: 'CONFIRMED' }) },
@@ -1835,7 +1835,7 @@ function TotalOrdersStrip({
           },
           // These three span every pipeline (funnel, offline, follow-up, cart,
           // delivered follow-up), so tapping one shows where its orders are.
-          { label: 'Unassigned', value: unassigned, valueClassName: unassigned > 0 ? 'text-warning-600 dark:text-warning-400' : 'text-app-fg', onClick: () => setBreakdownModal('UNPROCESSED') },
+          { label: 'Unassigned', value: unassigned, valueClassName: 'text-warning-600 dark:text-warning-400', onClick: () => setBreakdownModal('UNPROCESSED') },
           { label: 'Assigned', value: assigned, valueClassName: 'text-info-600 dark:text-info-400', onClick: () => setBreakdownModal('CS_ASSIGNED') },
           { label: 'Unconfirmed', value: engaged, valueClassName: 'text-cyan-600 dark:text-cyan-400', onClick: () => setBreakdownModal('CS_ENGAGED') },
           { label: 'Confirmed', value: confirmed, valueClassName: 'text-brand-600 dark:text-brand-400' },

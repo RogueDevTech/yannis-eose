@@ -275,8 +275,11 @@ export function SuperAdminDashboard({ data, userName, filters }: SuperAdminDashb
                 <FunnelInfoIcon onClick={() => setBreakdownModal('heroRoas')} />
               </span>
             ),
-            value: `${marketingSafe.roas.toFixed(2)}x`,
-            valueClassName: marketingSafe.roas >= 2
+            // No approved spend: ROAS has nothing to divide by, so show '-' (not a red 0.00x).
+            value: marketingSafe.approvedSpend > 0 ? `${marketingSafe.roas.toFixed(2)}x` : '-',
+            valueClassName: !(marketingSafe.approvedSpend > 0)
+              ? 'text-app-fg-muted'
+              : marketingSafe.roas >= 2
               ? 'text-success-600 dark:text-success-400'
               : marketingSafe.roas >= 1
                 ? 'text-warning-600 dark:text-warning-400'
@@ -306,7 +309,7 @@ export function SuperAdminDashboard({ data, userName, filters }: SuperAdminDashb
               </span>
             ),
             value: fmt(marketingSafe.approvedSpend),
-            valueClassName: 'text-danger-600 dark:text-danger-400',
+            valueClassName: marketingSafe.approvedSpend > 0 ? 'text-danger-600 dark:text-danger-400' : 'text-app-fg',
           },
           {
             label: 'Deep analysis',
@@ -324,7 +327,7 @@ export function SuperAdminDashboard({ data, userName, filters }: SuperAdminDashb
         lines={[
           { label: 'Delivered revenue', value: fmt(marketingSafe.deliveredRevenue) },
           { label: 'Approved ad spend', value: fmt(marketingSafe.approvedSpend) },
-          { label: 'ROAS', value: `${marketingSafe.roas.toFixed(2)}x`, bold: true },
+          { label: 'ROAS', value: marketingSafe.approvedSpend > 0 ? `${marketingSafe.roas.toFixed(2)}x` : '- (no approved ad spend)', bold: true },
         ]}
       />
       <FunnelBreakdownModal
@@ -667,7 +670,7 @@ export function SuperAdminDashboard({ data, userName, filters }: SuperAdminDashb
                       {
                         label: 'Unassigned',
                         value: offUnassigned,
-                        valueClassName: offUnassigned > 0 ? 'text-warning-600 dark:text-warning-400' : 'text-app-fg',
+                        valueClassName: 'text-warning-600 dark:text-warning-400',
                         to: offlineLink({ status: 'UNPROCESSED' }),
                       },
                       {
