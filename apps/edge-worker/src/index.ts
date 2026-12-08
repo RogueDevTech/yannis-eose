@@ -959,7 +959,11 @@ function getFormStyles(accentColor: string): string {
     .yannis-form-card .required{color:#dc2626;font-weight:700}
     .yannis-form-card .field-error{color:#dc2626;font-size:.75rem;margin:-0.75rem 0 .75rem;display:block}
     .yannis-form-card input.input-error,.yannis-form-card textarea.input-error,.yannis-form-card select.input-error{border-color:#dc2626}
-    .yannis-form-card .yd.input-error .yd-trigger{border-color:#dc2626}
+    .yannis-form-card .yd.input-error .yd-trigger{border:2px solid #dc2626;background:#fef2f2;box-shadow:0 0 0 3px rgba(220,38,38,.15)}
+    .yannis-form-card .yd.input-error .yd-trigger.placeholder{color:#dc2626;font-weight:600}
+    .yannis-form-card .yd.input-error{animation:yd-shake .45s ease-in-out 2}
+    @keyframes yd-shake{0%,100%{transform:translateX(0)}25%{transform:translateX(-6px)}75%{transform:translateX(6px)}}
+    .yannis-form-card .yd + .field-error{font-size:.875rem;font-weight:700;margin:-.5rem 0 .875rem}
     .yannis-form-card .product-selector{display:flex;flex-direction:column;gap:.5rem;margin-bottom:1rem}
     .yannis-form-card .product-option{display:flex;align-items:center;gap:.75rem;padding:.75rem;border:1px solid #ddd;border-radius:8px;cursor:pointer;transition:border-color .2s}
     .yannis-form-card .product-option:hover{border-color:${accentColor}}
@@ -2281,9 +2285,14 @@ function getFormScript(
             var ydParent = reqEl.closest('[data-yd]');
             var errorEl = document.createElement('span');
             errorEl.className = 'field-error';
-            errorEl.textContent = fieldLabel + ' is required.';
+            errorEl.textContent = ydParent ? 'Please choose your ' + fieldLabel + '.' : fieldLabel + ' is required.';
             if (ydParent) {
               ydParent.classList.add('input-error');
+              // Restart the shake on every press, and say what to do on the box itself.
+              ydParent.style.animation = 'none'; void ydParent.offsetWidth; ydParent.style.animation = '';
+              var ydTrig = ydParent.querySelector('.yd-trigger');
+              var ydLbl = ydParent.querySelector('.yd-label');
+              if (ydTrig && ydLbl && ydTrig.classList.contains('placeholder')) ydLbl.textContent = 'Tap here to choose your ' + fieldLabel;
               ydParent.insertAdjacentElement('afterend', errorEl);
               if (!firstInvalid) firstInvalid = ydParent;
             } else {
@@ -2295,12 +2304,22 @@ function getFormScript(
         }
         if (missingLabels.length > 0) {
           msg.className = 'msg msg-error';
+          var firstIsDropdown = !!(firstInvalid && firstInvalid.hasAttribute && firstInvalid.hasAttribute('data-yd'));
           msg.textContent = missingLabels.length === 1
-            ? missingLabels[0] + ' is required.'
+            ? (firstIsDropdown ? 'Please choose your ' + missingLabels[0] + ' to finish your order.' : missingLabels[0] + ' is required.')
             : 'Please fill in: ' + missingLabels.join(', ') + '.';
           btn.disabled = false;
           btn.textContent = form.dataset.btnText || 'Submit Order';
           if (firstInvalid) firstInvalid.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          // A dropdown (e.g. Delivery State) is easy to miss: open its list once
+          // the page has scrolled to it, so the customer only has to tap a choice.
+          if (firstIsDropdown) {
+            var ydToOpen = firstInvalid;
+            setTimeout(function() {
+              var t = ydToOpen.querySelector('.yd-trigger');
+              if (t && !ydToOpen.classList.contains('open')) t.click();
+            }, 450);
+          }
           return;
         }
 
@@ -2874,7 +2893,7 @@ function renderStandardField(
         : ['Lagos', 'Abuja (FCT)', 'Rivers', 'Oyo', 'Kano', 'Delta', 'Edo', 'Ogun', 'Anambra', 'Enugu', 'Kaduna', 'Imo', 'Abia', 'Kwara', 'Osun', 'Ondo', 'Ekiti', 'Bayelsa', 'Cross River', 'Akwa Ibom', 'Plateau', 'Benue', 'Nasarawa', 'Niger', 'Kogi', 'Taraba', 'Adamawa', 'Bauchi', 'Gombe', 'Borno', 'Yobe', 'Jigawa', 'Zamfara', 'Sokoto', 'Kebbi', 'Katsina', 'Ebonyi']
       ).map((o) => ({ value: o, label: o }));
       return `<label for="deliveryState">${escapeHtml(field.label)}${requiredField('deliveryState') ? ' <span class="required">*</span>' : ''}</label>
-      ${renderCustomDropdown('deliveryState', 'deliveryState', 'Select state...', stateOpts, { required: false, searchable: true })}`;
+      ${renderCustomDropdown('deliveryState', 'deliveryState', 'Select state...', stateOpts, { required: requiredField('deliveryState'), searchable: true })}`;
     }
     case 'deliveryAddress':
       return `<label for="deliveryAddress">${escapeHtml(field.label)}${requiredField('deliveryAddress') ? ' <span class="required">*</span>' : ''}</label>
