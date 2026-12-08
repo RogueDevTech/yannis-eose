@@ -100,7 +100,7 @@ Video 08 uses the YNS-116792 case (Ghana customer on a Nigerian form) as its exa
 | 27 | Ad spend and expenses | Media Buyer, Head of Marketing | Add Expense (one line per day), Head of Marketing approves from Pending Ads. Built 2026-12-07 | 3 min |
 | 28 | Funding | MB, Head of Marketing | Request Funds, Approve & notify, Mark as received / Dispute. Built 2026-12-07 | 6 min |
 | 29 | Leaderboard and team | Head of Marketing | Leaderboard (true ROAS), Team Analysis. Built 2026-12-07 | 4 min |
-| 30 | Automation | Head of Marketing | `/admin/marketing/automation`. ON HOLD: no SMS/email channel in the demo; ask owner what prod uses | 4 min |
+| 30 | Automation | Head of Marketing | `/admin/marketing/automation`. DROPPED (owner 2026-12-08): no SMS/email provider yet; make it once one is chosen | 4 min |
 
 ## Series 4: Logistics and inventory
 
@@ -114,7 +114,7 @@ Video 08 uses the YNS-116792 case (Ghana customer on a Nigerian form) as its exa
 | 36 | The stock-out report | Head of Logistics | `/admin/inventory/stock-out` (demo Stock Manager holds only Lagos, which has no deliveries). Returns moved to 37. Built 2026-12-07 | 3 min |
 | 37 | 3PL portal: your orders | 3PL Manager | `/tpl/orders`: Dispatch, Confirm Departure, Delivered / Partial / Returned; Inventory > Returns: Sellable / Damaged. No rider portal (removed Jul 2026). Built 2026-12-07 | 4 min |
 | 38 | 3PL portal: remitting cash | 3PL Manager | `/tpl/remit` delivery remittance with receipt. Stock-back form left out (see 39). Built 2026-12-07 | 3 min |
-| 39 | Stock sent back by a partner | 3PL Manager, Head of Logistics | ON HOLD: since Apr 2026 (a46d49bd) nothing confirms a 3PL's stock return (`transfer_remittances`); `/admin/logistics/remittances` lists stock_transfers. Owner decision needed | 3 min |
+| 39 | Stock sent back by a partner | 3PL Manager, Head of Logistics | DROPPED (owner 2026-12-08): not in use; customer returns (Returned, Sellable/Damaged) are in 37. Nothing confirms a 3PL stock return since Apr 2026 (a46d49bd) | 3 min |
 
 ## Series 5: Finance
 
@@ -134,8 +134,8 @@ Video 08 uses the YNS-116792 case (Ghana customer on a Nigerian form) as its exa
 | 46 | Journal entries and the general ledger | New journal entry, general ledger | 5 min |
 | 47 | Month-end reports | Trial balance, P&L, balance sheet, cash flow | 6 min |
 | 48 | Bank reconciliation | Bank reconciliation | 4 min |
-| 49 | Aging, assets and budget | Aging, fixed assets, budget report | 4 min |
-| 50 | Tax | Tax returns, WHT certificates | 4 min |
+| 49 | Aging: who owes what | Aging. Fixed assets left out (owner 2026-12-08); budget vs actual left out (no create screen, actual is a rough split) | 4 min |
+| 50 | Tax: the VAT return | VAT return. WHT certificates left out: they book every vendor against digital ad spend and double-count bills already in Expenses (needs the accountant) | 4 min |
 
 ## Series 7: HR and payroll
 
@@ -152,7 +152,7 @@ Video 08 uses the YNS-116792 case (Ghana customer on a Nigerian form) as its exa
 
 | No. | Video | Shows | Length |
 |---|---|---|---|
-| 57 | The 10-minute app tour | One order from form to remitted across all teams (leadership demo) | 10 min |
+| 57 | The app tour | One order from form to remitted across all teams (leadership demo). Built 2026-12-08: about 3.5 min, kept short (owner 2026-12-08) | 4 min |
 | 58 | Reading the CEO dashboard | Each strip, what it counts, comparing periods | 6 min |
 | 59 | Reports and exports | Reports, export, revenue by source | 4 min |
 | 60 | Importing data | Data, order and product import | 4 min |
@@ -170,7 +170,7 @@ Video 08 uses the YNS-116792 case (Ghana customer on a Nigerian form) as its exa
 | 1 | Week 1 | Getting started, How an order moves, Customer Service | 21 | Most staff, most costly mistakes |
 | 2 | Week 2 | Marketing, Logistics and inventory | 18 | Feeds and fulfils every order |
 | 3 | Week 3 | Finance, Accounting | 11 | Smaller teams, desktop only |
-| 4 | Week 4 | HR and payroll, Leadership and admin | 16 | the 10-minute app tour last, once other screens are final |
+| 4 | Week 4 | HR and payroll, Leadership and admin | 16 | the app tour last, once other screens are final |
 
 About 8 videos a day with one retake: each phase is 3 recording days plus 2 for editing and review.
 

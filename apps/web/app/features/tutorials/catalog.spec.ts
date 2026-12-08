@@ -56,7 +56,8 @@ describe('tutorial catalog', () => {
   });
 
   it('suggests from the page only when the video is published', () => {
-    expect(tutorialForPath('/admin/permission-requests')).toBeNull();
+    const unpublished = TUTORIALS.map(({ desktop: _d, mobile: _m, ...t }) => t as Tutorial);
+    expect(tutorialForPath('/admin/permission-requests', unpublished)).toBeNull();
     expect(tutorialForPath('/admin/permission-requests', published(TUTORIALS))?.id).toBe('05');
     expect(tutorialForPath('/admin/orders', published(TUTORIALS))).toBeNull();
     expect(tutorialForPath('/admin/orders/01a2-some-order', published(TUTORIALS))?.id).toBe('06');

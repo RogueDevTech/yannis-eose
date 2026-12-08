@@ -47,7 +47,9 @@ export const FULL_FORM_CART_SQL = `(
   AND length(btrim(coalesce(ca.customer_name, ''))) >= 2
   AND btrim(coalesce(ca.offer_label, '')) <> ''
   AND btrim(coalesce(ca.delivery_address, ca.customer_address, '')) <> ''
-  AND btrim(coalesce(ca.delivery_state, '')) <> ''
+  -- No delivery_state check (owner 2026-12-08): the form shows State as
+  -- required but never blocks on it, so a form without one is still a full
+  -- form. orders.create fills it from the form's / country's main state.
   -- Not converted: Pay online (the customer may still be paying; Paystack
   -- completion creates its own order) and non-naira carts (per-currency prices).
   AND coalesce(ca.payment_method::text, 'PAY_ON_DELIVERY') <> 'PAY_ONLINE'
