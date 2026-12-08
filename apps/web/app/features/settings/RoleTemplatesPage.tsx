@@ -375,12 +375,8 @@ export function RoleTemplatesPage({
                     ) : null}
                   </p>
                   <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
-                    <span className="font-mono text-xs text-app-fg-muted">{r.kind}</span>
-                    {r.mappedRole && r.mappedRole !== '—' ? (
-                      <span className="text-xs text-app-fg-muted">{r.mappedRole}</span>
-                    ) : null}
+                    <span className="text-xs text-app-fg-muted">{r.kind === 'SYSTEM' ? 'Built-in' : 'Custom'}</span>
                   </div>
-                  <p className="font-mono text-2xs text-app-fg-muted truncate">{r.key}</p>
                 </div>
               )}
             />
@@ -391,8 +387,7 @@ export function RoleTemplatesPage({
       {mainTab === 'catalog' && (
         <div className="space-y-3">
           <p className="text-sm text-app-fg-muted">
-            {permCodesSorted.length} codes. Use these strings in templates. The API rejects unknown
-            codes.
+            Every permission in the app: {permCodesSorted.length}. Open one to see what it allows.
           </p>
           <Card>
             <CardBody className="p-0">
@@ -630,9 +625,6 @@ export function RoleTemplatesPage({
           <h3 className="text-lg font-semibold text-app-fg">
             {active ? `Permissions: ${templateDisplayName(active)}` : 'Permissions'}
           </h3>
-          {active ? (
-            <p className="font-mono text-xs text-app-fg-muted break-all">{active.key}</p>
-          ) : null}
         </div>
         <ModalFetcherInlineError message={roleTplSurface.errorMatchingIntent('getTemplate')} />
         <div className="min-h-0 flex-1 overflow-y-auto border-t border-app-border pt-4">

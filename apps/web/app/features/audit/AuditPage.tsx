@@ -390,9 +390,8 @@ function UnknownActorModal({
           <p className="text-sm text-app-fg-muted">
             {changedBy === EDGE_FORM_ACTOR_ID ? (
               <>
-                <strong>Edge Form</strong>: This change was performed by the sales form hosted on the Cloudflare Edge.
-                Orders created via the Edge form are captured without a logged-in user; the audit trail uses this reserved
-                actor ID to distinguish them from other system actions (e.g. scheduled jobs, migrations).
+                <strong>Sales form</strong>: this change came from a customer submitting a sales form. Nobody was
+                signed in, so it is recorded as the sales form, not as a person or the system.
               </>
             ) : (
               <>
@@ -769,7 +768,7 @@ function DetailModal({
         <div className="flex items-center justify-between px-6 py-4 border-b border-app-border shrink-0">
           <div>
             <h3 className="text-lg font-semibold text-app-fg">
-              Record Detail
+              Record detail
             </h3>
             <p className="text-sm text-app-fg mt-1 max-w-xl leading-snug">
               {generateAuditDescription(entry, actorNames, locationNames, permissionNames)}
@@ -792,7 +791,7 @@ function DetailModal({
         <div className="px-6 py-3 bg-app-hover border-b border-app-border shrink-0">
           <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 text-sm">
             <div>
-              <span className="text-app-fg-muted">Changed By</span>
+              <span className="text-app-fg-muted">Changed by</span>
               {actorKnown && entry.changedBy ? (
                 <Link
                   to={`/hr/users/${entry.changedBy}`}
@@ -820,15 +819,18 @@ function DetailModal({
               )}
             </div>
             <div>
-              <span className="text-app-fg-muted">Valid From</span>
+              {/* valid_from never moves on update: it is when the record was created.
+                  valid_to is when this version was replaced, i.e. when the change happened
+                  (the same time the list shows). */}
+              <span className="text-app-fg-muted">Record created</span>
               <p className="text-app-fg text-xs mt-0.5">
                 {formatDate(entry.validFrom)}
               </p>
             </div>
             <div>
-              <span className="text-app-fg-muted">Valid To</span>
+              <span className="text-app-fg-muted">Changed</span>
               <p className="text-app-fg text-xs mt-0.5">
-                {entry.validTo ? formatDate(entry.validTo) : 'Current'}
+                {entry.validTo ? formatDate(entry.validTo) : 'Current version'}
               </p>
             </div>
           </div>
