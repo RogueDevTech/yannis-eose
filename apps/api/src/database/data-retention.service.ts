@@ -7,21 +7,21 @@ import { DRIZZLE } from './database.tokens';
 import { Exclusive } from '../common/jobs/run-exclusive';
 
 /**
- * Daily clean-up of high-volume log tables (owner 2026-12-08: keep 30 days).
+ * Daily clean-up of high-volume log tables (owner 2026-12-08: keep 60 days).
  *
- * - campaign_views: each Lagos day older than 30 days is first summarised into
+ * - campaign_views: each Lagos day older than 60 days is first summarised into
  *   campaign_view_daily (one row per form, see migration 0373), then its raw
  *   rows are deleted, in one transaction. Form Analytics reads both, so old
  *   periods keep views, visitors, time on page and the funnel.
- * - push_delivery_log: push send/shown/clicked rows older than 30 days.
+ * - push_delivery_log: push send/shown/clicked rows older than 60 days.
  * - auth_sessions: sessions that expired or were signed out more than a day
  *   ago. Live sessions are never touched (they last 30 days at most).
  *
- * Notifications have their own sweep in NotificationsService (also 30 days).
+ * Notifications have their own sweep in NotificationsService (also 60 days).
  * None of these tables has a *_history trigger, so a delete writes no audit
  * copy. Plain deletes run in batches so a backlog never holds long locks.
  */
-export const DATA_RETENTION_DAYS = 30;
+export const DATA_RETENTION_DAYS = 60;
 const BATCH = 5000;
 /** Safety cap per run; a first run on a big backlog finishes over a few nights. */
 const MAX_DAYS_PER_RUN = 400;

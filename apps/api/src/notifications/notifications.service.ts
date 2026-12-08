@@ -971,9 +971,9 @@ export class NotificationsService {
 
   /**
    * Daily retention sweep — deletes:
-   *   - Read notifications older than 30 days (the user already saw them)
-   *   - Unread notifications older than 30 days too (owner 2026-12-08: keep
-   *     30 days of everything; was 90 days for unread)
+   *   - Read notifications older than 60 days (the user already saw them)
+   *   - Unread notifications older than 60 days too (owner 2026-12-08: keep
+   *     60 days of everything; was 90 days for unread)
    *
    * Push delivery rows are NOT touched — they live on `push_delivery_log` for
    * its own retention. Audit / temporal data is unaffected.
@@ -986,8 +986,8 @@ export class NotificationsService {
   async cleanupOldNotifications(): Promise<void> {
     try {
       const now = Date.now();
-      const READ_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
-      const UNREAD_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
+      const READ_RETENTION_MS = 60 * 24 * 60 * 60 * 1000;
+      const UNREAD_RETENTION_MS = 60 * 24 * 60 * 60 * 1000;
       const readCutoff = new Date(now - READ_RETENTION_MS);
       const unreadCutoff = new Date(now - UNREAD_RETENTION_MS);
 
@@ -1007,7 +1007,7 @@ export class NotificationsService {
         .returning({ id: schema.notifications.id });
 
       this.logger.log(
-        `Notification cleanup: removed ${readDeleted.length} read (>30d) + ${unreadDeleted.length} unread (>30d) notifications`,
+        `Notification cleanup: removed ${readDeleted.length} read (>60d) + ${unreadDeleted.length} unread (>60d) notifications`,
       );
 
       // The unread-count cache is keyed per-user; invalidate broadly so any
