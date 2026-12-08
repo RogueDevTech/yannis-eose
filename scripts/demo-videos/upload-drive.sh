@@ -59,24 +59,35 @@ while IFS= read -r -d '' f; do
     meta="$(python3 -c 'import json,sys; print(json.dumps({"name": sys.argv[1], "parents": [sys.argv[2]]}))' "$name" "$FOLDER")"
     # Resumable upload: 1) send the metadata, get an upload URL; 2) PUT the file there.
     # (curl -F sends multipart/form-data, which Drive's multipart upload rejects.)
-    hdrs="$(mktemp)"
-    errf="$(mktemp)"
-    code="$(curl -s -o "$errf" -D "$hdrs" -w '%{http_code}' -X POST \
-      -H "Authorization: Bearer $TOKEN" \
-      -H "Content-Type: application/json; charset=UTF-8" \
-      -H "X-Upload-Content-Type: video/mp4" \
-      --data "$meta" \
-      "https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&supportsAllDrives=true")"
-    loc="$(awk 'tolower($1)=="location:" {print $2}' "$hdrs" | tr -d '\r')"
-    rm -f "$hdrs"
-    if [ "$code" != "200" ] || [ -z "$loc" ]; then
-      echo "FAILED (start, HTTP $code): $name"; echo "  Google said: $(head -c 300 "$errf")"; rm -f "$errf"; continue
-    fi
-    body="$(curl -s -X PUT -H "Content-Type: video/mp4" --data-binary "@$f" "$loc")"
-    id="$(python3 -c 'import sys,json; print(json.loads(sys.argv[1]).get("id",""))' "$body" 2>/dev/null || true)"
+    # gcloud's shared project allows few requests a minute: on 403/429 (quota) wait and retry.
+    id=""; err=""
+    for try in 1 2 3 4 5 6; do
+      hdrs="$(mktemp)"; errf="$(mktemp)"
+      code="$(curl -s -o "$errf" -D "$hdrs" -w '%{http_code}' -X POST \
+        -H "Authorization: Bearer $TOKEN" \
+        -H "Content-Type: application/json; charset=UTF-8" \
+        -H "X-Upload-Content-Type: video/mp4" \
+        --data "$meta" \
+        "https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&supportsAllDrives=true")"
+      loc="$(awk 'tolower($1)=="location:" {print $2}' "$hdrs" | tr -d '\r')"
+      err="HTTP $code: $(head -c 300 "$errf")"
+      rm -f "$hdrs" "$errf"
+      if [ "$code" = "200" ] && [ -n "$loc" ]; then
+        body="$(curl -s -X PUT -H "Content-Type: video/mp4" --data-binary "@$f" "$loc")"
+        id="$(python3 -c 'import sys,json; print(json.loads(sys.argv[1]).get("id",""))' "$body" 2>/dev/null || true)"
+        [ -n "$id" ] && break
+        err="upload: ${body:0:300}"
+      elif [ "$code" != "403" ] && [ "$code" != "429" ] && [ "${code:0:1}" != "5" ]; then
+        break
+      fi
+      [ "$try" = 6 ] && break
+      wait=$((try * 20)); echo "    Google is busy (${err%%:*}), trying again in ${wait}s"; sleep "$wait"
+      TOKEN="$(gcloud auth print-access-token)"
+    done
     if [ -z "$id" ]; then
-      echo "FAILED (upload): $name"; echo "  Google said: ${body:0:300}"; continue
+      echo "FAILED: $name"; echo "  Google said: ${err:0:300}"; continue
     fi
+    sleep 3  # stay under the per-minute limit
     up=$((up + 1))
     echo "[$n] uploaded  $name"
   else
