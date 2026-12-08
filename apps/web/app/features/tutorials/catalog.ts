@@ -837,7 +837,7 @@ export const TUTORIALS: Tutorial[] = [
     id: '57',
     desktop: { driveFileId: '1h4dLF4f3Rl_Bmmm3CIl2mk_29_uYnyoe', seconds: 203 },
     mobile: { driveFileId: '1xZ0ZGDzDoeGtZsAWmEZtJXdeHfKEQlsM', seconds: 26 },
-    title: 'The 10-minute app tour',
+    title: 'The app tour',
     series: 'Admin',
     summary: 'One order from the ad to the cash, and every team that touches it.',
     audience: 'Leadership and new managers',
