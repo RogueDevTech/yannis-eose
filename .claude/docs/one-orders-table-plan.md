@@ -99,6 +99,14 @@ Same two-release pattern. **Release A must be live on prod before release B.**
 - **Tests:** `scripts/ops/one-off/follow-up-cutover-test/run.sh <base> <scratch>` (25 checks); `undo-test.sh` (14 checks, re-apply). Logistics still lists a follow-up pair twice (copy + view row) until phase 5, as before the move.
 - **Undo:** `scripts/ops/one-off/2026-12-follow-up-cutover-undo.sql`, API stopped, release A still deployed.
 
+- **Deployed 2026-12-07 23:51 UTC** (A and B in one deploy at low traffic). Old build served ~2.5 min after the move: 0 stray copies, 0 legacy writes, 0 remits.
+
+### Phase 5 as built (double counting)
+Audit 2026-12-08 on prod: every strip and total (CEO, HoCS, Team Analysis, marketing, payroll recovery) already counts each order once. They skip graduated copies by markers (`order_source` 'online' / 'graduated_follow_up', `is_follow_up`) and add cart/follow-up deliveries from the pipeline views. The markers agree with `pipeline` on every row except ~70 legacy funnel rows (36 unlinked 'online' copies, 31 old `is_follow_up` funnel rows, none delivered).
+- **The one real double count: unified Logistics list and status counts** (`listUnifiedLogisticsOrders`, `getUnifiedLogisticsStatusCounts`). They union `orders` with `cart_orders` and `follow_up_orders`; a graduated cart/follow-up order is in both, so 2,589 orders were listed twice (1,824 cart, 765 follow-up): 48,098 rows for 45,509 orders. Fix: the `orders` leg takes `pipeline = 'funnel'` only; graduated cart/follow-up orders show once, under the Cart / Follow-Up badge. Prod after the fix: 45,509 rows = 45,509 orders (Funnel 41,814, Cart 2,302, Follow-up 1,393; REMITTED 31,417 -> 28,978, CONFIRMED 14,395 -> 14,307, DELIVERED 1,734 -> 1,672). Spec: `logistics-unified-once.integration.spec.ts`.
+- Not done (no number changes, only cleanup): replacing the marker filters (`excludeGraduated`, `excludeCartGraduated`, `isCartGraduatedCopy`) with `pipeline`. Would move the ~70 legacy rows; do it with phase 6 if wanted.
+- Phase 6 (drop `*_legacy` tables, cutover maps after links are re-pointed) not before 2027-01-07.
+
 ## Data to resolve before cutover (phase 0)
 - D1 Drifted pairs: cart 53 status / 22 total / 22 items / 7 servicing branch;
   follow-up 45 status / 6 total / 25 items. Mostly pipeline row REMITTED or
