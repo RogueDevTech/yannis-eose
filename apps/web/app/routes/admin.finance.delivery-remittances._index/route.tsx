@@ -11,6 +11,7 @@ import { DeliveryRemittancesPage } from '~/features/finance/DeliveryRemittancesP
 import { DeliveryRemittancesLoadingShell } from '~/features/finance/FinanceDeferredLoadingShells';
 import type { DeliveryRemittanceListItem } from '~/features/finance/DeliveryRemittancesPage';
 import type { EligibleOrder } from '~/features/finance/eligible-order';
+import type { PaidOnlineOrder } from '~/features/finance/PaidOnlinePanel';
 
 const DEFAULT_ELIGIBLE_PAGE_SIZE = 500;
 
@@ -131,8 +132,9 @@ export async function loader({ request }: LoaderFunctionArgs) {
   // View mode: 'batches' (default) or 'orders' (flat list)
   const viewMode = url.searchParams.get('view') === 'orders' ? 'orders' : 'batches';
 
-  // Active tab: 'eligible' (default) or 'remittances'
-  const activeTab = url.searchParams.get('tab') === 'remittances' ? 'remittances' : 'eligible';
+  // Active tab: 'eligible' (default), 'remittances' or 'paid-online'
+  const tabParam = url.searchParams.get('tab');
+  const activeTab = tabParam === 'remittances' ? 'remittances' : tabParam === 'paid-online' ? 'paid-online' : 'eligible';
 
   const remittancesShell = {
     filters: {
@@ -187,14 +189,36 @@ export async function loader({ request }: LoaderFunctionArgs) {
       )
     : Promise.resolve(null);
 
-  const [bundleRes, eligibleListRes, ordersViewRes] = await Promise.all([
+  // Paid online (Paystack) orders waiting for finance: always fetched (small),
+  // the count shows on the tab.
+  const paidOnlinePromise = apiRequest<unknown>(
+    '/trpc/logistics.listPaidOnlineToConfirm?input=' +
+      encodeURIComponent(
+        JSON.stringify({
+          page: 1,
+          limit: 500,
+          dateScope,
+          ...(startDate ? { startDate } : {}),
+          ...(endDate ? { endDate } : {}),
+          ...(eligibleQ ? { search: eligibleQ } : {}),
+        }),
+      ),
+    { method: 'GET', cookie },
+  );
+
+  const [bundleRes, eligibleListRes, ordersViewRes, paidOnlineRes] = await Promise.all([
     apiRequest<unknown>(
       `/trpc/logistics.deliveryRemittancesPageBundle?input=${bundleInput}`,
       { method: 'GET', cookie },
     ),
     eligiblePromise,
     ordersViewPromise,
+    paidOnlinePromise,
   ]);
+  const paidOnline = paidOnlineRes.ok
+    ? ((paidOnlineRes.data as { result?: { data?: { orders: PaidOnlineOrder[]; total: number; totalAmount: string } } })
+        ?.result?.data ?? null)
+    : null;
 
   type SummaryData = {
     awaitingAmount: string;
@@ -299,6 +323,7 @@ export async function loader({ request }: LoaderFunctionArgs) {
     viewMode,
     remittanceOrders: ordersViewData?.orders ?? [],
     remittanceOrdersPagination: ordersViewData?.pagination ?? { total: 0, totalPages: 1 },
+    paidOnline: paidOnline ?? { orders: [], total: 0, totalAmount: '0' },
   };
   })();
 
@@ -392,6 +417,31 @@ export async function action({ request }: ActionFunctionArgs) {
     return json({ success: true });
   }
 
+  if (intent === 'confirmOnlinePayments') {
+    let orderIds: unknown;
+    try {
+      orderIds = JSON.parse(formData.get('orderIds')?.toString() ?? '[]');
+    } catch {
+      return json({ error: 'Invalid order list' }, { status: 400 });
+    }
+    if (!Array.isArray(orderIds) || orderIds.length === 0) {
+      return json({ error: 'Select at least one order' }, { status: 400 });
+    }
+    const res = await apiRequest<unknown>('/trpc/logistics.confirmOnlinePayments', {
+      method: 'POST',
+      cookie,
+      body: { orderIds },
+    });
+    if (!res.ok) {
+      return json(
+        { error: extractApiErrorMessage(res.data, 'Failed to confirm online payments') },
+        { status: safeStatus(res.status) },
+      );
+    }
+    const data = (res.data as { result?: { data?: { confirmed: number; notConfirmed: unknown[] } } })?.result?.data;
+    return json({ success: true, confirmed: data?.confirmed ?? 0, notConfirmed: data?.notConfirmed ?? [] });
+  }
+
   return json({ error: 'Unknown action' }, { status: 400 });
 }
 
@@ -426,6 +476,7 @@ export default function AdminFinanceDeliveryRemittancesRoute() {
             viewMode={data.viewMode as 'batches' | 'orders'}
             remittanceOrders={data.remittanceOrders}
             remittanceOrdersPagination={data.remittanceOrdersPagination}
+            paidOnline={data.paidOnline}
           />
         )}
     </CachedAwait>

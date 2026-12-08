@@ -3181,7 +3181,7 @@ export class CartOrdersService {
    * Rules are evaluated in priority order (highest first). First match wins.
    * If no rule matches, returns null (caller decides fallback).
    */
-  private async resolveRoutingBranch(
+  async resolveRoutingBranch(
     campaignBranchId: string | null,
     currencyCode?: string | null,
   ): Promise<{ branchId: string; ruleId: string; ruleName: string; teamId: string | null } | null> {

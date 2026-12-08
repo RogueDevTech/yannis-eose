@@ -28,6 +28,7 @@ import { SearchableSelect } from '~/components/ui/searchable-select';
 import { StatusBadge } from '~/components/ui/status-badge';
 import { NairaPrice } from '~/components/ui/naira-price';
 import { Tabs } from '~/components/ui/tabs';
+import { PaidOnlinePanel, type PaidOnlineOrder } from './PaidOnlinePanel';
 import { FormSelect } from '~/components/ui/form-select';
 import { OverviewStatStrip } from '~/components/ui/overview-stat-strip';
 import { RemittanceInfoIcon, FormulaBreakdownModal } from './remittance-info-modals';
@@ -157,6 +158,8 @@ export interface DeliveryRemittancesPageProps {
   viewMode?: 'batches' | 'orders';
   remittanceOrders?: RemittanceOrderRow[];
   remittanceOrdersPagination?: { total: number; totalPages: number };
+  /** Delivered, paid online (Paystack) orders waiting for finance to confirm. */
+  paidOnline?: { orders: PaidOnlineOrder[]; total: number; totalAmount: string };
 }
 
 export interface RemittanceOrderRow {
@@ -231,9 +234,11 @@ export function DeliveryRemittancesPage({
   eligibleTotal,
   summary,
   canCreateRemittance,
+  canMarkReceived,
   viewMode = 'batches',
   remittanceOrders = [],
   remittanceOrdersPagination,
+  paidOnline,
 }: DeliveryRemittancesPageProps) {
   const companyPrefix = useActiveCompanyOrderPrefix();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -319,7 +324,8 @@ export function DeliveryRemittancesPage({
       : location.search;
   const viewTab = useMemo(() => {
     const p = new URLSearchParams(tabSearch);
-    return p.get('tab') === 'remittances' ? 'remittances' : 'eligible';
+    const t = p.get('tab');
+    return t === 'remittances' ? 'remittances' : t === 'paid-online' ? 'paid-online' : 'eligible';
   }, [tabSearch]);
 
   /**
@@ -1237,7 +1243,7 @@ export function DeliveryRemittancesPage({
           </div>
         )}
 
-        {/* Main stats — Total Delivered + Awaiting Period + Remitted + Pending + Disputed */}
+        {/* Main stats: Total Delivered = Awaiting Period + Remitted + Pending + Disputed + Paid online */}
         {(() => {
           const pendingGross = Number((summary as unknown as Record<string, unknown>).pendingGrossAmount ?? 0);
           const disputedGross = Number((summary as unknown as Record<string, unknown>).disputedGrossAmount ?? 0);
@@ -1288,6 +1294,14 @@ export function DeliveryRemittancesPage({
                   title: 'Needs resolution',
                   onClick: () => { primeSamePathRefetch(); setSearchParams((p: URLSearchParams) => { const n = new URLSearchParams(p); n.set('tab', 'remittances'); n.set('status', 'DISPUTED'); n.set('page', '1'); return n; }, { replace: true }); },
                   active: viewTab === 'remittances' && pendingStatus === 'DISPUTED',
+                },
+                {
+                  label: `Paid online (${Number(s.paidOnlineToConfirmCount ?? 0)})`,
+                  value: <NairaPrice amount={(s.paidOnlineToConfirmAmount as string) ?? '0'} currencyCode={activeCurrencyCode} />,
+                  valueClassName: 'text-success-600 dark:text-success-400 tabular-nums',
+                  title: 'Delivered and paid through Paystack: finance confirms, then they count as remitted',
+                  onClick: () => { primeSamePathRefetch(); setSearchParams((p) => { const n = new URLSearchParams(p); n.set('tab', 'paid-online'); n.delete('status'); n.set('page', '1'); return n; }, { replace: true }); },
+                  active: viewTab === 'paid-online',
                 },
               ]}
             />
@@ -1447,10 +1461,18 @@ export function DeliveryRemittancesPage({
 
       <Tabs
         variant="underline"
-        value={viewTab === 'eligible' ? 'eligible' : (pendingStatus || 'RECEIVED')}
+        value={viewTab === 'eligible' ? 'eligible' : viewTab === 'paid-online' ? 'PAID_ONLINE' : (pendingStatus || 'RECEIVED')}
         onChange={(v) => {
           primeSamePathRefetch();
-          if (v === 'eligible') {
+          if (v === 'PAID_ONLINE') {
+            setSearchParams((p) => {
+              const next = new URLSearchParams(p);
+              next.set('tab', 'paid-online');
+              next.delete('status');
+              next.set('page', '1');
+              return next;
+            }, { replace: true });
+          } else if (v === 'eligible') {
             setSearchParams((p) => {
               const next = new URLSearchParams(p);
               next.delete('tab');
@@ -1482,8 +1504,18 @@ export function DeliveryRemittancesPage({
           { value: 'RECEIVED', label: `Remitted (${receivedOrderCount})` },
           { value: 'SENT', label: `Pending Confirmation (${Number(summary.pendingCount)})` },
           { value: 'DISPUTED', label: `Disputed (${disputedOrderCount})` },
+          { value: 'PAID_ONLINE', label: `Paid online (${paidOnline?.total ?? 0})` },
         ]}
       />
+
+      {viewTab === 'paid-online' && (
+        <PaidOnlinePanel
+          orders={paidOnline?.orders ?? []}
+          total={paidOnline?.total ?? 0}
+          totalAmount={paidOnline?.totalAmount ?? '0'}
+          canConfirm={canMarkReceived}
+        />
+      )}
 
       {viewTab === 'remittances' && (
         <>

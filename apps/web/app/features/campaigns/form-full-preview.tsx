@@ -483,6 +483,7 @@ export function FormFullPreview({
               previewDateOpts,
               showStandaloneEmail: standard.has('customerEmail'),
               onPaymentMethodChange: setPaymentMethod,
+              payOnlineAllowed: currentCurrency === 'NGN',
               offerSections,
               showProductImages,
               multiProduct,
@@ -517,6 +518,7 @@ function renderPreviewField({
   previewDateOpts,
   showStandaloneEmail,
   onPaymentMethodChange,
+  payOnlineAllowed,
   offerSections,
   showProductImages,
   multiProduct,
@@ -532,6 +534,8 @@ function renderPreviewField({
   previewDateOpts: string[];
   showStandaloneEmail: boolean;
   onPaymentMethodChange: (value: string) => void;
+  /** Pay online is naira only (owner 2026-12-08), same as the live form. */
+  payOnlineAllowed: boolean;
   offerSections: PreviewOfferSection[];
   showProductImages: boolean;
   multiProduct: boolean;
@@ -732,18 +736,19 @@ function renderPreviewField({
             placeholder="Select payment method..."
             options={[
               { value: 'PAY_ON_DELIVERY', label: 'Pay on delivery' },
-              { value: 'PAY_ONLINE', label: 'Pay online (card / bank)' },
+              ...(payOnlineAllowed ? [{ value: 'PAY_ONLINE', label: 'Pay online (card / bank)' }] : []),
             ]}
-            value={paymentMethod}
+            hint={payOnlineAllowed ? undefined : 'Pay online is only offered on naira (Nigeria) forms.'}
+            value={payOnlineAllowed || paymentMethod !== 'PAY_ONLINE' ? paymentMethod : 'PAY_ON_DELIVERY'}
             onChange={(e) => onPaymentMethodChange(e.target.value)}
             controlSize="lg"
             className={PREVIEW_FIELD_SURFACE}
             wrapperClassName={PREVIEW_LABEL_WRAP}
           />
-          {paymentMethod === 'PAY_ONLINE' && !showStandaloneEmail ? (
+          {payOnlineAllowed && paymentMethod === 'PAY_ONLINE' && !showStandaloneEmail ? (
             <TextInput
               type="email"
-              label={`${STANDARD_FIELD_LABELS.customerEmail} (for payment receipt)`}
+              label={`${STANDARD_FIELD_LABELS.customerEmail} (to pay online)`}
               required
               placeholder="your@email.com"
               controlSize="lg"

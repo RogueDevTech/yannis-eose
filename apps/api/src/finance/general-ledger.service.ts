@@ -746,6 +746,52 @@ export class GeneralLedgerService implements OnApplicationBootstrap {
     });
   }
 
+  /**
+   * Settlement of a paid-online (Paystack) order once finance confirms it:
+   *
+   *   Dr Bank      order.totalAmount   (Paystack pays out to the primary bank)
+   *     Cr Debtors order.totalAmount   (nets the AR raised by postSalesInvoice)
+   *
+   * No 3PL delivery fee is netted here: the 3PL collected no cash for this order.
+   * Paystack's own fee is not known per order; finance books it from the payout.
+   * Idempotent per order, non-fatal by contract (caller alerts finance).
+   */
+  async postOnlinePaymentSettlement(orderId: string, actor: Actor): Promise<{ posted: boolean; reason?: string }> {
+    return withActor(this.db, actor, async (tx) => {
+      if (await this.alreadyPosted(tx, 'PAYMENT', orderId)) {
+        return { posted: false, reason: 'already-posted' };
+      }
+      const [order] = await tx
+        .select({
+          totalAmount: schema.orders.totalAmount,
+          customerName: schema.orders.customerName,
+          groupId: schema.branches.groupId,
+        })
+        .from(schema.orders)
+        .leftJoin(schema.branches, eq(schema.orders.servicingBranchId, schema.branches.id))
+        .where(eq(schema.orders.id, orderId))
+        .limit(1);
+      if (!order) return { posted: false, reason: 'order-not-found' };
+      const amount = Number(order.totalAmount ?? 0);
+      if (amount <= 0) return { posted: false, reason: 'zero-settlement' };
+      const groupId = order.groupId ?? null;
+      const debtors = await this.resolveAccountByType(tx, groupId, 'RECEIVABLE', ACCT.AR_CUSTOMERS);
+      const bank = await this.resolveAccountForPosting(tx, groupId, 'BANK_PRIMARY');
+      if (!debtors || !bank) return { posted: false, reason: 'missing-debtors-or-bank-account' };
+      await this.postVoucher(tx, {
+        groupId,
+        postingDate: nigeriaCalendarDate(new Date()),
+        voucherType: 'PAYMENT',
+        voucherId: orderId,
+        lines: [
+          { accountId: bank.id, debit: amount, credit: 0, remarks: 'Paid online (Paystack)' },
+          { accountId: debtors.id, debit: 0, credit: amount, partyType: 'CUSTOMER', remarks: order.customerName ?? undefined },
+        ],
+      });
+      return { posted: true };
+    });
+  }
+
   // ─── Phase 4: Shipment verified → Stock In Hand / Creditors ──────────────────
 
   /**

@@ -1,7 +1,7 @@
 import { Injectable, Inject, Logger, Optional } from '@nestjs/common';
 import { Cron } from '@nestjs/schedule';
 import { TRPCError } from '@trpc/server';
-import { randomUUID, createHash } from 'crypto';
+import { createHash } from 'crypto';
 import { eq, and, desc, asc, sql, ilike, or, count, gte, lte, lt, inArray, notInArray, exists, isNull, type SQL } from 'drizzle-orm';
 import type { PostgresJsDatabase } from 'drizzle-orm/postgres-js';
 import type Redis from 'ioredis';
@@ -34,7 +34,7 @@ type DbOrTx = PostgresJsDatabase<typeof schema> | Tx;
 
 /** The winning (existing) order returned by the duplicate check. */
 /** Order-form offer/price check outcome (orders.offer_check, migration 0351). */
-type OfferCheckResult = {
+export type OfferCheckResult = {
   code: 'PRICE_NOT_IN_OFFERS' | 'NO_ACTIVE_OFFERS' | 'PRODUCT_NOT_ON_FORM' | 'PRODUCT_MISSING' | 'CHECK_UNAVAILABLE';
   detail: string;
 };
@@ -79,6 +79,7 @@ import { SettingsService } from '../settings/settings.service';
 import { DuplicateRulesService } from '../settings/duplicate-rules.service';
 import {
   UNSUBMITTED_FORM_CAPTURE_SOURCE,
+  EXTERNAL_FORM_CAPTURE_SOURCE,
   FULL_FORM_CART_SQL,
   CONVERT_AFTER_ABANDONED_MINUTES,
   CONVERT_WINDOW_END_MINUTES,
@@ -91,7 +92,16 @@ import {
   TRANSITION_TIMESTAMPS,
 } from './order-state-machine';
 import { CartService } from '../cart/cart.service';
-import { PaystackService } from '../payments/paystack.service';
+import { PAYSTACK_CURRENCY, PaystackService } from '../payments/paystack.service';
+import {
+  ONLINE_PAYMENT_SKIP_TEXT,
+  PAID_ONLINE,
+  REFUNDED_ONLINE,
+  amountToChargeKobo,
+  onlinePaymentPrecheck,
+  type OnlinePaymentSkipReason,
+  type PaymentMethod,
+} from '../payments/online-payment';
 import type { SessionUser } from '../common/decorators/current-user.decorator';
 import { BranchTeamsService } from '../branches/branch-teams.service';
 import { CsOrderRoutingService } from './cs-order-routing.service';
@@ -120,8 +130,9 @@ export function expandCustomerPhoneSearchDigitRuns(digitRun: string): string[] {
   return [...runs];
 }
 
+// Pay online before 2026-12-08 kept the order in Redis until paid (1 hour).
+// Still read so a payment started before the deploy completes its order.
 const PENDING_PAYMENT_PREFIX = 'pending_payment:';
-const PENDING_PAYMENT_TTL_SECONDS = 3600; // 1 hour
 
 /** Pre-confirmation + CANCELLED orders — avoids inventory side effects on soft-delete. */
 const ARCHIVABLE_ORDER_STATUSES = ['UNPROCESSED', 'CS_ASSIGNED', 'CS_ENGAGED', 'CANCELLED'] as const;
@@ -2728,23 +2739,32 @@ export class OrdersService {
     actorId: string | null,
     orderSource?: 'edge-form' | 'offline' | null,
     /** captureSource: internal marker, see orders.capture_source (migration 0353). */
-    opts?: { isFollowUp?: boolean; captureSource?: typeof UNSUBMITTED_FORM_CAPTURE_SOURCE },
+    opts?: {
+      isFollowUp?: boolean;
+      captureSource?: typeof UNSUBMITTED_FORM_CAPTURE_SOURCE | typeof EXTERNAL_FORM_CAPTURE_SOURCE;
+      /** Price check result computed by the caller (external form intake has no campaign). */
+      offerCheck?: OfferCheckResult | null;
+    },
   ): Promise<{ id?: string; authorizationUrl?: string; duplicateRecorded?: true; alreadySubmitted?: true }> {
     const { cartId, ...orderInput } = input;
-    const paymentMethod = orderInput.paymentMethod ?? 'PAY_ON_DELIVERY';
+    // Pay online never rejects (Order Capture, LOCKED; owner 2026-12-08). An
+    // order that cannot start an online payment (no valid email, not naira,
+    // Paystack not set up) is created as Pay on delivery and the reason goes on
+    // its timeline. Rules: apps/api/src/payments/online-payment.ts.
+    const payPrecheck = onlinePaymentPrecheck({
+      paymentMethod: orderInput.paymentMethod,
+      customerEmail: orderInput.customerEmail,
+      currencyCode: orderInput.currencyCode,
+      paystackConfigured: this.paystackService.isConfigured(),
+    });
+    const paymentMethod: PaymentMethod = payPrecheck.paymentMethod;
+    let paymentSkipReason: OnlinePaymentSkipReason | null = payPrecheck.skipReason;
 
     // Backup order form (shown when the form's settings could not load): the
     // customer could not pick a product, so use the form's own first product
     // and offer. The order is flagged "Check price" below so CS confirms
     // product, quantity and price on the call. Never rejects.
     const fromBackupForm = await this.resolveBackupFormItems(orderInput);
-
-    if (paymentMethod === 'PAY_ONLINE' && (!orderInput.customerEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(orderInput.customerEmail))) {
-      throw new TRPCError({
-        code: 'BAD_REQUEST',
-        message: 'Email is required for Pay online. Please provide a valid email address.',
-      });
-    }
 
     // Set when the customer submitted without a delivery state and we filled in
     // the country's main state (owner decision 2026-12-07). No automated
@@ -3149,6 +3169,8 @@ export class OrdersService {
     // CONFIRMED.
     if (orderSource === 'edge-form' && orderInput.campaignId) {
       offerCheck = await this.checkEdgeFormLineItems(orderInput);
+    } else if (opts?.offerCheck) {
+      offerCheck = opts.offerCheck;
     }
     if (fromBackupForm) {
       offerCheck = {
@@ -3545,32 +3567,63 @@ export class OrdersService {
     }
 
     let authorizationUrl: string | undefined;
-    // A "Check price" order never starts an online payment at the unchecked
-    // submitted amount: the customer sees "order received" and CS agrees the price.
-    if (paymentMethod === 'PAY_ONLINE' && orderInput.customerEmail && this.paystackService.isConfigured() && !offerCheck) {
-      const totalAmount = orderInput.totalAmount != null ? Number(orderInput.totalAmount) : 0;
-      const amountInKobo = Math.round(totalAmount * 100); // NGN to kobo
-      const callbackBase = process.env.PAYSTACK_CALLBACK_API_URL || process.env.API_URL || 'http://localhost:4444';
-      const callbackUrl = `${callbackBase.replace(/\/$/, '')}/payments/complete`;
-      const result = await this.paystackService.initializeTransaction({
-        email: orderInput.customerEmail,
-        amountInKobo: amountInKobo > 0 ? amountInKobo : 10000, // fallback 100 NGN if missing
-        reference: `order-${order.id}`,
-        callbackUrl,
-        metadata: { orderId: order.id },
-      });
-      if (result) {
-        authorizationUrl = result.authorizationUrl;
-        const updatePayRef = async (
-          dbOrTx: PostgresJsDatabase<typeof schema> | Parameters<Parameters<PostgresJsDatabase<typeof schema>['transaction']>[0]>[0],
-        ) => {
-          await dbOrTx
-            .update(schema.orders)
-            .set({ paymentReference: result.reference })
-            .where(eq(schema.orders.id, order.id));
-        };
-        await withActor(this.db, { id: actorId ?? EDGE_FORM_ACTOR_ID }, updatePayRef);
+    if (paymentMethod === 'PAY_ONLINE') {
+      // The order exists; now try to add a Paystack payment to it. The amount is
+      // the order total only when it matches its checked lines: a "Check price"
+      // order or a total that does not add up never starts a payment (CS agrees
+      // the price on the call). Never a default amount.
+      const amountKobo = offerCheck ? null : amountToChargeKobo(orderInput.totalAmount, orderInput.items ?? []);
+      let started: { authorizationUrl: string; reference: string } | null = null;
+      if (offerCheck) {
+        paymentSkipReason = 'PRICE_TO_CHECK';
+      } else if (amountKobo == null) {
+        paymentSkipReason = 'NO_VALID_AMOUNT';
+      } else {
+        const callbackBase = process.env.PAYSTACK_CALLBACK_API_URL || process.env.API_URL || 'http://localhost:4444';
+        const callbackUrl = `${callbackBase.replace(/\/$/, '')}/payments/complete`;
+        started = await this.paystackService.initializeTransaction({
+          email: (orderInput.customerEmail ?? '').trim(),
+          amountInKobo: amountKobo,
+          reference: `order-${order.id}`,
+          callbackUrl,
+          metadata: { orderId: order.id },
+        });
+        if (!started) paymentSkipReason = 'PAYSTACK_REFUSED';
       }
+      const paymentStarted = started;
+      // The order already exists: a failure saving this must never fail the
+      // submit (the edge would buffer a second copy). Without the saved reference
+      // the payment is still matched by its order-<id> reference.
+      try {
+        await withActor(this.db, { id: actorId ?? EDGE_FORM_ACTOR_ID }, async (tx) => {
+          await tx
+            .update(schema.orders)
+            .set(
+              paymentStarted
+                ? { paymentReference: paymentStarted.reference }
+                // No payment started: a normal Pay on delivery order (cash is collected).
+                : { paymentMethod: 'PAY_ON_DELIVERY', paymentStatus: null, paymentProvider: null },
+            )
+            .where(eq(schema.orders.id, order.id));
+        });
+      } catch (err) {
+        this.logger.error(
+          { err: err instanceof Error ? err.message : String(err), orderId: order.id },
+          'could not save the Pay online result on the order (non-fatal)',
+        );
+      }
+      if (paymentStarted) authorizationUrl = paymentStarted.authorizationUrl;
+    }
+    if (paymentSkipReason) {
+      void this.writeTimelineEvent({
+        orderId: order.id,
+        eventType: 'PAYMENT_NOT_STARTED',
+        actorId: null,
+        actorName: 'System',
+        description: `Customer chose Pay online, but ${ONLINE_PAYMENT_SKIP_TEXT[paymentSkipReason]}. Pay on delivery: collect cash.`,
+        metadata: { reason: paymentSkipReason },
+        branchId: order.branchId ?? null,
+      });
     }
 
     return { id: order.id, authorizationUrl };
@@ -4604,7 +4657,9 @@ export class OrdersService {
       deliveryState: overrides.deliveryState ?? cart.deliveryState ?? undefined,
       customerGender: overrides.customerGender ?? cart.customerGender ?? undefined,
       preferredDeliveryDate: overrides.preferredDeliveryDate ?? cart.preferredDeliveryDate ?? undefined,
-      paymentMethod: overrides.paymentMethod ?? (cart.paymentMethod as 'PAY_ON_DELIVERY' | 'PAY_ONLINE') ?? 'PAY_ON_DELIVERY',
+      // Recovered by staff: no customer at the screen to pay online, so Pay on
+      // delivery unless staff chose otherwise (the cart's own choice is not used).
+      paymentMethod: overrides.paymentMethod ?? 'PAY_ON_DELIVERY',
       customerEmail: overrides.customerEmail ?? cart.customerEmail ?? undefined,
       items,
       totalAmount: overrides.totalAmount,
@@ -4782,7 +4837,8 @@ export class OrdersService {
             customerGender: p.cart.customerGender ?? null,
             preferredDeliveryDate: p.cart.preferredDeliveryDate ?? null,
             customerEmail: p.cart.customerEmail ?? null,
-            paymentMethod: (p.cart.paymentMethod as 'PAY_ON_DELIVERY' | 'PAY_ONLINE') ?? 'PAY_ON_DELIVERY',
+            // Recovered in bulk by staff: no customer to pay online.
+            paymentMethod: 'PAY_ON_DELIVERY',
             items: p.items,
             totalAmount: p.items[0] ? sql`${p.items[0].unitPrice}::numeric` : null,
             status: 'UNPROCESSED' as const,
@@ -4851,7 +4907,7 @@ export class OrdersService {
    * Nigerian local format (0XXXXXXXXXX) is normalized to international (234XXXXXXXXXX)
    * so the same physical phone always matches regardless of how the customer typed it.
    */
-  private hashPhone(phone: string): string {
+  hashPhone(phone: string): string {
     // Country-aware canonicalization (shared so edge/API/seed hashes match).
     const digits = normalizePhoneForHash(phone);
     return createHash('sha256').update(`yannis:phone:${digits}`).digest('hex');
@@ -5188,93 +5244,23 @@ export class OrdersService {
   }
 
   /**
-   * Prepare Paystack payment for PAY_ONLINE: do NOT create order yet.
-   * Store payload in Redis; redirect user to Paystack. Order is created only after payment (in completePaymentByReference).
+   * Pay online from an older edge worker (the current one calls orders.create).
+   * Order first since 2026-12-08: the order is created by create(), with the
+   * same checks, never rejected. Returns the Paystack link, or the thank-you
+   * page when no payment could start (the order then exists as Pay on delivery).
+   * The old payment-first flow (no order until paid) lost every customer who
+   * did not finish paying.
    */
-  async preparePaystackOrder(input: CreateOrderInput & { cartId?: string }, _actorId: string | null): Promise<{ authorizationUrl: string; reference: string }> {
-    if (input.paymentMethod !== 'PAY_ONLINE') {
-      throw new TRPCError({
-        code: 'BAD_REQUEST',
-        message: 'preparePaystackOrder is only for PAY_ONLINE. Use orders.create for Pay on delivery.',
-      });
+  async preparePaystackOrder(input: CreateOrderInput & { cartId?: string }, actorId: string | null): Promise<{ authorizationUrl: string; reference: string }> {
+    const { source: _source, ...rest } = input as CreateOrderInput & { cartId?: string; source?: string };
+    const result = await this.create({ ...rest, paymentMethod: 'PAY_ONLINE' }, actorId ?? EDGE_FORM_ACTOR_ID, 'edge-form');
+    if (result.authorizationUrl) {
+      return { authorizationUrl: result.authorizationUrl, reference: result.id ? `order-${result.id}` : '' };
     }
-    // The backup order form has no price to charge (and never offers Pay online).
-    if (input.items.some((it) => it.productId === FORM_PRODUCT_PLACEHOLDER)) {
-      throw new TRPCError({
-        code: 'BAD_REQUEST',
-        message: 'Pay online is not available right now. Please use Pay on delivery.',
-      });
-    }
-    if (!input.customerEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(input.customerEmail)) {
-      throw new TRPCError({
-        code: 'BAD_REQUEST',
-        message: 'Email is required for Pay online. Please provide a valid email address.',
-      });
-    }
-    if (!this.paystackService.isConfigured()) {
-      throw new TRPCError({
-        code: 'INTERNAL_SERVER_ERROR',
-        message: 'Online payment is not configured. Please try Pay on delivery.',
-      });
-    }
-
-    // Same never-block state fallback as orders.create: the paid order is
-    // inserted later from this payload, so fill the state in now.
-    let deliveryState = (input.deliveryState ?? '').trim() || undefined;
-    if (!deliveryState) {
-      const [campaignRow] = input.campaignId
-        ? await this.db
-            .select({ formConfig: schema.campaigns.formConfig })
-            .from(schema.campaigns)
-            .where(eq(schema.campaigns.id, input.campaignId))
-            .limit(1)
-            .catch(() => [])
-        : [];
-      const fc = (campaignRow?.formConfig ?? {}) as { deliveryStateOptions?: unknown; deliveryCountry?: unknown };
-      deliveryState = fallbackDeliveryState({
-        currencyCode: input.currencyCode ?? null,
-        formCountry: typeof fc.deliveryCountry === 'string' ? fc.deliveryCountry : null,
-        formStateOptions: Array.isArray(fc.deliveryStateOptions)
-          ? fc.deliveryStateOptions.filter((o): o is string => typeof o === 'string')
-          : null,
-      });
-    }
-
-    const reference = randomUUID();
-    const payload = {
-      ...input,
-      deliveryState,
-      source: 'edge-form' as const,
-      paymentMethod: 'PAY_ONLINE' as const,
-    };
-    await this.redis.setex(
-      PENDING_PAYMENT_PREFIX + reference,
-      PENDING_PAYMENT_TTL_SECONDS,
-      JSON.stringify(payload),
-    );
-
-    const totalAmount = input.totalAmount != null ? Number(input.totalAmount) : 0;
-    const amountInKobo = Math.round(totalAmount * 100) || 10000;
-    const callbackBase = process.env.PAYSTACK_CALLBACK_API_URL || process.env.API_URL || 'http://localhost:4444';
-    const callbackUrl = `${callbackBase.replace(/\/$/, '')}/payments/complete`;
-
-    const result = await this.paystackService.initializeTransaction({
-      email: input.customerEmail,
-      amountInKobo,
-      reference,
-      callbackUrl,
-      metadata: { reference },
-    });
-
-    if (!result) {
-      await this.redis.del(PENDING_PAYMENT_PREFIX + reference);
-      throw new TRPCError({
-        code: 'INTERNAL_SERVER_ERROR',
-        message: 'Could not initialize payment. Please try again or use Pay on delivery.',
-      });
-    }
-
-    return { authorizationUrl: result.authorizationUrl, reference: result.reference };
+    const thankYouBase = process.env.PAYSTACK_CALLBACK_BASE_URL || process.env.APP_URL || 'http://localhost:4003';
+    const ref = result.id ? await this.customerOrderRef(result.id) : null;
+    const thankYou = `${thankYouBase.replace(/\/$/, '')}/payment/thank-you?status=received${ref ? `&order=${encodeURIComponent(ref)}` : ''}`;
+    return { authorizationUrl: thankYou, reference: '' };
   }
 
   /**
@@ -8347,6 +8333,86 @@ export class OrdersService {
   }
 
   /**
+   * Finance refunds an online payment in full through Paystack (owner
+   * 2026-12-08). Only an order Paystack confirmed as paid; the order then counts
+   * as unpaid again (cash on delivery) and the refund is on its timeline.
+   */
+  async refundOnlinePayment(orderId: string, actor: SessionUser): Promise<{ success: true; message: string }> {
+    if (!isAdminLevel(actor) && !hasFinanceWriteAccess(actor)) {
+      throw new TRPCError({ code: 'FORBIDDEN', message: 'Only Finance can refund an online payment.' });
+    }
+    const [order] = await this.db
+      .select({
+        paymentStatus: schema.orders.paymentStatus,
+        paymentReference: schema.orders.paymentReference,
+        branchId: schema.orders.branchId,
+        status: schema.orders.status,
+      })
+      .from(schema.orders)
+      .where(eq(schema.orders.id, orderId))
+      .limit(1);
+    if (!order) throw new TRPCError({ code: 'NOT_FOUND', message: 'Order not found' });
+    if (order.paymentStatus !== PAID_ONLINE || !order.paymentReference) {
+      throw new TRPCError({ code: 'BAD_REQUEST', message: 'Only an order paid online can be refunded.' });
+    }
+    // Refund only before delivery (owner 2026-12-08): a delivered or remitted
+    // order would stay counted as sold / remitted with the money gone. After
+    // delivery a refund goes through the returns process.
+    if (order.status === 'DELIVERED' || order.status === 'REMITTED') {
+      throw new TRPCError({
+        code: 'BAD_REQUEST',
+        message: 'This order was already delivered. Handle the refund through a return, not here.',
+      });
+    }
+    const refund = await this.paystackService.refundTransaction(order.paymentReference);
+    if (!refund.ok) {
+      throw new TRPCError({ code: 'BAD_REQUEST', message: `Paystack did not accept the refund: ${refund.message}` });
+    }
+    await withActor(this.db, actor, async (tx) => {
+      await tx
+        .update(schema.orders)
+        .set({ paymentStatus: REFUNDED_ONLINE, updatedAt: new Date() })
+        .where(and(eq(schema.orders.id, orderId), eq(schema.orders.paymentStatus, PAID_ONLINE)));
+    });
+    void this.writeTimelineEvent({
+      orderId,
+      eventType: 'PAYMENT_REFUNDED',
+      actorId: actor.id,
+      actorName: actor.name ?? null,
+      description: 'Online payment refunded in full through Paystack. The order is unpaid again: collect cash if it still goes out.',
+      metadata: { paymentReference: order.paymentReference },
+      branchId: order.branchId ?? null,
+    });
+    return { success: true, message: 'Refund sent to Paystack. The customer gets the money back in a few working days.' };
+  }
+
+  /**
+   * Second check before finance settles a paid-online order: ask Paystack again
+   * that this reference is a successful naira payment of exactly the order total.
+   * Throws PaystackUnavailableError when Paystack cannot answer.
+   */
+  async recheckOnlinePayment(reference: string, totalAmount: string | number | null): Promise<boolean> {
+    if (!this.paystackService.isConfigured()) return false;
+    const verified = await this.paystackService.verifyTransaction(reference);
+    if (!verified || verified.status !== 'success' || verified.currency !== PAYSTACK_CURRENCY) return false;
+    return verified.amount === Math.round(Number(totalAmount ?? 0) * 100);
+  }
+
+  /**
+   * A Paystack payment that could not be put on an order. The money is real, so
+   * it is logged and finance is told; it is never dropped silently.
+   */
+  private alertUnrecordedPayment(reference: string, why: string, paidKobo: number): void {
+    this.logger.error({ reference, paidKobo, why }, 'Paystack payment received but not recorded on an order');
+    this.notifications.enqueueCreateForRole('FINANCE_OFFICER', {
+      type: 'payment:unrecorded',
+      title: 'Online payment not recorded',
+      body: `A Paystack payment of ₦${(paidKobo / 100).toLocaleString('en-NG')} (reference ${reference}) was received but not recorded on an order: ${why}. Check it in Paystack and refund or match it.`,
+      data: { paymentReference: reference },
+    });
+  }
+
+  /**
    * Verify Paystack transaction by reference and mark order as PAID.
    * If reference was from preparePaystackOrder (payment-first), creates the order from Redis payload then deletes the key.
    * If order already existed (legacy flow), updates payment_status to PAID. Idempotent.
@@ -8355,6 +8421,12 @@ export class OrdersService {
     if (!this.paystackService.isConfigured()) return null;
     const verified = await this.paystackService.verifyTransaction(reference);
     if (!verified || verified.status !== 'success') return null;
+    // Pay online is naira only: a payment in any other currency is never
+    // recorded against an order (the amounts would not compare).
+    if (verified.currency !== PAYSTACK_CURRENCY) {
+      this.alertUnrecordedPayment(reference, `it was paid in ${verified.currency}, not naira`, verified.amount);
+      return null;
+    }
 
     // Payment-first flow: create order from pending payload stored in Redis
     const pendingKey = PENDING_PAYMENT_PREFIX + reference;
@@ -8377,7 +8449,10 @@ export class OrdersService {
         );
         orderAmountKobo = Math.round(sum * 100);
       }
-      if (verified.amount !== orderAmountKobo && verified.amount > 0 && orderAmountKobo > 0) {
+      if (verified.amount !== orderAmountKobo) {
+        // Paid, but not the amount the customer was quoted: no order is created
+        // automatically. Finance is told so the money is never silently lost.
+        this.alertUnrecordedPayment(reference, `the amount paid does not match the order (expected ${orderAmountKobo} kobo)`, verified.amount);
         return null;
       }
       const actorId = EDGE_FORM_ACTOR_ID;
@@ -8414,6 +8489,16 @@ export class OrdersService {
       const paidOfferCheck = orderInput.campaignId ? await this.checkEdgeFormLineItems(orderInput) : null;
 
       const order = await withActor(this.db, { id: actorId }, async (tx) => {
+        // Paystack's redirect and its webhook arrive at the same moment: both
+        // run this. The lock makes them take turns, and the second finds the
+        // order the first created (one payment, one order).
+        await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`paystack:${reference}`}))`);
+        const [existing] = await tx
+          .select({ id: schema.orders.id })
+          .from(schema.orders)
+          .where(eq(schema.orders.paymentReference, reference))
+          .limit(1);
+        if (existing) return { ...existing, alreadyCreated: true as const };
         const rows = await tx
           .insert(schema.orders)
           .values({
@@ -8461,6 +8546,9 @@ export class OrdersService {
 
       if (!order) {
         return null;
+      }
+      if ('alreadyCreated' in order) {
+        return { orderId: order.id, success: true };
       }
 
       if (paidOfferCheck) {
@@ -8558,7 +8646,8 @@ export class OrdersService {
       return { orderId: order.id, success: true };
     }
 
-    // Legacy flow: order was already created with payment_reference
+    // Order-first flow (every Pay online order since 2026-12-08): the order was
+    // created at submit with payment_reference order-<id>.
     let orderId: string | null = null;
     const byRef = await this.db
       .select({ id: schema.orders.id })
@@ -8566,44 +8655,122 @@ export class OrdersService {
       .where(eq(schema.orders.paymentReference, reference))
       .limit(1);
     if (byRef[0]) orderId = byRef[0].id;
-    else if (reference.startsWith('order-')) {
+    else if (/^order-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(reference)) {
+      // The reference was not saved on the order (the save after Paystack
+      // failed): match by id, but only an order that started a Paystack payment.
       const id = reference.slice(6);
-      const byId = await this.db.select({ id: schema.orders.id }).from(schema.orders).where(eq(schema.orders.id, id)).limit(1);
+      const byId = await this.db
+        .select({ id: schema.orders.id })
+        .from(schema.orders)
+        .where(and(eq(schema.orders.id, id), eq(schema.orders.paymentProvider, 'PAYSTACK')))
+        .limit(1);
       if (byId[0]) orderId = byId[0].id;
     }
-    if (!orderId) return null;
+    if (!orderId) {
+      this.alertUnrecordedPayment(reference, 'no order uses this payment reference', verified.amount);
+      return null;
+    }
 
     const orderRow = await this.db
       .select({
         totalAmount: schema.orders.totalAmount,
         paymentStatus: schema.orders.paymentStatus,
         branchId: schema.orders.branchId,
+        status: schema.orders.status,
+        currencyCode: schema.orders.currencyCode,
       })
       .from(schema.orders)
       .where(eq(schema.orders.id, orderId))
       .limit(1);
     const order = orderRow[0];
     if (!order) return null;
-    if (order.paymentStatus === 'PAID') return { orderId, success: true };
+    if (order.paymentStatus === PAID_ONLINE) return { orderId, success: true };
+    // Refunded: the payment still verifies as a success at Paystack, but it was
+    // given back. Never flip it to paid again (webhook retry, old callback link).
+    if (order.paymentStatus === REFUNDED_ONLINE) return { orderId, success: true };
+    // A naira payment is never compared with, or recorded on, a non-naira order.
+    if ((order.currencyCode ?? PAYSTACK_CURRENCY).toUpperCase() !== PAYSTACK_CURRENCY) {
+      this.alertUnrecordedPayment(reference, `the order is in ${order.currencyCode}, not naira`, verified.amount);
+      return null;
+    }
 
+    const naira = (kobo: number) => `₦${(kobo / 100).toLocaleString('en-NG', { maximumFractionDigits: 2 })}`;
     const orderAmountKobo = Math.round((parseFloat(String(order.totalAmount ?? 0)) || 0) * 100);
-    if (verified.amount !== orderAmountKobo && verified.amount > 0) return null;
+    if (verified.amount !== orderAmountKobo) {
+      // The money arrived but does not match the order (the total was changed
+      // after the link was sent). Never lost: it is recorded on the timeline and
+      // finance is told, once per payment (redirect, webhook and retries all land
+      // here). The order is NOT marked paid, so cash is still collected until
+      // finance settles the difference.
+      const [already] = await this.db
+        .select({ id: schema.orderTimelineEvents.id })
+        .from(schema.orderTimelineEvents)
+        .where(
+          and(
+            eq(schema.orderTimelineEvents.orderId, orderId),
+            sql`${schema.orderTimelineEvents.metadata}->>'paymentReference' = ${reference}`,
+            sql`${schema.orderTimelineEvents.metadata}->>'mismatch' = 'true'`,
+          ),
+        )
+        .limit(1);
+      if (already) return { orderId, success: true };
+      // Atomic claim: the redirect and the webhook can both pass the check above.
+      const claimed = await this.redis.set(`paystack:mismatch:${reference}`, '1', 'EX', 7 * 24 * 3600, 'NX');
+      if (claimed !== 'OK') return { orderId, success: true };
+      await this.writeTimelineEvent({
+        orderId,
+        eventType: 'PAYMENT_RECEIVED',
+        actorId: null,
+        actorName: 'Paystack',
+        description: `${naira(verified.amount)} received online, but the order total is ${naira(orderAmountKobo)}. Not marked paid: finance must check before delivery.`,
+        metadata: { paymentReference: reference, paidKobo: verified.amount, orderTotalKobo: orderAmountKobo, mismatch: true },
+        branchId: order.branchId ?? null,
+      });
+      this.notifications.enqueueCreateForRole('FINANCE_OFFICER', {
+        type: 'payment:amount_mismatch',
+        title: 'Online payment does not match the order',
+        body: `${naira(verified.amount)} was paid online, but the order total is ${naira(orderAmountKobo)}. Check it before delivery.`,
+        data: { orderId },
+      });
+      return { orderId, success: true };
+    }
 
-    await withActor(this.db, { id: 'SYSTEM_PAYSTACK' }, async (tx) => {
-      await tx
+    // Conditional update: the redirect and the webhook both get here; only the
+    // first one flips the order and writes the timeline event.
+    // SYSTEM_ACTOR_ID: the audit actor must be a user id (the old 'SYSTEM_PAYSTACK'
+    // string failed the uuid cast, so a payment was never saved).
+    const flipped = await withActor(this.db, { id: SYSTEM_ACTOR_ID }, async (tx) =>
+      tx
         .update(schema.orders)
-        .set({ paymentStatus: 'PAID', updatedAt: new Date() })
-        .where(eq(schema.orders.id, orderId));
-    });
+        .set({ paymentStatus: PAID_ONLINE, paymentMethod: 'PAY_ONLINE', updatedAt: new Date() })
+        // Only from "not paid yet": never re-flips PAID, and never REFUNDED.
+        .where(and(eq(schema.orders.id, orderId), sql`(${schema.orders.paymentStatus} IS NULL OR ${schema.orders.paymentStatus} = 'PENDING')`))
+        .returning({ id: schema.orders.id }),
+    );
+    if (flipped.length === 0) return { orderId, success: true };
+
+    // Paid after the delivery or after the order was deleted: the customer may
+    // have paid twice (cash too), or paid for an order we are not sending.
+    const late = ['DELIVERED', 'REMITTED', 'DELETED', 'CANCELLED', 'RETURNED'].includes(String(order.status));
     void this.writeTimelineEvent({
       orderId,
       eventType: 'PAYMENT_RECEIVED',
       actorId: null,
       actorName: 'Paystack',
-      description: 'Online payment received',
-      metadata: { paymentReference: reference },
+      description: late
+        ? `Online payment received after the order was ${String(order.status).toLowerCase()}. Finance: check for a double payment or refund it.`
+        : 'Online payment received. Do not collect cash on delivery.',
+      metadata: { paymentReference: reference, ...(late ? { receivedAfterStatus: order.status } : {}) },
       branchId: order.branchId ?? null,
     });
+    if (late) {
+      this.notifications.enqueueCreateForRole('FINANCE_OFFICER', {
+        type: 'payment:late',
+        title: 'Online payment after delivery or deletion',
+        body: `An online payment arrived for an order that is already ${String(order.status).toLowerCase()}. Check for a double payment or refund it.`,
+        data: { orderId },
+      });
+    }
     return { orderId, success: true };
   }
 
@@ -13718,6 +13885,24 @@ export class OrdersService {
    * keeps the default rather than guessing a company.
    */
   /** resolveOrderPrefix for callers that hold only an order id. */
+  /**
+   * The order number customers see (e.g. YNS-12332, with the company prefix), for
+   * the payment thank-you page. Never the internal id. Null when unknown.
+   */
+  async customerOrderRef(orderId: string): Promise<string | null> {
+    const [row] = await this.db
+      .select({
+        orderNumber: schema.orders.orderNumber,
+        branchId: schema.orders.branchId,
+        servicingBranchId: schema.orders.servicingBranchId,
+      })
+      .from(schema.orders)
+      .where(eq(schema.orders.id, orderId))
+      .limit(1);
+    if (!row?.orderNumber) return null;
+    return formatOrderNumber(row.orderNumber, (await this.resolveOrderPrefix(row)) ?? undefined);
+  }
+
   private async resolveOrderPrefixByOrderId(orderId: string): Promise<string | null> {
     const [row] = await this.db
       .select({

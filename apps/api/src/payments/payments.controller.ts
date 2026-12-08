@@ -32,13 +32,26 @@ export class PaymentsController {
       return;
     }
 
-    const result = await this.ordersService.completePaymentByReference(ref);
+    // If Paystack or our side could not answer, the payment may be real: the
+    // customer is told it is being confirmed (the webhook settles it), never
+    // that it failed, and never sees a raw 500 page.
+    let result: { orderId: string; success: boolean } | null;
+    try {
+      result = await this.ordersService.completePaymentByReference(ref);
+    } catch {
+      res.redirect(302, thankYouUrl + '?status=checking');
+      return;
+    }
     if (result?.success) {
-      res.redirect(302, thankYouUrl + '?orderId=' + encodeURIComponent(result.orderId));
+      // The customer sees their order number (e.g. YNS-12332), never the internal id.
+      const orderRef = await this.ordersService.customerOrderRef(result.orderId).catch(() => null);
+      res.redirect(302, thankYouUrl + (orderRef ? '?order=' + encodeURIComponent(orderRef) : ''));
       return;
     }
 
-    res.redirect(302, errorUrl + '?reason=verification_failed');
+    // Orders are created before payment (reference order-<id>): the order is
+    // kept and the customer is told they can pay on delivery.
+    res.redirect(302, errorUrl + (ref.startsWith('order-') ? '?reason=payment_not_completed' : '?reason=verification_failed'));
   }
 
   /**
@@ -49,17 +62,26 @@ export class PaymentsController {
   @Post('webhooks/paystack')
   async webhook(@Req() req: Request, @Res() res: Response) {
     const body = req.body as Record<string, unknown> | undefined;
-    const payload = body !== undefined ? JSON.stringify(body) : '';
+    // The signature covers the exact bytes Paystack sent (main.ts rawBody: true).
+    const raw = (req as Request & { rawBody?: Buffer }).rawBody;
     const signature = req.headers['x-paystack-signature'] as string | undefined;
 
-    if (!signature || !this.paystackService.verifyWebhookSignature(payload, signature)) {
+    if (!raw || !signature || !this.paystackService.verifyWebhookSignature(raw, signature)) {
       res.status(401).json({ received: true });
       return;
     }
 
     const data = body as { event?: string; data?: { reference?: string } };
     if (data.event === 'charge.success' && data.data?.reference) {
-      await this.ordersService.completePaymentByReference(data.data.reference);
+      // Paystack retries a webhook that does not get a 200: answer 500 only
+      // when our side failed (DB/Redis), so the payment is retried and never
+      // lost. A final "no" (unknown reference, wrong amount) is answered 200.
+      try {
+        await this.ordersService.completePaymentByReference(data.data.reference);
+      } catch {
+        res.status(500).json({ received: false });
+        return;
+      }
     }
 
     res.status(200).json({ received: true });

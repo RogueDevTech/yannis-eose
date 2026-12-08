@@ -495,6 +495,32 @@ export const logisticsRouter = router({
       return result;
     }),
 
+  /** Delivered, paid online (Paystack) orders waiting for finance to confirm. */
+  listPaidOnlineToConfirm: authedProcedure
+    .input(
+      z.object({
+        search: z.string().max(200).optional(),
+        // Same window + date column as the stat strip, so the tab matches its tile.
+        startDate: dateOrDateTimeOptional,
+        endDate: dateOrDateTimeOptional,
+        dateScope: z.enum(['createdAt', 'deliveredAt']).optional(),
+        page: z.number().int().min(1).default(1),
+        limit: z.number().int().min(1).max(500).default(200),
+      }),
+    )
+    .query(async ({ input, ctx }) => {
+      return getLogisticsService().listPaidOnlineToConfirm(input, ctx.user, ctx.effectiveBranchIds, ctx.effectiveCurrencyCodes);
+    }),
+
+  /** Finance confirms Paystack received the money: DELIVERED -> REMITTED. */
+  confirmOnlinePayments: authedProcedure
+    .input(z.object({ orderIds: z.array(z.string().uuid()).min(1).max(500) }))
+    .mutation(async ({ input, ctx }) => {
+      const result = await getLogisticsService().confirmOnlinePayments(input, ctx.user, ctx.effectiveBranchIds, ctx.effectiveCurrencyCodes);
+      await invalidateAllOrderDetailCache();
+      return result;
+    }),
+
   getDeliveryRemittance: authedProcedure
     .input(getDeliveryRemittanceSchema)
     .query(async ({ input, ctx }) => {

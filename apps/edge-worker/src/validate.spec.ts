@@ -100,20 +100,19 @@ describe('validateSubmission', () => {
     }
   });
 
-  it('rejects PAY_ONLINE without an email', () => {
-    expectError(
-      validPayload({ paymentMethod: 'PAY_ONLINE' }),
-      'Email is required for Pay online. Please enter your email address.',
-    );
+  it('PAY_ONLINE without an email is never rejected: it becomes Pay on delivery', () => {
+    const r = validateSubmission(validPayload({ paymentMethod: 'PAY_ONLINE' }));
+    expect(r.valid).toBe(true);
+    if (r.valid) expect(r.data.paymentMethod).toBe('PAY_ON_DELIVERY');
   });
 
-  it('rejects PAY_ONLINE with an invalid email', () => {
-    expectError(
-      validPayload({ paymentMethod: 'PAY_ONLINE', customerEmail: 'not-an-email' }),
-      'Please enter a valid email address for Pay online.',
-    );
+  it('PAY_ONLINE with a bad email is never rejected: it becomes Pay on delivery', () => {
+    for (const customerEmail of ['not-an-email', 'john@gmail', 'johngmail.com']) {
+      const r = validateSubmission(validPayload({ paymentMethod: 'PAY_ONLINE', customerEmail }));
+      expect(r.valid).toBe(true);
+      if (r.valid) expect(r.data.paymentMethod).toBe('PAY_ON_DELIVERY');
+    }
   });
-
   it('forwards a real cart id and drops the queued-cart marker (never rejects)', () => {
     const real = '01a00143-ff4c-7609-8d6a-19f5788ee00b';
     const ok = validateSubmission(validPayload({ cartId: real }));

@@ -558,6 +558,8 @@ export const timelineEventTypeEnum = pgEnum('timeline_event_type', [
   'ORDER_WRITTEN_OFF',
   'SUPERVISOR_WATCHING',
   'PAYMENT_RECEIVED',
+  'PAYMENT_NOT_STARTED',
+  'PAYMENT_REFUNDED',
   'ORDER_ARCHIVED',
   'ORDER_DELETED',
   'LINE_PRICE_CHANGE_REQUESTED',

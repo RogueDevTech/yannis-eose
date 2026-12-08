@@ -72,6 +72,8 @@ const EVENT_BORDER: Record<string, string> = {
   ORDER_WRITTEN_OFF: 'border-danger-500',
   SUPERVISOR_WATCHING: 'border-app-border dark:border-neutral-600',
   PAYMENT_RECEIVED: 'border-success-500',
+  PAYMENT_NOT_STARTED: 'border-amber-500',
+  PAYMENT_REFUNDED: 'border-amber-500',
   ORDER_ARCHIVED: 'border-app-border dark:border-neutral-600',
   ORDER_DELETED: 'border-slate-400',
   LINE_PRICE_CHANGE_REQUESTED: 'border-amber-500',

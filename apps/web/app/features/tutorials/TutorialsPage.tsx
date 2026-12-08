@@ -8,7 +8,6 @@ import { Tabs } from '~/components/ui/tabs';
 import { Collapsible } from '~/components/ui/collapsible';
 import {
   TUTORIALS,
-  TUTORIALS_DRIVE_FOLDER_URL,
   driveEmbedUrl,
   driveViewUrl,
   formatLength,
@@ -168,12 +167,29 @@ function SeriesSection({
   );
 }
 
+const PHONE_QUERY = '(max-width: 767px)';
+
+function isPhoneScreen(): boolean {
+  return typeof window !== 'undefined' && window.matchMedia(PHONE_QUERY).matches;
+}
+
+function pickVersion(t: Tutorial, phone: boolean): 'desktop' | 'mobile' {
+  if (phone) return t.mobile ? 'mobile' : 'desktop';
+  return t.desktop ? 'desktop' : 'mobile';
+}
+
 function TutorialPlayer({ t, onClose }: { t: Tutorial; onClose: () => void }) {
-  const [version, setVersion] = useState<'desktop' | 'mobile'>(() => {
-    const prefersPhone = typeof window !== 'undefined' && window.matchMedia('(max-width: 767px)').matches;
-    if (prefersPhone && t.mobile) return 'mobile';
-    return t.desktop ? 'desktop' : 'mobile';
-  });
+  const [version, setVersion] = useState<'desktop' | 'mobile'>(() => pickVersion(t, isPhoneScreen()));
+  // Follow the screen: a phone shows the phone video, a computer the computer one, also when
+  // the window is resized or the phone turns. Picking a tab by hand still works.
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const mq = window.matchMedia(PHONE_QUERY);
+    const follow = () => setVersion(pickVersion(t, mq.matches));
+    follow();
+    mq.addEventListener('change', follow);
+    return () => mq.removeEventListener('change', follow);
+  }, [t]);
   const file = version === 'mobile' ? t.mobile : t.desktop;
   const tabs = [
     ...(t.desktop ? [{ value: 'desktop', label: 'On a computer' }] : []),
@@ -210,7 +226,7 @@ function TutorialPlayer({ t, onClose }: { t: Tutorial; onClose: () => void }) {
           <div
             className={
               version === 'mobile'
-                ? 'mx-auto aspect-[9/16] h-[62dvh] max-w-full overflow-hidden rounded-lg bg-black'
+                ? 'mx-auto aspect-[9/16] w-full max-w-[calc(62dvh*9/16)] overflow-hidden rounded-lg bg-black'
                 : 'aspect-video w-full overflow-hidden rounded-lg bg-black'
             }
           >
@@ -303,24 +319,6 @@ export function TutorialsPage({ role }: { role: string | null }) {
       <PageHeader
         title="Tutorials"
         description="Short videos that show how to do things in Yannis."
-        mobileInlineActions
-        actions={
-          TUTORIALS_DRIVE_FOLDER_URL ? (
-            <a
-              href={TUTORIALS_DRIVE_FOLDER_URL}
-              target="_blank"
-              rel="noreferrer"
-              className="btn-secondary inline-flex items-center gap-1.5 text-sm"
-            >
-              <svg className="h-4 w-4" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
-                <path d="M11 3a1 1 0 100 2h2.59l-6.3 6.3a1 1 0 101.42 1.4L15 6.42V9a1 1 0 102 0V4a1 1 0 00-1-1h-5z" />
-                <path d="M5 5a2 2 0 00-2 2v8a2 2 0 002 2h8a2 2 0 002-2v-3a1 1 0 10-2 0v3H5V7h3a1 1 0 000-2H5z" />
-              </svg>
-              <span className="hidden sm:inline">All videos in Drive</span>
-              <span className="sm:hidden">Drive</span>
-            </a>
-          ) : null
-        }
       />
 
       <SearchInput

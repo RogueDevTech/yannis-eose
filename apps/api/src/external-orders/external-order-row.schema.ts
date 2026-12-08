@@ -1,0 +1,66 @@
+import { z } from 'zod';
+
+/**
+ * One Google Sheet row as the external form engineer sends it (field names are
+ * his). Lenient on purpose: values arrive as text from the Sheet. Only rowid,
+ * name, phone, product_name, quantity, cost and mbid are needed to create an
+ * order; everything else is optional.
+ */
+const text = z.union([z.string(), z.number()]).optional().transform((v) => (v == null ? '' : String(v).trim()));
+
+export const externalOrderRowSchema = z
+  .object({
+    rowid: text,
+    date: text,
+    formid: text,
+    name: text,
+    phone: text,
+    whatsapp: text,
+    email: text,
+    address: text,
+    state: text,
+    product_name: text,
+    unit: text,
+    quantity: text,
+    cost: text,
+    gender: text,
+    delivery_time: text,
+    later_details: text,
+    status: text,
+    mbid: text,
+    currency: text,
+  })
+  .passthrough()
+  .transform((r) => ({
+    rowid: r.rowid,
+    name: r.name,
+    phone: r.phone,
+    email: r.email,
+    address: r.address,
+    state: r.state,
+    productName: r.product_name,
+    unit: r.unit,
+    quantity: Math.max(1, Math.round(Number(r.quantity.replace(/[^\d.]/g, '')) || 1)),
+    cost: Math.round((Number(r.cost.replace(/[^\d.]/g, '')) || 0) * 100) / 100,
+    gender: r.gender,
+    deliveryTime: r.delivery_time,
+    laterDetails: r.later_details,
+    mbid: r.mbid,
+    currency: (r.currency || 'NGN').toUpperCase().slice(0, 5),
+    /** "Cart Abandonment" (any case/spacing) = filled but not submitted. Anything else = an order. */
+    isCart: /cart/i.test(r.status) && /abandon/i.test(r.status),
+  }));
+
+export type ExternalOrderRow = z.infer<typeof externalOrderRowSchema>;
+
+/** Fields that must be present; returns the missing names. */
+export function missingRequired(r: ExternalOrderRow): string[] {
+  const miss: string[] = [];
+  if (!r.rowid) miss.push('rowid');
+  if (r.name.length < 2) miss.push('name');
+  if (r.phone.replace(/\D/g, '').length < 7) miss.push('phone');
+  if (!r.productName) miss.push('product_name');
+  if (!r.mbid) miss.push('mbid');
+  if (!(r.cost > 0)) miss.push('cost');
+  return miss;
+}
