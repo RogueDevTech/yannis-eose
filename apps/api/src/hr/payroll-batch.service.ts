@@ -4385,10 +4385,14 @@ export class PayrollBatchService {
     // Viewer scoping. Cross-branch view is granted to SuperAdmin and anyone holding hr.write
     // (admin via ALL_PERMISSION_CODES, HR_MANAGER via SYSTEM template). HR_MANAGER assigned
     // to a branch (CEO 2026-05-19) loses cross-branch — they see only their branch's batches.
+    // Finance (finance.disburse / payroll.run.disburse) pays every branch's batches, like HR
+    // reviews them: with no branch picked it lists them all. Company isolation still applies
+    // below via effectiveBranchIds, and markBatchPaid accepts the same scope.
     const cross =
       viewer.role === 'SUPER_ADMIN' ||
       viewer.role === 'SUPPORT' ||
-      ((viewer.permissions ?? []).includes('hr.write') && viewer.currentBranchId == null);
+      (((viewer.permissions ?? []).includes('hr.write') || canProcessBatch(viewer)) &&
+        viewer.currentBranchId == null);
     const orgWideHeadNullSession =
       isOrgWideDepartmentHead(viewer) && viewer.currentBranchId == null;
 
@@ -4471,11 +4475,15 @@ export class PayrollBatchService {
 
     const where = conditions.length ? and(...(conditions as Parameters<typeof and>)) : undefined;
 
-    const batches = await this.db
-      .select()
+    const rows = await this.db
+      .select({ batch: schema.payrollBatches, branchName: schema.branches.name })
       .from(schema.payrollBatches)
+      .leftJoin(schema.branches, eq(schema.branches.id, schema.payrollBatches.branchId))
       .where(where)
       .orderBy(desc(schema.payrollBatches.periodMonth), desc(schema.payrollBatches.createdAt));
+    // Branch name on each batch: viewers who prepare nothing (Finance) get no branch list
+    // from the bundle, so the table showed the start of the branch id instead.
+    const batches = rows.map((r) => ({ ...r.batch, branchName: r.branchName ?? null }));
 
     // Group by periodMonth (YYYY-MM-01 string)
     const byMonth = new Map<string, typeof batches>();
