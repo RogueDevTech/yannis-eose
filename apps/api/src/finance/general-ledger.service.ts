@@ -2708,7 +2708,9 @@ export class GeneralLedgerService implements OnApplicationBootstrap {
       sql`(${schema.journalEntries.id} IS NULL OR (${schema.journalEntries.status} <> 'CANCELLED' AND ${schema.journalEntries.reversalOfId} IS NULL))`,
     );
     // No party on the line (e.g. opening balances): name it after its journal entry.
-    const party = sql<string>`COALESCE(${schema.glEntries.remarks}, ${schema.journalEntries.description}, '(unspecified)')`;
+    // Expense payables posted before the supplier-name fix carry "Vendor expense: <vendor>":
+    // strip it so old and new bills from one supplier group together.
+    const party = sql<string>`COALESCE(regexp_replace(${schema.glEntries.remarks}, '^Vendor expense: ', ''), ${schema.journalEntries.description}, '(unspecified)')`;
     const rows = await this.db
       .select({
         party,
