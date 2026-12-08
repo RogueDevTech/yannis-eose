@@ -14,7 +14,6 @@ import {
   createAdSpendWithBranchSchema,
   createAdSpendBatchWithBranchSchema,
   listAdSpendSchema,
-  listAdSpendGroupedSchema,
   adSpendStatusCountsSchema,
   approveAdSpendSchema,
   rejectAdSpendSchema,
@@ -638,18 +637,6 @@ export const marketingRouter = router({
       // Media Buyers see their own ad spend; team supervisors also their team's.
       const effectiveInput = await scopeAdSpendForViewer(ctx, input);
       return getMarketingService().listAdSpend(effectiveInput, ctx.currentBranchId, ctx.effectiveBranchIds);
-    }),
-
-  /**
-   * Grouped accordion view: each result row is one (date × MB) batch with
-   * line items. Same role scoping as listAdSpend — Media Buyers see only
-   * their own.
-   */
-  listAdSpendGrouped: authedProcedure
-    .input(listAdSpendGroupedSchema)
-    .query(async ({ input, ctx }) => {
-      const effectiveInput = await scopeAdSpendForViewer(ctx, input);
-      return getMarketingService().listAdSpendGrouped(effectiveInput, ctx.currentBranchId, ctx.effectiveBranchIds);
     }),
 
   adSpendStatusCounts: authedProcedure

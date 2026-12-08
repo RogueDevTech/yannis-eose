@@ -38,10 +38,8 @@ export async function loader({ request }: LoaderFunctionArgs) {
   const isMediaBuyer = isMediaBuyerRole && !isMarketingTeamSupervisorAnywhere;
 
   const page = Math.max(1, parseInt(url.searchParams.get('page') || '1', 10));
-  // URL-driven page sizes — flat list keyed on `?perPage=`, the daily-grouped
-  // accordion on `?gPerPage=` (its own pagination param is `gpage`).
+  // URL-driven page size (`?perPage=`).
   const { perPage: AD_SPEND_PER_PAGE } = parsePerPage(url.searchParams);
-  const { perPage: GROUPS_PER_PAGE } = parsePerPage(url.searchParams, { param: 'gPerPage' });
   const searchRaw = url.searchParams.get('search')?.trim();
   const searchFilter = searchRaw && searchRaw.length > 0 ? searchRaw : undefined;
   const statusParam = url.searchParams.get('status') ?? undefined;
@@ -101,24 +99,6 @@ export async function loader({ request }: LoaderFunctionArgs) {
     ...(sortBy && { sortBy }),
     ...(sortDir && { sortDir }),
   });
-  // Phase 17 — accordion grouped view runs alongside the legacy flat list so
-  // both renderings can co-exist while the UI migrates. Group page lives on
-  // `?gpage=` to avoid colliding with the flat list's `?page=`.
-  const groupsPage = Math.max(1, parseInt(url.searchParams.get('gpage') || '1', 10));
-  const groupedScope: Record<string, unknown> = {
-    page: groupsPage,
-    limit: GROUPS_PER_PAGE,
-    ...(isMediaBuyer ? { mediaBuyerId: user.id } : {}),
-    ...(startDate && { startDate }),
-    ...(endDate && { endDate }),
-    ...(statusFilter && { status: statusFilter }),
-    ...categoryScope,
-    ...(searchFilter && { search: searchFilter }),
-    ...(productIdFilter && { productId: productIdFilter }),
-    ...(campaignIdFilter && { campaignId: campaignIdFilter }),
-    ...(mediaBuyerIdFilter && { mediaBuyerId: mediaBuyerIdFilter }),
-  };
-  const groupedInput = JSON.stringify(groupedScope);
   // Picklists bundle input — the bundle procedure self-scopes Media Buyers and
   // refuses the buyer picklist for non-`users.read` callers, so we forward the
   // same filter context the legacy 3 individual calls shared (status counts +
@@ -195,11 +175,6 @@ export async function loader({ request }: LoaderFunctionArgs) {
     products: null,
     leaderboardPeriod,
     filters,
-    groups: null,
-    groupsTotal: 0,
-    groupsPage: groupsPage,
-    groupsTotalPages: 1,
-    groupsPerPage: GROUPS_PER_PAGE,
     // Picklists merged from the parallel bundle call
     statusCounts: picklistsData?.adSpendStatusCounts ?? undefined,
     campaigns: picklistsData?.campaigns ?? undefined,

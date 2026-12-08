@@ -48,7 +48,6 @@ import type {
   AdPlatform,
   AdSpendIntervalPreview,
   AdSpendRecord,
-  AdSpendGroupLine,
   AdSpendStatusCounts,
   Campaign,
   MarketingAdSpendLoaderData,
@@ -57,17 +56,12 @@ import type {
 } from './types';
 import { AD_EXPENSE_PLATFORM_OPTIONS } from './ad-expense-options';
 import { EXPENSE_CATEGORY_FILTER_OPTIONS } from './expense-category-options';
-import { AdSpendDayAccordion } from './AdSpendDayAccordion';
 
 type SecondaryOk = {
   ok: true;
   metrics: NonNullable<MarketingAdSpendLoaderData['metrics']>;
   users: NonNullable<MarketingAdSpendLoaderData['users']>;
   products: NonNullable<MarketingAdSpendLoaderData['products']>;
-  groups: NonNullable<MarketingAdSpendLoaderData['groups']>;
-  groupsTotal: number;
-  groupsPage: number;
-  groupsTotalPages: number;
   otherExpensesCounts?: { PENDING: number; APPROVED: number; REJECTED: number; ALL: number; totalSpend: number; pendingSpend: number };
   complianceGaps?: Array<{ date: string; filledCount: number; totalMBs: number; unfilledMBs: Array<{ id: string; name: string }> }>;
 };
@@ -100,57 +94,6 @@ function InlineLoadingText({ label = 'Loading…' }: { label?: string }) {
       <Spinner className="w-3.5 h-3.5" />
       <span>{label}</span>
     </span>
-  );
-}
-
-function ExpenseViewToggle({
-  value,
-  onChange,
-  fullWidth = false,
-}: {
-  value: 'daily' | 'detailed';
-  onChange: (next: 'daily' | 'detailed') => void;
-  fullWidth?: boolean;
-}) {
-  const shellClass = fullWidth
-    ? 'flex w-full overflow-hidden rounded-md border border-app-border'
-    : 'inline-flex overflow-hidden rounded-md border border-app-border';
-  const buttonBase = 'px-3 py-1 text-xs font-medium transition-colors';
-
-  return (
-    <div role="tablist" aria-label="Expense view mode" className={shellClass}>
-      <button
-        type="button"
-        role="tab"
-        aria-selected={value === 'daily'}
-        onClick={() => onChange('daily')}
-        className={[
-          buttonBase,
-          fullWidth ? 'flex-1 text-center' : '',
-          value === 'daily'
-            ? 'bg-brand-500 text-white'
-            : 'bg-app-canvas text-app-fg-muted hover:bg-app-hover hover:text-app-fg',
-        ].join(' ')}
-      >
-        Daily
-      </button>
-      <button
-        type="button"
-        role="tab"
-        aria-selected={value === 'detailed'}
-        onClick={() => onChange('detailed')}
-        className={[
-          buttonBase,
-          'border-l border-app-border',
-          fullWidth ? 'flex-1 text-center' : '',
-          value === 'detailed'
-            ? 'bg-brand-500 text-white'
-            : 'bg-app-canvas text-app-fg-muted hover:bg-app-hover hover:text-app-fg',
-        ].join(' ')}
-      >
-        Detailed
-      </button>
-    </div>
   );
 }
 
@@ -195,10 +138,6 @@ export function MarketingAdSpendPage({
   viewMode = 'admin',
   canApproveAdSpend = false,
   adSpendTeamOnlyModeration = false,
-  groups: initialGroups,
-  groupsPage,
-  groupsTotalPages,
-  groupsPerPage,
   currentUserId,
   picklistsLoading = false,
 }: MarketingAdSpendLoaderData & { picklistsLoading?: boolean }) {
@@ -239,28 +178,6 @@ export function MarketingAdSpendPage({
   const [selectedMediaBuyerId, setSelectedMediaBuyerId] = useState(mediaBuyerIdFilter || 'ALL');
   const [selectedTeamId, setSelectedTeamId] = useState('ALL');
   const [showAdSpendForm, setShowAdSpendForm] = useState(false);
-  // Daily-grouped accordion is the default view. Switching to "detailed"
-  // hides the accordion and renders the per-line table inside the same card,
-  // so the filters above (status / product / campaign / buyer / search) keep
-  // applying without duplication. CEO directive 2026-05-10.
-  // Named `expenseListView` to avoid shadowing the page-level `viewMode` prop
-  // (`'admin' | 'media_buyer'`) used for scoping the leaderboard.
-  // URL-synced: `?view=daily|detailed` so reload / share preserves the active
-  // view + the correct pagination param (`gpage` for daily, `page` for detailed).
-  const expenseListView: 'daily' | 'detailed' =
-    searchParams.get('view') === 'detailed' ? 'detailed' : 'daily';
-  const setExpenseListView = (next: 'daily' | 'detailed') => {
-    const params = new URLSearchParams(searchParams);
-    if (next === 'daily') params.delete('view');
-    else params.set('view', next);
-    // Inactive view's pagination param is meaningless and just clutters the URL.
-    if (next === 'daily') params.delete('page');
-    else params.delete('gpage');
-    // DateFilterBar globally seeds `eligiblePage=1` on every date change for the
-    // delivery-remittances page; this page never reads it — strip it as noise.
-    params.delete('eligiblePage');
-    setSearchParams(params);
-  };
   const [adSpendDetailModal, setAdSpendDetailModal] = useState<AdSpendDetailRecord | null>(null);
   const [rejectStep, setRejectStep] = useState(false);
   const [confirmApprove, setConfirmApprove] = useState<AdSpendRecord | null>(null);
@@ -368,8 +285,6 @@ export function MarketingAdSpendPage({
     if (productIdFilter) p.set('productId', productIdFilter);
     if (campaignIdFilter) p.set('campaignId', campaignIdFilter);
     if (mediaBuyerIdFilter) p.set('mediaBuyerId', mediaBuyerIdFilter);
-    p.set('gpage', String(groupsPage ?? 1));
-    p.set('gPerPage', String(groupsPerPage));
     p.set('view', viewMode);
     if (userIdsOnPage.length > 0) p.set('userIds', JSON.stringify(userIdsOnPage));
     // Cache-bust after bulk actions so the secondary re-fetches fresh data.
@@ -385,8 +300,6 @@ export function MarketingAdSpendPage({
     productIdFilter,
     campaignIdFilter,
     mediaBuyerIdFilter,
-    groupsPage,
-    groupsPerPage,
     viewMode,
     userIdsOnPage,
     bulkGen,
@@ -409,18 +322,7 @@ export function MarketingAdSpendPage({
   const metrics = secondary?.metrics ?? metricsRef.current ?? initialMetrics ?? null;
   const users = secondary?.users ?? initialUsers ?? [];
   const products = secondary?.products ?? initialProducts ?? [];
-  const groups = secondary?.groups ?? initialGroups ?? [];
-  const groupsTotalResolved = secondary?.groupsTotal ?? 0;
-  const groupsPageResolved = secondary?.groupsPage ?? groupsPage;
-  const groupsTotalPagesResolved = secondary?.groupsTotalPages ?? groupsTotalPages;
-
-  useEffect(() => {
-    if (!secondary?.ok) return;
-    if (!groupsPageResolved || groupsPageResolved === groupsPage) return;
-    setSearchParams(getListParams({ gpage: groupsPageResolved }));
-  }, [secondary?.ok, groupsPageResolved]);
-
-  const inlineLoading = secondaryLoading && !secondary && (products.length === 0 || groups.length === 0);
+  const inlineLoading = secondaryLoading && !secondary;
 
   /** Server `adSpend` with optimistic status patches applied. */
   const patchedAdSpend = useMemo(() => {
@@ -432,7 +334,7 @@ export function MarketingAdSpendPage({
     });
   }, [adSpend, optimisticPatches]);
 
-  /** All PENDING IDs on the current page (both views merged, deduped). */
+  /** All PENDING IDs on the current page. */
   // Team supervisors approve their team's entries, never their own.
   const canModerateRow = useCallback(
     (mediaBuyerId: string | null | undefined) =>
@@ -442,19 +344,12 @@ export function MarketingAdSpendPage({
 
   const pendingIdsOnPage = useMemo(() => {
     const ids: string[] = [];
-    // Daily view: lines inside groups
-    for (const g of groups) {
-      for (const line of g.lines) {
-        if (line.status === 'PENDING' && canModerateRow(line.mediaBuyerId)) ids.push(line.id);
-      }
-    }
-    // Detailed view: flat list (uses patched data for optimistic updates)
+    // Flat list (uses patched data for optimistic updates)
     for (const row of patchedAdSpend ?? []) {
       if ((row.status ?? 'PENDING') === 'PENDING' && canModerateRow(row.mediaBuyerId)) ids.push(row.id);
     }
-    // Dedupe across views (a line can appear in both)
     return [...new Set(ids)];
-  }, [groups, patchedAdSpend, canModerateRow]);
+  }, [patchedAdSpend, canModerateRow]);
 
   const [formCampaignId, setFormCampaignId] = useState('');
   const [formProductId, setFormProductId] = useState('');
@@ -565,7 +460,6 @@ export function MarketingAdSpendPage({
 
   const getListParams = (overrides: {
     page?: number;
-    gpage?: number;
     status?: string;
     category?: string;
     search?: string;
@@ -578,7 +472,6 @@ export function MarketingAdSpendPage({
     // page) — drop it on every URL write so it never crusts onto this page's URL.
     params.delete('eligiblePage');
     if (overrides.page !== undefined) params.set('page', String(overrides.page));
-    if (overrides.gpage !== undefined) params.set('gpage', String(overrides.gpage));
     if (overrides.status !== undefined) {
       if (overrides.status === 'ALL' || !overrides.status) params.delete('status');
       else params.set('status', overrides.status);
@@ -603,14 +496,6 @@ export function MarketingAdSpendPage({
       if (overrides.mediaBuyerId === 'ALL' || !overrides.mediaBuyerId) params.delete('mediaBuyerId');
       else params.set('mediaBuyerId', overrides.mediaBuyerId);
     }
-    const narrowsGroups =
-      overrides.status !== undefined ||
-      overrides.category !== undefined ||
-      overrides.search !== undefined ||
-      overrides.productId !== undefined ||
-      overrides.campaignId !== undefined ||
-      overrides.mediaBuyerId !== undefined;
-    if (narrowsGroups) params.set('gpage', '1');
     return params;
   };
 
@@ -1016,28 +901,6 @@ export function MarketingAdSpendPage({
     if (searchParams.get('startDate') || searchParams.get('endDate') || searchParams.get('period')) n += 1;
     return n;
   }, [searchParams]);
-
-  const openGroupLineReceiptModal = (line: AdSpendGroupLine) => {
-    setAdSpendDetailModal({
-      id: line.id,
-      mediaBuyerId: line.mediaBuyerId,
-      mediaBuyerName: line.mediaBuyerName,
-      productId: line.productId,
-      campaignId: line.campaignId,
-      spendAmount: line.spendAmount,
-      screenshotUrl: line.screenshotUrl,
-      spendDate: line.spendDate,
-      status: line.status,
-      approvedAt: line.approvedAt,
-      approvedBy: null,
-      rejectionReason: line.rejectionReason,
-      rejectedAt: line.rejectedAt,
-      rejectedBy: null,
-      orderCount: line.orderCount ?? 0,
-      indicativeCpa: line.indicativeCpa ?? null,
-    });
-    setRejectStep(false);
-  };
 
   return (
     <div className="space-y-4">
@@ -2026,21 +1889,12 @@ export function MarketingAdSpendPage({
 
       {/* Bulk approve / reject confirmations */}
       {(confirmBulkApprove || confirmBulkReject) && (() => {
-        // Sum amounts from both flat list and group lines
         let totalAmount = 0;
         const counted = new Set<string>();
         for (const row of adSpend ?? []) {
           if (selectedIds.has(row.id) && !counted.has(row.id)) {
             totalAmount += Number(row.spendAmount);
             counted.add(row.id);
-          }
-        }
-        for (const g of groups) {
-          for (const line of g.lines) {
-            if (selectedIds.has(line.id) && !counted.has(line.id)) {
-              totalAmount += Number(line.spendAmount);
-              counted.add(line.id);
-            }
           }
         }
         const n = selectedIds.size;
