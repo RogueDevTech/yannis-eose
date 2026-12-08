@@ -123,7 +123,7 @@ function describeTarget(rule: AutomationRule): string {
   if (rule.targetType === 'ALL') return 'Everyone';
   if (rule.targetType === 'ROLE')
     return ALL_ROLES.find((r) => r.value === rule.targetRole)?.label ?? rule.targetRole ?? '-';
-  return 'One person';
+  return 'One user';
 }
 
 function relativeTime(iso: string | null | undefined): string {
@@ -462,7 +462,7 @@ export function NotificationsAutomationsPanel({ rules }: NotificationsAutomation
                         onChange={() => setField('targetType', t)}
                         className="sr-only"
                       />
-                      {t === 'ALL' ? 'Everyone' : t === 'ROLE' ? 'By role' : 'Specific user'}
+                      {t === 'ALL' ? 'Everyone' : t === 'ROLE' ? 'By role' : 'One user'}
                     </label>
                   ))}
                 </div>
