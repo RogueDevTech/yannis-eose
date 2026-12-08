@@ -1992,7 +1992,12 @@ export function OrderDetailPage({
       {order.paymentMethod === 'PAY_ONLINE' && (order.paymentStatus ?? '').toUpperCase() === 'PAID' && (
         <PaidOnlineBanner
           order={order}
-          canRefund={hasFinanceWriteAccess({ role: userRole, permissions }) || isAdminLevel({ role: userRole })}
+          canRefund={
+            (hasFinanceWriteAccess({ role: userRole, permissions }) || isAdminLevel({ role: userRole })) &&
+            // After delivery a refund goes through a return, not this button.
+            order.status !== 'DELIVERED' &&
+            order.status !== 'REMITTED'
+          }
         />
       )}
       {order.cartOrderCheck && <CartOrderCheckBanner order={order} canClear={canEditOrder} />}

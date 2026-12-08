@@ -43,7 +43,9 @@ export class PaymentsController {
       return;
     }
     if (result?.success) {
-      res.redirect(302, thankYouUrl + '?orderId=' + encodeURIComponent(result.orderId));
+      // The customer sees their order number (e.g. YNS-12332), never the internal id.
+      const orderRef = await this.ordersService.customerOrderRef(result.orderId).catch(() => null);
+      res.redirect(302, thankYouUrl + (orderRef ? '?order=' + encodeURIComponent(orderRef) : ''));
       return;
     }
 

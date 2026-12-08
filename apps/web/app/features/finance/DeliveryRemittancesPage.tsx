@@ -1243,7 +1243,7 @@ export function DeliveryRemittancesPage({
           </div>
         )}
 
-        {/* Main stats — Total Delivered + Awaiting Period + Remitted + Pending + Disputed */}
+        {/* Main stats: Total Delivered = Awaiting Period + Remitted + Pending + Disputed + Paid online */}
         {(() => {
           const pendingGross = Number((summary as unknown as Record<string, unknown>).pendingGrossAmount ?? 0);
           const disputedGross = Number((summary as unknown as Record<string, unknown>).disputedGrossAmount ?? 0);
@@ -1294,6 +1294,14 @@ export function DeliveryRemittancesPage({
                   title: 'Needs resolution',
                   onClick: () => { primeSamePathRefetch(); setSearchParams((p: URLSearchParams) => { const n = new URLSearchParams(p); n.set('tab', 'remittances'); n.set('status', 'DISPUTED'); n.set('page', '1'); return n; }, { replace: true }); },
                   active: viewTab === 'remittances' && pendingStatus === 'DISPUTED',
+                },
+                {
+                  label: `Paid online (${Number(s.paidOnlineToConfirmCount ?? 0)})`,
+                  value: <NairaPrice amount={(s.paidOnlineToConfirmAmount as string) ?? '0'} currencyCode={activeCurrencyCode} />,
+                  valueClassName: 'text-success-600 dark:text-success-400 tabular-nums',
+                  title: 'Delivered and paid through Paystack: finance confirms, then they count as remitted',
+                  onClick: () => { primeSamePathRefetch(); setSearchParams((p) => { const n = new URLSearchParams(p); n.set('tab', 'paid-online'); n.delete('status'); n.set('page', '1'); return n; }, { replace: true }); },
+                  active: viewTab === 'paid-online',
                 },
               ]}
             />

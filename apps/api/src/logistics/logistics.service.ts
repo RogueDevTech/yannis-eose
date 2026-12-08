@@ -236,6 +236,8 @@ const LOGISTICS_FUNNEL_LEG = sql` AND pipeline = 'funnel' AND (is_follow_up = fa
  * has paid out. Only PAID counts: a Pay online order that was not paid is cash.
  */
 const NOT_PAID_ONLINE = sql`${schema.orders.paymentStatus} IS DISTINCT FROM ${PAID_ONLINE}`;
+/** Delivered, paid online, not on any cash batch: waiting for finance to confirm. */
+const PAID_ONLINE_TO_CONFIRM = sql`(${schema.orders.status} = 'DELIVERED' AND ${schema.orders.paymentStatus} = ${PAID_ONLINE} AND NOT EXISTS (SELECT 1 FROM delivery_remittance_orders dro_po WHERE dro_po.order_id = ${schema.orders.id}))`;
 
 @Injectable()
 export class LogisticsService implements OnModuleInit {
@@ -3158,6 +3160,11 @@ export class LogisticsService implements OnModuleInit {
         deliveredOnlyAmount: sql<string>`COALESCE(SUM(CASE WHEN ${schema.orders.status} = 'DELIVERED' THEN ${oTotal} ELSE 0 END), 0)::text`,
         remittedOnlyCount: sql<string>`COUNT(CASE WHEN ${schema.orders.status} = 'REMITTED' THEN 1 END)::text`,
         remittedOnlyAmount: sql<string>`COALESCE(SUM(CASE WHEN ${schema.orders.status} = 'REMITTED' THEN ${oTotal} ELSE 0 END), 0)::text`,
+        // Paid online, delivered, waiting for finance to confirm (never on a cash
+        // batch). Same scope + dates, so Total Delivered = Awaiting + Remitted +
+        // Pending + Disputed + Paid online.
+        paidOnlineToConfirmCount: sql<string>`COUNT(CASE WHEN ${PAID_ONLINE_TO_CONFIRM} THEN 1 END)::text`,
+        paidOnlineToConfirmAmount: sql<string>`COALESCE(SUM(CASE WHEN ${PAID_ONLINE_TO_CONFIRM} THEN ${oTotal} ELSE 0 END), 0)::text`,
       })
       .from(schema.orders)
       .where(and(...deliveredConditions));
@@ -3261,6 +3268,8 @@ export class LogisticsService implements OnModuleInit {
       deliveredOnlyAmount: deliveredSummary?.deliveredOnlyAmount ?? '0',
       remittedOnlyCount: deliveredSummary?.remittedOnlyCount ?? '0',
       remittedOnlyAmount: deliveredSummary?.remittedOnlyAmount ?? '0',
+      paidOnlineToConfirmCount: deliveredSummary?.paidOnlineToConfirmCount ?? '0',
+      paidOnlineToConfirmAmount: deliveredSummary?.paidOnlineToConfirmAmount ?? '0',
       // Gross Order Value MUST match Remitted (orders.status = REMITTED).
       // Batch-join gross can drift when RECEIVED batches still hold non-REMITTED
       // rows or when REMITTED orders were never linked to a RECEIVED batch.
@@ -3287,7 +3296,7 @@ export class LogisticsService implements OnModuleInit {
       totalCount: '0', batchedOrderCount: '0', receivedOrderCount: '0', pendingCount: '0', disputedOrderCount: '0', pendingGrossAmount: '0', disputedGrossAmount: '0', receivedCount: '0', disputedCount: '0',
       awaitingAmount: '0', awaitingCount: '0', awaitingGrossAmount: '0', awaitingDeliveryFees: '0', awaitingDeliveryFeeCount: '0',
       awaitingPeriodAmount: '0', awaitingPeriodCount: '0', awaitingPeriodGrossAmount: '0',
-      deliveredCount: '0', deliveredAmount: '0', deliveredNetAmount: '0',
+      deliveredCount: '0', deliveredAmount: '0', deliveredNetAmount: '0', paidOnlineToConfirmCount: '0', paidOnlineToConfirmAmount: '0',
       grossOrderValue: '0', grossOrderCount: '0', totalDeliveryFees: '0', deliveryFeeCount: '0',
       totalCommitmentFees: '0', commitmentFeeCount: '0',
       totalPosFees: '0', posFeeCount: '0',
@@ -4394,13 +4403,17 @@ export class LogisticsService implements OnModuleInit {
   }
 
   async listPaidOnlineToConfirm(
-    input: { search?: string; page: number; limit: number },
+    input: { search?: string; page: number; limit: number; startDate?: string; endDate?: string; dateScope?: 'createdAt' | 'deliveredAt' },
     actor: SessionUser,
     effectiveBranchIds?: string[] | null,
     effectiveCurrencyCodes?: string[] | null,
   ) {
     this.assertCanSettlePaidOnline(actor, 'read');
     const conditions = this.paidOnlineToConfirmConditions(effectiveBranchIds, effectiveCurrencyCodes);
+    // Same window + date column as the Cash Remittances stat strip.
+    const dateCol = input.dateScope === 'deliveredAt' ? schema.orders.deliveredAt : schema.orders.createdAt;
+    if (input.startDate) conditions.push(gte(dateCol, nigeriaDayStart(input.startDate)));
+    if (input.endDate) conditions.push(lte(dateCol, nigeriaDayEnd(input.endDate)));
     const term = input.search?.trim();
     if (term) {
       const num = parseOrderNumberSearch(term);
