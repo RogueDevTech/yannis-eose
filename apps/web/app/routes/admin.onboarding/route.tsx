@@ -144,7 +144,7 @@ export async function action({ request }: ActionFunctionArgs) {
         { status: safeStatus(res.status) },
       );
     }
-    return json({ success: true });
+    return json({ success: true, message: 'Sent to HR for review' });
   }
 
   return json({ error: 'Unknown intent' }, { status: 400 });

@@ -211,7 +211,7 @@ export async function action({ request, params }: ActionFunctionArgs) {
         { status: safeStatus(res.status) },
       );
     }
-    return json({ success: true });
+    return json({ success: true, message: 'Onboarding approved' });
   }
 
   if (intent === 'completeAndApproveOnboarding') {
@@ -226,7 +226,7 @@ export async function action({ request, params }: ActionFunctionArgs) {
         { status: safeStatus(res.status) },
       );
     }
-    return json({ success: true });
+    return json({ success: true, message: 'Onboarding approved' });
   }
 
   if (intent === 'requestOnboardingChanges') {
@@ -248,7 +248,7 @@ export async function action({ request, params }: ActionFunctionArgs) {
         { status: safeStatus(res.status) },
       );
     }
-    return json({ success: true });
+    return json({ success: true, message: 'Changes requested' });
   }
 
   if (intent === 'revokeOnboardingApproval') {
@@ -270,7 +270,7 @@ export async function action({ request, params }: ActionFunctionArgs) {
         { status: safeStatus(res.status) },
       );
     }
-    return json({ success: true });
+    return json({ success: true, message: 'Approval revoked' });
   }
 
   return json({ error: 'Unknown intent' }, { status: 400 });
