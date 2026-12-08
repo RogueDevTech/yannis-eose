@@ -43,6 +43,8 @@ export interface Tutorial {
 export const TUTORIALS: Tutorial[] = [
   {
     id: '01',
+    desktop: { driveFileId: '1Hr4kiiNgHRtbSK8fRm-1kxQFIhocgtd8', seconds: 123 },
+    mobile: { driveFileId: '18u4FtXHIU7NjKaqB_LRgWp2LiX_ste_K', seconds: 172 },
     title: 'Signing in and putting Yannis on your phone',
     series: 'Getting started',
     summary: 'How to sign in, what you see first, and how to put Yannis on your phone like an app.',
@@ -58,6 +60,7 @@ export const TUTORIALS: Tutorial[] = [
   },
   {
     id: '02',
+    desktop: { driveFileId: '1BjkfWPpPC-9sVlJOmCw0HkdS01txOFwi', seconds: 219 },
     title: 'Finding your way around',
     series: 'Getting started',
     summary: 'The menu, search, notifications, and your own profile and settings.',
@@ -198,6 +201,7 @@ export const TUTORIALS: Tutorial[] = [
   },
   {
     id: '10',
+    mobile: { driveFileId: '1w-laoHJVyxjRoYl4mbA4nQ1EvVTj3aZc', seconds: 78 },
     title: 'Calling a customer',
     series: 'Customer Service',
     summary: 'Call from the order, write down what happened, and book a callback when the customer cannot talk.',
@@ -216,6 +220,8 @@ export const TUTORIALS: Tutorial[] = [
   },
   {
     id: '11',
+    desktop: { driveFileId: '1KbSNxfx0yQVc3pKUbr163RWy2CvSAZ94', seconds: 122 },
+    mobile: { driveFileId: '1685iFkm2NMbxFoGzYhINqEnlzrj33CDt', seconds: 67 },
     title: 'Confirming an order',
     series: 'Customer Service',
     summary: 'What to check with the customer before you confirm, and what to do when the price is flagged.',
@@ -233,6 +239,8 @@ export const TUTORIALS: Tutorial[] = [
   },
   {
     id: '12',
+    desktop: { driveFileId: '1x8BqKZkeJPTiBYYB2ooEj29XBw3LMXcB', seconds: 115 },
+    mobile: { driveFileId: '1mNG4ZlwP64OQbkf6b4tKTm9Dt7Y32Lt7', seconds: 58 },
     title: 'Changing items or price',
     series: 'Customer Service',
     summary: 'Sell more, take back a request, and when a change needs a Head of CS.',
@@ -251,6 +259,8 @@ export const TUTORIALS: Tutorial[] = [
   },
   {
     id: '13',
+    desktop: { driveFileId: '196g7DZLee1kPYbcrZtS9gecij2O2wGCs', seconds: 90 },
+    mobile: { driveFileId: '159R-VBZ8hfO1UcgFaic09NqeNoXOWgpf', seconds: 64 },
     title: 'Rescheduling and editing delivery details',
     series: 'Customer Service',
     summary: 'Fix the address, add delivery notes, and move the delivery day when the customer asks.',
@@ -268,6 +278,8 @@ export const TUTORIALS: Tutorial[] = [
   },
   {
     id: '14',
+    desktop: { driveFileId: '1LwIp6w8XUXytj8AbpD39eQpXFi-zehUq', seconds: 95 },
+    mobile: { driveFileId: '16k7iWwk6gN4Te4c5NzfO1ZhXrXFDwTw-', seconds: 63 },
     title: 'Creating an offline order',
     series: 'Customer Service',
     summary: 'A customer calls you, or a happy customer refers a friend: type the order in yourself.',
@@ -285,6 +297,8 @@ export const TUTORIALS: Tutorial[] = [
   },
   {
     id: '15',
+    desktop: { driveFileId: '1cnqV4U66IDXVGsXJeKm75cG5fyrYl7U7', seconds: 86 },
+    mobile: { driveFileId: '1mEGaD69CTmRbBcYhhQRX5QyT5XY1GXej', seconds: 50 },
     title: 'Cart orders',
     series: 'Customer Service',
     summary: 'Customers who filled in the form but never pressed submit. Call them like any order.',
@@ -296,6 +310,8 @@ export const TUTORIALS: Tutorial[] = [
   },
   {
     id: '16',
+    desktop: { driveFileId: '1hXkAZyGKTH7PD4uItyxkP-9rhl3VUPi1', seconds: 99 },
+    mobile: { driveFileId: '1G7DnPNRiU2_1viH3rzQpjTctRanVvuf1', seconds: 48 },
     title: 'Follow-up orders',
     series: 'Customer Service',
     summary: 'A second chance with customers who never confirmed, and repeat orders from delivered customers.',
@@ -343,6 +359,8 @@ export const TUTORIALS: Tutorial[] = [
   },
   {
     id: '20',
+    desktop: { driveFileId: '15lAoXFutEH7uAAFAvNz-pXslzbpU3MVD', seconds: 85 },
+    mobile: { driveFileId: '1b9yQcm4OvpIp2FR3fpS3RmT6aYuVTaTc', seconds: 59 },
     title: 'Approving price and item changes',
     series: 'Customer Service',
     summary: 'What to check before you say yes, and how to say no so the closer knows what to do.',
@@ -354,6 +372,8 @@ export const TUTORIALS: Tutorial[] = [
   },
   {
     id: '21',
+    desktop: { driveFileId: '1RNsLXeZ2ZOVqX2ikSgC37F36FCRo5xRT', seconds: 82 },
+    mobile: { driveFileId: '1xYMDc4RIrSML1Az3sdtJNGu-Shms_06z', seconds: 34 },
     title: 'Message templates',
     series: 'Customer Service',
     summary: 'Ready-made SMS and WhatsApp messages, filled in with each customer’s details.',
@@ -365,6 +385,8 @@ export const TUTORIALS: Tutorial[] = [
   },
   {
     id: '22',
+    desktop: { driveFileId: '1Lul1GjS_MWYKmIVOPJHwymoXvp9D1wnB', seconds: 87 },
+    mobile: { driveFileId: '1dQ_EokCoUCfg2Ce1_UaUZNe15rEf_6BK', seconds: 39 },
     title: 'Your marketing dashboard',
     series: 'Marketing',
     summary: 'Your orders, ad spend, CPA and true ROAS in one place.',
@@ -376,6 +398,8 @@ export const TUTORIALS: Tutorial[] = [
   },
   {
     id: '23',
+    desktop: { driveFileId: '1EYe6jd-nALaKHGqnQ09KPfyqDW8zwebB', seconds: 88 },
+    mobile: { driveFileId: '1myr7FhiPuE5KM5WQspUW6knWpDld8Lgv', seconds: 33 },
     title: 'Offers',
     series: 'Marketing',
     summary: 'The packages and prices customers choose from on your forms.',
@@ -387,6 +411,8 @@ export const TUTORIALS: Tutorial[] = [
   },
   {
     id: '24',
+    desktop: { driveFileId: '1eAj6yATCpfsMMU0Nr1xOdqK86he6IwyB', seconds: 92 },
+    mobile: { driveFileId: '1PrYSXAp6269Npqos_kz21PBazUk8Qi3A', seconds: 24 },
     title: 'Building an order form',
     series: 'Marketing',
     summary: 'Offer, country, wording and fields, then the link for your ad.',
@@ -398,6 +424,7 @@ export const TUTORIALS: Tutorial[] = [
   },
   {
     id: '25',
+    desktop: { driveFileId: '1i-soYDSp21RvM3Rnx76iNu2K0ABsyGxc', seconds: 83 },
     title: 'Your orders',
     series: 'Marketing',
     summary: 'Every order from your forms, and what CS did with it.',
@@ -486,6 +513,7 @@ export const TUTORIALS: Tutorial[] = [
   },
   {
     id: '34',
+    desktop: { driveFileId: '1f5SDGhx8hFJhDvl-aBNcQ9L1Hac9QUHT', seconds: 103 },
     title: 'Sending an order for delivery',
     series: 'Logistics',
     summary: 'Assign a confirmed order to a delivery partner, then mark it delivered.',
@@ -497,6 +525,7 @@ export const TUTORIALS: Tutorial[] = [
   },
   {
     id: '35',
+    mobile: { driveFileId: '1Zh7MXekMXfpVsZyTyZpIxvKen-kJYdU_', seconds: 25 },
     title: 'Logistics partners and their performance',
     series: 'Logistics',
     summary: 'Your delivery partners, the stock they hold, and how well they deliver and pay.',
@@ -508,6 +537,8 @@ export const TUTORIALS: Tutorial[] = [
   },
   {
     id: '36',
+    desktop: { driveFileId: '1tgBNdhq5KFsuS03v5Q-KMiykH95X6uwK', seconds: 45 },
+    mobile: { driveFileId: '1KKnwjmBbkZWwal_RVUCE_oTsYYrs2-Is', seconds: 23 },
     title: 'The stock-out report',
     series: 'Logistics',
     summary: 'Every unit that left stock: sold or written off, and by whom.',
@@ -519,6 +550,8 @@ export const TUTORIALS: Tutorial[] = [
   },
   {
     id: '37',
+    desktop: { driveFileId: '1cHRemDtqWNqbKaFzefcQpOPNR9wbgEf9', seconds: 121 },
+    mobile: { driveFileId: '1QyWY7R13pu4xDwJW4X6BXVhgBmL3GE6h', seconds: 32 },
     title: '3PL portal: your orders',
     series: 'Logistics',
     summary: 'For delivery partners: dispatch, deliver, or record a return.',
@@ -530,6 +563,8 @@ export const TUTORIALS: Tutorial[] = [
   },
   {
     id: '38',
+    desktop: { driveFileId: '1Dp0_CGgaXMlnk-HyFvvb4AidmN1oyOCe', seconds: 45 },
+    mobile: { driveFileId: '1mSzISMStnIZ8j_CcJxqpl_l_RoSQCx0U', seconds: 33 },
     title: '3PL portal: remitting cash',
     series: 'Logistics',
     summary: 'For delivery partners: pay in the cash you collected, with the receipt.',
@@ -541,6 +576,8 @@ export const TUTORIALS: Tutorial[] = [
   },
   {
     id: '40',
+    desktop: { driveFileId: '1qrvxYLa-gVv3WMiwjY9kFQz0jcsvgnlv', seconds: 106 },
+    mobile: { driveFileId: '1hymWMoZzQI2f1rGPf-emR_WEs07nD2V4', seconds: 27 },
     title: 'Finance overview and true profit',
     series: 'Finance',
     summary: 'What the business really made, and where the cash is.',
@@ -552,6 +589,8 @@ export const TUTORIALS: Tutorial[] = [
   },
   {
     id: '41',
+    desktop: { driveFileId: '1vUCyjBogAIxlLaEdgN1fwzns0WIKHGND', seconds: 96 },
+    mobile: { driveFileId: '1H7bHkDqnqe8pngBxrdibuPa73zDe0txt', seconds: 33 },
     title: 'Cash remittance',
     series: 'Finance',
     summary: 'Check the cash partners send in, and mark it received.',
@@ -562,6 +601,8 @@ export const TUTORIALS: Tutorial[] = [
     parts: ['Check a partner’s remittance: receipt, orders, Received', 'Cash still owed'],
   },  {
     id: '42',
+    desktop: { driveFileId: '1nedw5mtQV4jTdc_Mv4BINY-Z0xwLDK7a', seconds: 121 },
+    mobile: { driveFileId: '1m4GOU4HaYDV6WPEQm-usZysoH7r335gx', seconds: 24 },
     title: 'Disbursements and marketing funding',
     series: 'Finance',
     summary: 'How ad money goes from Finance to marketing, and who holds what.',
@@ -573,6 +614,7 @@ export const TUTORIALS: Tutorial[] = [
   },
   {
     id: '43',
+    mobile: { driveFileId: '19-cl_qXANce_EXBBYC9x0LFBSHCwpYCl', seconds: 24 },
     title: 'Expenses',
     series: 'Finance',
     summary: 'Claim a business expense with its receipt; Finance approves and posts it.',
@@ -584,6 +626,8 @@ export const TUTORIALS: Tutorial[] = [
   },
   {
     id: '44',
+    desktop: { driveFileId: '1tHzc5WecC0A4EuVsaZ457-NmPgLtbw6Z', seconds: 82 },
+    mobile: { driveFileId: '1Un5w-3iJ0HmxekjQn6fA0sdsVBPr4-io', seconds: 24 },
     title: 'Money in more than one currency',
     series: 'Finance',
     summary: 'Exchange rates, and how totals across countries are worked out.',
@@ -595,6 +639,8 @@ export const TUTORIALS: Tutorial[] = [
   },
   {
     id: '45',
+    desktop: { driveFileId: '16izwHZBV5Z6AxoOibKqqU_vcwkB_LNSe', seconds: 110 },
+    mobile: { driveFileId: '1MgMKHK6aGF_Aqu9uMuNnmergtjhvtlyx', seconds: 24 },
     title: 'Chart of accounts and opening balances',
     series: 'Finance',
     summary: 'The accounts the books use, and where they start.',
@@ -606,6 +652,8 @@ export const TUTORIALS: Tutorial[] = [
   },
   {
     id: '46',
+    desktop: { driveFileId: '1-N-EdTUaaB6VnJvOkU0zM7M_lDCiK5OU', seconds: 94 },
+    mobile: { driveFileId: '1UksEDKsIf4q3W1E5n1bt_teTc2UcKG2H', seconds: 24 },
     title: 'Journal entries and the general ledger',
     series: 'Finance',
     summary: 'Post a manual entry, and read every line in the books.',
@@ -617,6 +665,8 @@ export const TUTORIALS: Tutorial[] = [
   },
   {
     id: '47',
+    desktop: { driveFileId: '1SJxBedo02FGA9FhACHWXMDnpkLm8vfwI', seconds: 84 },
+    mobile: { driveFileId: '1G_ZRC3kwyZ3pWnlUQ3uWza2xcOOIg3uq', seconds: 25 },
     title: 'Month-end reports',
     series: 'Finance',
     summary: 'Profit and loss, balance sheet, trial balance and cash flow.',
@@ -628,6 +678,8 @@ export const TUTORIALS: Tutorial[] = [
   },
   {
     id: '48',
+    desktop: { driveFileId: '1CQ0dWynlSxBcpNfICZ8GL1n1Y4n9dehC', seconds: 137 },
+    mobile: { driveFileId: '1-QkotlooB4vij1JGn_VgbUGuayquPYzg', seconds: 23 },
     title: 'Bank reconciliation',
     series: 'Finance',
     summary: 'Tick the bank statement off against the books.',
@@ -639,6 +691,7 @@ export const TUTORIALS: Tutorial[] = [
   },
   {
     id: '49',
+    desktop: { driveFileId: '1xcZO9njTB4h_Isjo5WKiuJMtjL6w43Ln', seconds: 43 },
     title: 'Aging: who owes what',
     series: 'Finance',
     summary: 'Money owed to you and by you, and for how long.',
@@ -683,6 +736,8 @@ export const TUTORIALS: Tutorial[] = [
   },
   {
     id: '53',
+    desktop: { driveFileId: '1jqrusYw3pUylzrrOjj8NBqXPhaQAA04Y', seconds: 98 },
+    mobile: { driveFileId: '1oUvisaZsmjSqOYh7YauVuV0SrtLMUEeO', seconds: 22 },
     title: 'Attendance setup and reports',
     series: 'HR',
     summary: 'Set the rules, mark the day, read the report.',
@@ -694,6 +749,8 @@ export const TUTORIALS: Tutorial[] = [
   },
   {
     id: '54',
+    desktop: { driveFileId: '15xSng1XWtJF5h51vJHnqtiwJsDw_MnYu', seconds: 144 },
+    mobile: { driveFileId: '1lQag6VvzET1C1rPQSRinaxiAmOnmjQVz', seconds: 21 },
     title: 'Payroll setup',
     series: 'HR',
     summary: 'Pay roles, bonuses and tax bands, set once.',
@@ -705,6 +762,8 @@ export const TUTORIALS: Tutorial[] = [
   },
   {
     id: '55',
+    desktop: { driveFileId: '1LPQhiVLnZ8LWgQPzir3zPJ_sZ5694t63', seconds: 154 },
+    mobile: { driveFileId: '1B7MKhHEHR-JG4P1Y4XPqNI4jdsecA-kv', seconds: 23 },
     title: 'Running payroll',
     series: 'HR',
     summary: 'Generate, check, approve, pay.',
@@ -716,6 +775,8 @@ export const TUTORIALS: Tutorial[] = [
   },
   {
     id: '56',
+    desktop: { driveFileId: '1qR_T9fvVUz0b45Et9anqo_d7KPTO55ed', seconds: 83 },
+    mobile: { driveFileId: '1bfxCPo3gc_M4qvOVFEqeoGnJ34rHnXWW', seconds: 22 },
     title: 'Contractors',
     series: 'HR',
     summary: 'Suppliers paid a monthly fee, through payroll.',
@@ -727,6 +788,8 @@ export const TUTORIALS: Tutorial[] = [
   },
   {
     id: '57',
+    desktop: { driveFileId: '1h4dLF4f3Rl_Bmmm3CIl2mk_29_uYnyoe', seconds: 203 },
+    mobile: { driveFileId: '1xZ0ZGDzDoeGtZsAWmEZtJXdeHfKEQlsM', seconds: 26 },
     title: 'The 10-minute app tour',
     series: 'Admin',
     summary: 'One order from the ad to the cash, and every team that touches it.',
@@ -782,6 +845,8 @@ export const TUTORIALS: Tutorial[] = [
   },
   {
     id: '62',
+    desktop: { driveFileId: '184LM9Y-b2vI4ZyAEaj7Q581lWElCVIH0', seconds: 113 },
+    mobile: { driveFileId: '17UROrfgS6cxB33Pijwtd0QBICHRplEph', seconds: 22 },
     title: 'Order routing rules',
     series: 'Admin',
     summary: 'Which team gets which orders, automatically.',
@@ -793,6 +858,8 @@ export const TUTORIALS: Tutorial[] = [
   },
   {
     id: '63',
+    desktop: { driveFileId: '1NsPXTTifcV-oJAza-R-o9vfGPgvS8jc6', seconds: 94 },
+    mobile: { driveFileId: '1NHHPqLuAKIzLh8ycmlLJglHzeCtly7bV', seconds: 23 },
     title: 'Duplicate rules',
     series: 'Admin',
     summary: 'How repeat orders from the same customer are handled.',
@@ -804,6 +871,7 @@ export const TUTORIALS: Tutorial[] = [
   },
   {
     id: '64',
+    mobile: { driveFileId: '1_zLMfPLplf-15rPBGky7CKai60ca86DL', seconds: 22 },
     title: 'Roles and permissions',
     series: 'Admin',
     summary: 'What each role can see and do.',
@@ -815,6 +883,8 @@ export const TUTORIALS: Tutorial[] = [
   },
   {
     id: '65',
+    desktop: { driveFileId: '1VnV_7cR0Wj7YBkMIcsBAD0Gg2cFf1xTF', seconds: 73 },
+    mobile: { driveFileId: '1zimamGcwzVf3uOApXxmfOgoZJ3lG5H4O', seconds: 22 },
     title: 'Audit log',
     series: 'Admin',
     summary: 'Who did what, and when.',
@@ -826,6 +896,8 @@ export const TUTORIALS: Tutorial[] = [
   },
   {
     id: '66',
+    desktop: { driveFileId: '1yB5bAZSHkIuqbicYm7I69GVzhAvYpIJH', seconds: 115 },
+    mobile: { driveFileId: '1hXzCywpij2Ug_HlIXxexq8Gj63RBBCwM', seconds: 22 },
     title: 'Notifications and broadcasts',
     series: 'Admin',
     summary: 'Messages to staff phones, by hand or on a schedule.',
@@ -838,7 +910,7 @@ export const TUTORIALS: Tutorial[] = [
 ];
 
 /** The shared Drive folder holding every video (set once the folder exists). */
-export const TUTORIALS_DRIVE_FOLDER_URL: string | null = null;
+export const TUTORIALS_DRIVE_FOLDER_URL: string | null = 'https://drive.google.com/drive/folders/12OIXoC8p49c3ZqYa1Rag1aEIJK0cv11t';
 
 export function isPublished(t: Tutorial): boolean {
   return !!(t.desktop?.driveFileId || t.mobile?.driveFileId);
