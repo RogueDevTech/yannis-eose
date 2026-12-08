@@ -58,11 +58,9 @@ export class ExternalOrdersService {
       .where(and(eq(schema.externalApiKeys.keyHash, ExternalOrdersService.hashKey(rawKey)), eq(schema.externalApiKeys.active, true)))
       .limit(1);
     if (!row) return null;
-    void this.db
-      .update(schema.externalApiKeys)
-      .set({ lastUsedAt: new Date() })
-      .where(eq(schema.externalApiKeys.id, row.id))
-      .catch(() => {});
+    void withActor(this.db, { id: SYSTEM_ACTOR_ID }, (tx) =>
+      tx.update(schema.externalApiKeys).set({ lastUsedAt: new Date() }).where(eq(schema.externalApiKeys.id, row.id)),
+    ).catch(() => {});
     return row;
   }
 
