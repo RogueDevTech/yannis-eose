@@ -8368,6 +8368,18 @@ export class OrdersService {
   }
 
   /**
+   * Second check before finance settles a paid-online order: ask Paystack again
+   * that this reference is a successful naira payment of exactly the order total.
+   * Throws PaystackUnavailableError when Paystack cannot answer.
+   */
+  async recheckOnlinePayment(reference: string, totalAmount: string | number | null): Promise<boolean> {
+    if (!this.paystackService.isConfigured()) return false;
+    const verified = await this.paystackService.verifyTransaction(reference);
+    if (!verified || verified.status !== 'success' || verified.currency !== PAYSTACK_CURRENCY) return false;
+    return verified.amount === Math.round(Number(totalAmount ?? 0) * 100);
+  }
+
+  /**
    * A Paystack payment that could not be put on an order. The money is real, so
    * it is logged and finance is told; it is never dropped silently.
    */

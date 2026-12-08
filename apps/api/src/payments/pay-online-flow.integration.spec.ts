@@ -292,4 +292,73 @@ describe.skipIf(SKIP_IF_NO_DB)('Pay online flow', () => {
     expect(await service.completePaymentByReference(`order-${pod.id}`)).toBeNull();
     expect((await row(pod.id!)).ps).toBeNull();
   });
+
+  it('paid online, delivered: waits in Cash Remittances > Paid online, finance confirms, it becomes REMITTED', async () => {
+    const admin = await createTestUser(db as any, { role: 'SUPER_ADMIN' as any });
+    const actor = { id: admin.id, role: 'SUPER_ADMIN', permissions: [], name: 'Finance' } as any;
+    stub.init = { authorizationUrl: 'https://checkout.paystack.test/r', reference: 'r', accessCode: 'a' };
+    const glPosted: string[] = [];
+    const logistics = new LogisticsService(
+      db as any,
+      { enqueueCreateForRole: () => undefined, createForRole: async () => undefined, createForLocation: async () => undefined } as any,
+      service,
+      { postOnlinePaymentSettlement: async (id: string) => { glPosted.push(id); return { posted: true }; } } as any,
+      createFakeCacheService(),
+    );
+
+    // Customer pays, the order goes through delivery.
+    const paid = (await service.create(submit(), null, 'edge-form')).id!;
+    stub.verify = { status: 'success', amount: 4_500_000, currency: 'NGN', reference: `order-${paid}` };
+    await service.completePaymentByReference(`order-${paid}`);
+    // A second paid order whose total was changed after payment (45,000 -> 50,000).
+    const edited = (await service.create(submit(), null, 'edge-form')).id!;
+    stub.verify = { status: 'success', amount: 4_500_000, currency: 'NGN', reference: `order-${edited}` };
+    await service.completePaymentByReference(`order-${edited}`);
+    // A third whose payment Paystack cannot confirm right now.
+    const down = (await service.create(submit(), null, 'edge-form')).id!;
+    stub.verify = { status: 'success', amount: 4_500_000, currency: 'NGN', reference: `order-${down}` };
+    await service.completePaymentByReference(`order-${down}`);
+    await db.execute(sql`UPDATE all_orders SET status = 'DELIVERED', delivered_at = now(), servicing_branch_id = ${branchId}
+      WHERE id IN (${paid}, ${edited}, ${down})`);
+    await db.execute(sql`UPDATE all_orders SET total_amount = 50000 WHERE id = ${edited}`);
+    expect((await row(paid)).ps).toBe('PAID');
+
+    // Listed for finance, with the reference.
+    const list = await logistics.listPaidOnlineToConfirm({ page: 1, limit: 500 }, actor, [branchId], null);
+    const listed = list.orders.map((o) => o.id);
+    expect(listed).toEqual(expect.arrayContaining([paid, edited, down]));
+    expect(list.orders.find((o) => o.id === paid)?.paymentReference).toBe(`order-${paid}`);
+
+    // A user without finance rights cannot confirm.
+    await expect(
+      logistics.confirmOnlinePayments({ orderIds: [paid] }, { id: admin.id, role: 'CS_CLOSER', permissions: [] } as any, [branchId], null),
+    ).rejects.toThrow(/cannot confirm/);
+
+    // Finance confirms: the system re-checks Paystack first.
+    stub.verify = { status: 'success', amount: 4_500_000, currency: 'NGN', reference: 'x' };
+    const first = await logistics.confirmOnlinePayments({ orderIds: [paid, edited] }, actor, [branchId], null);
+    expect(first.confirmed).toBe(1);
+    expect(first.notConfirmed.map((n) => n.reason)).toEqual(['Paystack does not show a payment of this exact amount']);
+    stub.verify = 'down';
+    const second = await logistics.confirmOnlinePayments({ orderIds: [down] }, actor, [branchId], null);
+    expect(second.confirmed).toBe(0);
+    expect(second.notConfirmed[0]?.reason).toMatch(/could not be reached/);
+
+    const status = async (id: string) =>
+      (await db.select({ s: schema.orders.status }).from(schema.orders).where(eq(schema.orders.id, id)))[0]!.s;
+    expect(await status(paid)).toBe('REMITTED');
+    expect((await row(paid)).ps).toBe('PAID');
+    expect(await status(edited)).toBe('DELIVERED');
+    expect(await status(down)).toBe('DELIVERED');
+    expect(glPosted).toEqual([paid]);
+    const remitted = await events(paid, 'ORDER_REMITTED');
+    expect(remitted).toHaveLength(1);
+    expect(remitted[0]!.d).toMatch(/Online payment confirmed by finance/);
+
+    // Confirming again changes nothing; it is no longer listed.
+    stub.verify = { status: 'success', amount: 4_500_000, currency: 'NGN', reference: 'x' };
+    expect((await logistics.confirmOnlinePayments({ orderIds: [paid] }, actor, [branchId], null)).confirmed).toBe(0);
+    const after = await logistics.listPaidOnlineToConfirm({ page: 1, limit: 500 }, actor, [branchId], null);
+    expect(after.orders.map((o) => o.id)).not.toContain(paid);
+  });
 });

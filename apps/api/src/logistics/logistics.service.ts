@@ -1,6 +1,7 @@
 import { Injectable, Inject, forwardRef, Logger, OnModuleInit } from '@nestjs/common';
 import { TRPCError } from '@trpc/server';
 import { PAID_ONLINE } from '../payments/online-payment';
+import { PaystackUnavailableError } from '../payments/paystack.service';
 import {
   eq,
   and,
@@ -4351,6 +4352,192 @@ export class LogisticsService implements OnModuleInit {
       });
     }
     return out;
+  }
+
+  // ─── Paid online (Paystack) orders: finance confirms, then REMITTED ─────────
+  // Owner 2026-12-08: a paid-online order carries no 3PL cash, so it never joins
+  // a cash remittance batch. Once DELIVERED it waits in Cash Remittances >
+  // "Paid online"; finance checks Paystack really received the money (second
+  // factor) and confirms, which moves it to REMITTED. The API re-verifies each
+  // payment with Paystack at confirm time as well.
+
+  private paidOnlineToConfirmConditions(
+    effectiveBranchIds?: string[] | null,
+    effectiveCurrencyCodes?: string[] | null,
+  ): SQL[] {
+    const conditions: SQL[] = [
+      eq(schema.orders.status, 'DELIVERED'),
+      eq(schema.orders.paymentStatus, PAID_ONLINE),
+      isNull(schema.orders.deletedAt),
+      sql`NOT EXISTS (SELECT 1 FROM ${schema.deliveryRemittanceOrders} WHERE ${schema.deliveryRemittanceOrders.orderId} = ${schema.orders.id})`,
+    ];
+    if (effectiveBranchIds && effectiveBranchIds.length > 0) {
+      conditions.push(inArray(schema.orders.servicingBranchId, effectiveBranchIds));
+    }
+    const cCond = countryScopeCondition(schema.orders.currencyCode, effectiveCurrencyCodes);
+    if (cCond) conditions.push(cCond);
+    return conditions;
+  }
+
+  private assertCanSettlePaidOnline(actor: SessionUser, mode: 'read' | 'write'): void {
+    const ok =
+      isAdminLevel(actor) ||
+      hasFinanceWriteAccess(actor) ||
+      this.actorHasAnyPermission(actor, 'finance.cashRemittance.markReceived') ||
+      (mode === 'read' && (hasFinanceAccess(actor) || this.actorHasAnyPermission(actor, 'finance.read')));
+    if (!ok) {
+      throw new TRPCError({
+        code: 'FORBIDDEN',
+        message: mode === 'read' ? 'You cannot view paid online orders' : 'You cannot confirm online payments',
+      });
+    }
+  }
+
+  async listPaidOnlineToConfirm(
+    input: { search?: string; page: number; limit: number },
+    actor: SessionUser,
+    effectiveBranchIds?: string[] | null,
+    effectiveCurrencyCodes?: string[] | null,
+  ) {
+    this.assertCanSettlePaidOnline(actor, 'read');
+    const conditions = this.paidOnlineToConfirmConditions(effectiveBranchIds, effectiveCurrencyCodes);
+    const term = input.search?.trim();
+    if (term) {
+      const num = parseOrderNumberSearch(term);
+      conditions.push(
+        sql`(${schema.orders.customerName} ILIKE ${'%' + term + '%'} OR ${schema.orders.paymentReference} ILIKE ${'%' + term + '%'}${
+          !Number.isNaN(num) && num > 0 ? sql` OR ${schema.orders.orderNumber} = ${num}` : sql``
+        })`,
+      );
+    }
+    const where = and(...conditions);
+    const loc = alias(schema.logisticsLocations, 'paid_online_loc');
+    const [rows, [totals]] = await Promise.all([
+      this.db
+        .select({
+          id: schema.orders.id,
+          orderNumber: schema.orders.orderNumber,
+          customerName: schema.orders.customerName,
+          totalAmount: schema.orders.totalAmount,
+          currencyCode: schema.orders.currencyCode,
+          deliveredAt: schema.orders.deliveredAt,
+          paymentReference: schema.orders.paymentReference,
+          valueHoldPending: schema.orders.valueHoldPending,
+          locationName: loc.name,
+        })
+        .from(schema.orders)
+        .leftJoin(loc, eq(schema.orders.logisticsLocationId, loc.id))
+        .where(where)
+        .orderBy(asc(schema.orders.deliveredAt))
+        .limit(input.limit)
+        .offset((input.page - 1) * input.limit),
+      this.db
+        .select({
+          count: sql<number>`count(*)::int`,
+          amount: sql<string>`coalesce(sum(${schema.orders.totalAmount}), 0)::text`,
+        })
+        .from(schema.orders)
+        .where(where),
+    ]);
+    return { orders: rows, total: totals?.count ?? 0, totalAmount: totals?.amount ?? '0' };
+  }
+
+  async confirmOnlinePayments(
+    input: { orderIds: string[] },
+    actor: SessionUser,
+    effectiveBranchIds?: string[] | null,
+    effectiveCurrencyCodes?: string[] | null,
+  ): Promise<{ confirmed: number; notConfirmed: Array<{ orderNumber: number | null; reason: string }> }> {
+    this.assertCanSettlePaidOnline(actor, 'write');
+    const candidates = await this.db
+      .select({
+        id: schema.orders.id,
+        orderNumber: schema.orders.orderNumber,
+        totalAmount: schema.orders.totalAmount,
+        paymentReference: schema.orders.paymentReference,
+        valueHoldPending: schema.orders.valueHoldPending,
+      })
+      .from(schema.orders)
+      .where(and(inArray(schema.orders.id, input.orderIds), ...this.paidOnlineToConfirmConditions(effectiveBranchIds, effectiveCurrencyCodes)));
+
+    const notConfirmed: Array<{ orderNumber: number | null; reason: string }> = [];
+    const found = new Set(candidates.map((c) => c.id));
+    for (const id of input.orderIds) {
+      if (!found.has(id)) notConfirmed.push({ orderNumber: null, reason: 'not a delivered, paid online order waiting for confirmation' });
+    }
+
+    // Second check, done by the system before finance's own: Paystack must still
+    // say this reference is a successful payment of exactly the order total.
+    const toSettle: typeof candidates = [];
+    for (const c of candidates) {
+      if (c.valueHoldPending) {
+        notConfirmed.push({ orderNumber: c.orderNumber, reason: 'its price is on hold after a retrack' });
+        continue;
+      }
+      const reference = c.paymentReference ?? `order-${c.id}`;
+      try {
+        if (await this.ordersService.recheckOnlinePayment(reference, c.totalAmount)) toSettle.push(c);
+        else notConfirmed.push({ orderNumber: c.orderNumber, reason: 'Paystack does not show a payment of this exact amount' });
+      } catch (err) {
+        if (!(err instanceof PaystackUnavailableError)) throw err;
+        notConfirmed.push({ orderNumber: c.orderNumber, reason: 'Paystack could not be reached, try again shortly' });
+      }
+    }
+
+    let confirmed: Array<{ id: string; paymentReference: string | null }> = [];
+    if (toSettle.length > 0) {
+      const refById = new Map(toSettle.map((c) => [c.id, c.paymentReference ?? `order-${c.id}`]));
+      confirmed = await withActor(this.db, actor, async (tx) => {
+        const remittedRows = await tx
+          .update(schema.orders)
+          .set({ status: 'REMITTED', updatedAt: new Date() })
+          .where(
+            and(
+              inArray(schema.orders.id, [...refById.keys()]),
+              eq(schema.orders.status, 'DELIVERED'),
+              eq(schema.orders.paymentStatus, PAID_ONLINE),
+              eq(schema.orders.valueHoldPending, false),
+              isNull(schema.orders.deletedAt),
+            ),
+          )
+          .returning({
+            id: schema.orders.id,
+            branchId: schema.orders.branchId,
+            servicingBranchId: schema.orders.servicingBranchId,
+            orderSource: schema.orders.orderSource,
+            isFollowUp: schema.orders.isFollowUp,
+            customerPhoneHash: schema.orders.customerPhoneHash,
+            paymentReference: schema.orders.paymentReference,
+          });
+        if (remittedRows.length > 0) {
+          await tx.insert(schema.orderTimelineEvents).values(
+            remittedRows.map((r) => ({
+              orderId: r.id,
+              eventType: 'ORDER_REMITTED' as const,
+              actorId: actor.id,
+              actorName: actor.name ?? null,
+              description: 'Online payment confirmed by finance (Paystack). Order marked as remitted.',
+              metadata: { paidOnline: true, paymentReference: refById.get(r.id) ?? null },
+              branchId: r.branchId ?? null,
+            })),
+          );
+          await syncRemittedToSourceTables(tx, remittedRows);
+        }
+        return remittedRows.map((r) => ({ id: r.id, paymentReference: r.paymentReference }));
+      });
+    }
+
+    for (const r of confirmed) {
+      await runGlPostWithFinanceAlert(
+        this.notifications,
+        this.logger,
+        'Online payment settlement (Paystack)',
+        r.id,
+        () => this.generalLedger.postOnlinePaymentSettlement(r.id, actor),
+      );
+    }
+    if (confirmed.length > 0) await this.invalidateCeoOverviewCache();
+    return { confirmed: confirmed.length, notConfirmed };
   }
 
   /**
