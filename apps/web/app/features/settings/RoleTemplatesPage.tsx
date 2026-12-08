@@ -58,6 +58,16 @@ function codesFromSelection(selected: Set<string>): string[] {
   return [...selected].sort((a, b) => a.localeCompare(b));
 }
 
+
+/** A template key from its name: 'Team Lead (CS)' -> 'team_lead_cs'. */
+function slugifyTemplateKey(name: string): string {
+  return name
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '_')
+    .replace(/^_+|_+$/g, '')
+    .slice(0, 64);
+}
+
 export function RoleTemplatesPage({
   templates,
   permissions,
@@ -73,6 +83,7 @@ export function RoleTemplatesPage({
   const [viewOpen, setViewOpen] = useState(false);
   const [active, setActive] = useState<RoleTemplateOption | null>(null);
   const [draftKey, setDraftKey] = useState('');
+  const [draftKeyTouched, setDraftKeyTouched] = useState(false);
   const [draftName, setDraftName] = useState('');
   const [draftDesc, setDraftDesc] = useState('');
   const [createSelectedCodes, setCreateSelectedCodes] = useState<Set<string>>(() => new Set());
@@ -124,6 +135,7 @@ export function RoleTemplatesPage({
 
   const openCreate = () => {
     setDraftKey('');
+    setDraftKeyTouched(false);
     setDraftName('');
     setDraftDesc('');
     setCreateSelectedCodes(new Set());
@@ -398,15 +410,23 @@ export function RoleTemplatesPage({
         <ModalFetcherInlineError message={roleTplSurface.errorMatchingIntent('createTemplate')} />
         <div className="min-h-0 flex-1 space-y-4 overflow-y-auto">
           <TextInput
-            label="Key"
-            value={draftKey}
-            onChange={(e) => setDraftKey(e.target.value)}
-            hint="Immutable identifier (slug)."
-          />
-          <TextInput
             label="Name"
             value={draftName}
-            onChange={(e) => setDraftName(e.target.value)}
+            onChange={(e) => {
+              const name = e.target.value;
+              setDraftName(name);
+              // The key follows the name until someone edits it by hand.
+              if (!draftKeyTouched) setDraftKey(slugifyTemplateKey(name));
+            }}
+          />
+          <TextInput
+            label="Key"
+            value={draftKey}
+            onChange={(e) => {
+              setDraftKeyTouched(true);
+              setDraftKey(e.target.value);
+            }}
+            hint="Filled from the name. It cannot be changed later."
           />
           <TextInput
             label="Description"
@@ -417,8 +437,7 @@ export function RoleTemplatesPage({
             <div>
               <p className="text-sm font-medium text-app-fg">Initial permissions (optional)</p>
               <p className="mt-0.5 text-xs text-app-fg-muted">
-                Select from the catalog. Unchecked permissions are not included, same as the API{' '}
-                <span className="font-mono">permissionCodes</span> list.
+                Tick what this template allows. You can change it later.
               </p>
             </div>
             <div className="flex flex-wrap gap-2">
