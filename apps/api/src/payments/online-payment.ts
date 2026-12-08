@@ -85,3 +85,63 @@ export function amountToChargeKobo(
   }
   return totalKobo;
 }
+
+/**
+ * Paystack's charge is paid by the customer (owner 2026-12-08): the customer is
+ * charged the order total plus Paystack's fee, so Paystack settles the full
+ * order total to us. The order total itself never changes.
+ *
+ * Paystack Nigeria local transactions: 1.5% + ₦100, the ₦100 waived under
+ * ₦2,500, the whole fee capped at ₦2,000. Change here if Paystack changes it.
+ * Set PAYSTACK_CUSTOMER_PAYS_FEE=false to charge the order total only (e.g. if
+ * "pass charges to customer" is ever switched on in the Paystack dashboard,
+ * which would otherwise add the fee twice).
+ */
+export const PAYSTACK_FEE = {
+  rate: 0.015,
+  flatKobo: 10_000,
+  flatWaivedBelowKobo: 250_000,
+  capKobo: 200_000,
+} as const;
+
+export function customerPaysPaystackFee(): boolean {
+  return (process.env.PAYSTACK_CUSTOMER_PAYS_FEE ?? 'true').trim().toLowerCase() !== 'false';
+}
+
+/** The fee Paystack keeps from a charge of `chargedKobo` (rounded up, to be safe). */
+export function paystackFeeOnKobo(chargedKobo: number): number {
+  const flat = chargedKobo >= PAYSTACK_FEE.flatWaivedBelowKobo ? PAYSTACK_FEE.flatKobo : 0;
+  return Math.min(Math.ceil(chargedKobo * PAYSTACK_FEE.rate) + flat, PAYSTACK_FEE.capKobo);
+}
+
+/**
+ * What to charge the customer so that, after Paystack's fee, we receive the
+ * full order total. The smallest amount that nets at least `orderKobo`.
+ */
+export function withPaystackFeeKobo(orderKobo: number): number {
+  if (!(orderKobo > 0)) return orderKobo;
+  // Start from the two closed-form candidates (with and without the flat ₦100),
+  // capped, then step up a kobo at a time until the net covers the order.
+  let charged = Math.min(
+    Math.ceil(orderKobo / (1 - PAYSTACK_FEE.rate)),
+    Math.ceil((orderKobo + PAYSTACK_FEE.flatKobo) / (1 - PAYSTACK_FEE.rate)),
+    orderKobo + PAYSTACK_FEE.capKobo,
+  );
+  while (charged - paystackFeeOnKobo(charged) < orderKobo) charged += 1;
+  return charged;
+}
+
+/** The amount a customer is asked to pay online for an order of `orderKobo`. */
+export function onlineChargeKobo(orderKobo: number): number {
+  return customerPaysPaystackFee() ? withPaystackFeeKobo(orderKobo) : orderKobo;
+}
+
+/**
+ * Does a Paystack payment of `paidKobo` pay for an order of `orderKobo`?
+ * Accepts the order total alone (payments started before the fee was passed
+ * on, or with the fee switched off) or the order total plus the fee.
+ */
+export function paysOrderTotal(paidKobo: number, orderKobo: number): boolean {
+  if (!(orderKobo > 0)) return false;
+  return paidKobo === orderKobo || paidKobo === withPaystackFeeKobo(orderKobo);
+}

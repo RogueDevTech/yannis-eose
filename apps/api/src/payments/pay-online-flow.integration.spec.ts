@@ -21,6 +21,7 @@ import { createFakeCacheService } from '../test/fake-cache';
 import { OrdersService } from '../orders/orders.service';
 import { LogisticsService } from '../logistics/logistics.service';
 import { PaystackUnavailableError } from './paystack.service';
+import { withPaystackFeeKobo } from './online-payment';
 
 const SKIP_IF_NO_DB = !process.env['TEST_DATABASE_URL'] && !process.env['DATABASE_URL'];
 
@@ -47,6 +48,7 @@ const memRedis = () => {
 
 type PaystackStub = {
   initCalls: number;
+  lastAmountKobo?: number;
   init: null | { authorizationUrl: string; reference: string; accessCode: string };
   verify: null | 'down' | { status: 'success' | 'failed'; amount: number; currency: string; reference: string };
 };
@@ -56,8 +58,9 @@ describe.skipIf(SKIP_IF_NO_DB)('Pay online flow', () => {
   const stub: PaystackStub = { initCalls: 0, init: null, verify: null };
   const paystack = {
     isConfigured: () => true,
-    initializeTransaction: async (p: { reference?: string }) => {
+    initializeTransaction: async (p: { reference?: string; amountInKobo?: number }) => {
       stub.initCalls++;
+      stub.lastAmountKobo = p.amountInKobo;
       return stub.init ? { ...stub.init, reference: p.reference ?? stub.init.reference } : null;
     },
     verifyTransaction: async () => {
@@ -128,6 +131,28 @@ describe.skipIf(SKIP_IF_NO_DB)('Pay online flow', () => {
     expect(res.id).toBeTruthy();
     expect(res.authorizationUrl).toBe('https://checkout.paystack.test/x');
     expect(await row(res.id!)).toEqual({ pm: 'PAY_ONLINE', ps: 'PENDING', ref: `order-${res.id}` });
+    // The customer is charged the order total plus Paystack's fee (₦45,000 -> ₦45,786.81).
+    expect(stub.lastAmountKobo).toBe(withPaystackFeeKobo(4_500_000));
+    expect(stub.lastAmountKobo).toBe(4_578_681);
+  });
+
+  it('a payment of total + fee marks the order paid; the order total is unchanged and the fee is recorded', async () => {
+    stub.init = { authorizationUrl: 'https://checkout.paystack.test/f', reference: 'r', accessCode: 'a' };
+    const { id } = await service.create(submit(), null, 'edge-form');
+    stub.verify = { status: 'success', amount: 4_578_681, currency: 'NGN', reference: `order-${id}` };
+    await service.completePaymentByReference(`order-${id}`);
+    expect((await row(id!)).ps).toBe('PAID');
+    const [o] = await db.select({ t: schema.orders.totalAmount }).from(schema.orders).where(eq(schema.orders.id, id!));
+    expect(Number(o!.t)).toBe(45_000);
+    await settle();
+    const ev = await db
+      .select({ m: schema.orderTimelineEvents.metadata })
+      .from(schema.orderTimelineEvents)
+      .where(and(eq(schema.orderTimelineEvents.orderId, id!), eq(schema.orderTimelineEvents.eventType, 'PAYMENT_RECEIVED')));
+    expect(ev).toHaveLength(1);
+    expect((ev[0]!.m as Record<string, unknown>).customerFeeKobo).toBe(78_681);
+    // Finance's second check accepts total + fee too.
+    expect(await service.recheckOnlinePayment(`order-${id}`, '45000')).toBe(true);
   });
 
   it('Paystack refuses: the order still exists, as Pay on delivery, and says why', async () => {
