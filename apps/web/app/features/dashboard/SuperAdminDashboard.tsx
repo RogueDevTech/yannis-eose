@@ -871,7 +871,7 @@ export function SuperAdminDashboard({ data, userName, filters }: SuperAdminDashb
             {
               label: 'Ad Spend',
               value: fmt(marketingSafe.approvedSpend),
-              valueClassName: 'text-danger-600 dark:text-danger-400',
+              valueClassName: marketingSafe.approvedSpend > 0 ? 'text-danger-600 dark:text-danger-400' : 'text-app-fg',
               title:
                 marketingSafe.pendingSpend > 0
                   ? `Approved ad spend (basis for CPA/ROAS). Pending unapproved: ${fmt(marketingSafe.pendingSpend)}`
@@ -896,8 +896,9 @@ export function SuperAdminDashboard({ data, userName, filters }: SuperAdminDashb
             },
             {
               label: 'Cost Per Acquisition',
-              value: fmt(marketingSafe.cpa),
-              valueClassName: cpaColorClass(marketingSafe.cpa),
+              // No approved spend: there is no cost per order to show.
+              value: marketingSafe.approvedSpend > 0 ? fmt(marketingSafe.cpa) : '-',
+              valueClassName: marketingSafe.approvedSpend > 0 ? cpaColorClass(marketingSafe.cpa) : 'text-app-fg-muted',
               title: 'Ad spend ÷ total orders',
               to: '/admin/marketing/expenses',
             },

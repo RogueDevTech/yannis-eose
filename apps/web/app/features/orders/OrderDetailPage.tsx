@@ -1854,7 +1854,7 @@ export function OrderDetailPage({
           )}
           {/* Logistics viewers get the granular stepper (Agent assigned…), so the badge
               must name the same stage instead of collapsing it to "Confirmed". */}
-          <OrderStatusBadge status={order.status} expanded={isLogisticsViewer} />
+          <OrderStatusBadge status={order.status} expanded={isLogisticsViewer} showRemitted={viewerSeesCashRemittanceStep} />
           <OverdueAllocationBadge status={order.status} allocatedAt={order.allocatedAt} reservationReleasedAt={order.reservationReleasedAt} />
         </div>
       </div>
@@ -1870,8 +1870,6 @@ export function OrderDetailPage({
           className="inline-flex items-center gap-2 rounded-md border border-app-border bg-app-elevated px-3 py-1.5 text-xs font-medium text-app-fg-muted hover:text-app-fg hover:border-brand-300 dark:hover:border-brand-700 transition-colors w-fit"
         >
           <span className="text-app-fg-muted">Cash remittance:</span>
-          <span className="font-mono">{order.remittanceId.slice(0, 8)}…</span>
-          <span className="text-app-fg-muted">·</span>
           <span>
             {order.remittanceStatus === 'RECEIVED'
               ? 'Settled'
