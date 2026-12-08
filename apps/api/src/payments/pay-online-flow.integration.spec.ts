@@ -238,7 +238,7 @@ describe.skipIf(SKIP_IF_NO_DB)('Pay online flow', () => {
 
     stub.init = null;
     const noLink = await service.preparePaystackOrder(submit() as any, null);
-    expect(noLink.authorizationUrl).toMatch(/\/payment\/thank-you\?status=received&orderId=/);
+    expect(noLink.authorizationUrl).toMatch(/\/payment\/thank-you\?status=received&order=[A-Z0-9]+-\d+$/);
   });
 
   it('finance refunds a paid order; anything not paid cannot be refunded', async () => {
@@ -255,6 +255,16 @@ describe.skipIf(SKIP_IF_NO_DB)('Pay online flow', () => {
     expect(await events(id!, 'PAYMENT_REFUNDED')).toHaveLength(1);
     const closer = await createTestUser(db as any, { role: 'CS_CLOSER' as any });
     await expect(service.refundOnlinePayment(id!, { id: closer.id, role: 'CS_CLOSER', permissions: [] } as any)).rejects.toThrow(/Only Finance/);
+
+    // Once delivered or remitted, the refund button is refused: it goes through a return.
+    for (const status of ['DELIVERED', 'REMITTED'] as const) {
+      const { id: later } = await service.create(submit(), null, 'edge-form');
+      stub.verify = { status: 'success', amount: 4_500_000, currency: 'NGN', reference: `order-${later}` };
+      await service.completePaymentByReference(`order-${later}`);
+      await db.execute(sql`UPDATE all_orders SET status = ${status} WHERE id = ${later}`);
+      await expect(service.refundOnlinePayment(later!, actor)).rejects.toThrow(/already delivered/);
+      expect((await row(later!)).ps).toBe('PAID');
+    }
   });
 
   it('Paystack briefly down: completion throws (so the webhook is retried), nothing is marked', async () => {
@@ -306,6 +316,10 @@ describe.skipIf(SKIP_IF_NO_DB)('Pay online flow', () => {
       createFakeCacheService(),
     );
 
+    const strip = async () =>
+      (await logistics.listDeliveryRemittances({ page: 1, limit: 1, summaryOnly: true } as any, actor, null, [branchId], null)).summary as unknown as Record<string, string>;
+    const stripStart = await strip();
+
     // Customer pays, the order goes through delivery.
     const paid = (await service.create(submit(), null, 'edge-form')).id!;
     stub.verify = { status: 'success', amount: 4_500_000, currency: 'NGN', reference: `order-${paid}` };
@@ -322,6 +336,13 @@ describe.skipIf(SKIP_IF_NO_DB)('Pay online flow', () => {
       WHERE id IN (${paid}, ${edited}, ${down})`);
     await db.execute(sql`UPDATE all_orders SET total_amount = 50000 WHERE id = ${edited}`);
     expect((await row(paid)).ps).toBe('PAID');
+
+    // The Cash Remittances strip counts them in their own "Paid online" tile,
+    // never as Awaiting, so Total Delivered still adds up: +3 delivered, +3 paid online.
+    const before = await strip();
+    expect(Number(before.deliveredCount) - Number(stripStart.deliveredCount)).toBe(3);
+    expect(Number(before.paidOnlineToConfirmCount) - Number(stripStart.paidOnlineToConfirmCount)).toBe(3);
+    expect(Number(before.awaitingPeriodCount)).toBe(Number(stripStart.awaitingPeriodCount));
 
     // Listed for finance, with the reference.
     const list = await logistics.listPaidOnlineToConfirm({ page: 1, limit: 500 }, actor, [branchId], null);
@@ -360,5 +381,9 @@ describe.skipIf(SKIP_IF_NO_DB)('Pay online flow', () => {
     expect((await logistics.confirmOnlinePayments({ orderIds: [paid] }, actor, [branchId], null)).confirmed).toBe(0);
     const after = await logistics.listPaidOnlineToConfirm({ page: 1, limit: 500 }, actor, [branchId], null);
     expect(after.orders.map((o) => o.id)).not.toContain(paid);
+    // Moved from the Paid online tile to Remitted.
+    const afterStrip = await strip();
+    expect(Number(afterStrip.paidOnlineToConfirmCount)).toBe(Number(before.paidOnlineToConfirmCount) - 1);
+    expect(Number(afterStrip.remittedOnlyCount)).toBe(Number(before.remittedOnlyCount) + 1);
   });
 });
