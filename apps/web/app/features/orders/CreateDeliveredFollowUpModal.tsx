@@ -40,7 +40,7 @@ export function CreateDeliveredFollowUpModal({
   const [deliveryState, setDeliveryState] = useState('');
   const [customerGender, setCustomerGender] = useState<'male' | 'female' | ''>('');
   const [preferredDeliveryDate, setPreferredDeliveryDate] = useState('');
-  const [paymentMethod, setPaymentMethod] = useState<'PAY_ON_DELIVERY' | 'PAY_ONLINE'>('PAY_ON_DELIVERY');
+  const [paymentMethodChoice, setPaymentMethod] = useState<'PAY_ON_DELIVERY' | 'PAY_ONLINE'>('PAY_ON_DELIVERY');
   const [customerEmail, setCustomerEmail] = useState('');
   const [dismissedError, setDismissedError] = useState(false);
 
@@ -72,6 +72,9 @@ export function CreateDeliveredFollowUpModal({
     // A state from the previous country must not be saved on this one.
     () => setDeliveryState(''),
   );
+  // Pay online is naira only (owner 2026-12-08): any other country is Pay on delivery.
+  const payOnlineAllowed = (currencyCode || 'NGN').toUpperCase() === 'NGN';
+  const paymentMethod = payOnlineAllowed ? paymentMethodChoice : 'PAY_ON_DELIVERY';
   const [validationError, setValidationError] = useState('');
 
   useFetcherToast(fetcher.data, { successMessage: 'Delivered follow-up order created', skipErrorToast: open });
@@ -307,7 +310,8 @@ export function CreateDeliveredFollowUpModal({
                   onChange={(e) => setPaymentMethod(e.target.value as 'PAY_ON_DELIVERY' | 'PAY_ONLINE')}
                   options={[
                     { value: 'PAY_ON_DELIVERY', label: 'Pay on delivery' },
-                    { value: 'PAY_ONLINE', label: 'Pay online' },
+                    // Pay online is naira only (owner 2026-12-08).
+                    ...(payOnlineAllowed ? [{ value: 'PAY_ONLINE' as const, label: 'Pay online' }] : []),
                   ]}
                   wrapperClassName="w-full"
                 />

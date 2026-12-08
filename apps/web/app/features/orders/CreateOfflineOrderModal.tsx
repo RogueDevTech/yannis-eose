@@ -71,7 +71,7 @@ export function CreateOfflineOrderModal({
   const [deliveryState, setDeliveryState] = useState('');
   const [customerGender, setCustomerGender] = useState<'male' | 'female' | ''>('');
   const [preferredDeliveryDate, setPreferredDeliveryDate] = useState('');
-  const [paymentMethod, setPaymentMethod] = useState<'PAY_ON_DELIVERY' | 'PAY_ONLINE'>('PAY_ON_DELIVERY');
+  const [paymentMethodChoice, setPaymentMethod] = useState<'PAY_ON_DELIVERY' | 'PAY_ONLINE'>('PAY_ON_DELIVERY');
   const [customerEmail, setCustomerEmail] = useState('');
   const [offlineOrderCategory, setOfflineOrderCategory] = useState<'website_order' | 'referrals' | ''>('');
   const [dismissedError, setDismissedError] = useState(false);
@@ -108,6 +108,10 @@ export function CreateOfflineOrderModal({
     // A state from the previous country must not be saved on this one.
     () => setDeliveryState(''),
   );
+  // Pay online is naira only (owner 2026-12-08): any other country is always
+  // Pay on delivery, even if Pay online was picked before switching country.
+  const payOnlineAllowed = (currencyCode || 'NGN').toUpperCase() === 'NGN';
+  const paymentMethod = payOnlineAllowed ? paymentMethodChoice : 'PAY_ON_DELIVERY';
 
   useFetcherToast(fetcher.data, { successMessage: 'Offline order created', skipErrorToast: open });
 
@@ -399,7 +403,8 @@ export function CreateOfflineOrderModal({
                 onChange={(e) => setPaymentMethod(e.target.value as 'PAY_ON_DELIVERY' | 'PAY_ONLINE')}
                 options={[
                   { value: 'PAY_ON_DELIVERY', label: 'Pay on delivery' },
-                  { value: 'PAY_ONLINE', label: 'Pay online' },
+                  // Pay online is naira only (owner 2026-12-08).
+                  ...(payOnlineAllowed ? [{ value: 'PAY_ONLINE', label: 'Pay online' }] : []),
                 ]}
               />
             </div>
