@@ -4,8 +4,8 @@
 -- Sheet, and a Sheet script POSTs every row to /api/external/orders.
 --
 -- external_api_keys: one key per integration. Only the sha256 of the key is
---   stored. default_branch_id = the company the key belongs to (product list
---   scope).
+--   stored. default_branch_id NULL = the key works for every company (the
+--   products list returns all of them); set = that company only.
 -- external_order_rows: one row per Sheet row received, keyed by the Sheet's
 --   rowid, so a resend never creates a second order. Points at the order or
 --   cart order it created (both live in all_orders).
@@ -14,7 +14,7 @@ CREATE TABLE IF NOT EXISTS external_api_keys (
   id uuid PRIMARY KEY DEFAULT uuidv7(),
   name text NOT NULL,
   key_hash text NOT NULL UNIQUE,
-  default_branch_id uuid NOT NULL REFERENCES branches(id),
+  default_branch_id uuid REFERENCES branches(id),
   active boolean NOT NULL DEFAULT true,
   last_used_at timestamptz,
   created_at timestamptz NOT NULL DEFAULT now()

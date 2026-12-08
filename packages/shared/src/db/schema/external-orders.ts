@@ -7,15 +7,13 @@ import { branches } from './branches';
 /**
  * External order form intake (migration 0376, owner 2026-12-08).
  * One key per integration (the Google Sheet script). Only the sha256 of the key
- * is stored. `defaultBranchId` sets the company whose products the key can list.
+ * is stored. `defaultBranchId` NULL = every company; set = that company only.
  */
 export const externalApiKeys = pgTable('external_api_keys', {
   id: uuidv7Pk(),
   name: text('name').notNull(),
   keyHash: text('key_hash').notNull().unique(),
-  defaultBranchId: uuid('default_branch_id')
-    .notNull()
-    .references(() => branches.id),
+  defaultBranchId: uuid('default_branch_id').references(() => branches.id),
   active: boolean('active').notNull().default(true),
   lastUsedAt: timestamp('last_used_at', { withTimezone: true }),
   createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),

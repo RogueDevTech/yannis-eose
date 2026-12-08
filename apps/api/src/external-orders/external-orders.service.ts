@@ -68,18 +68,20 @@ export class ExternalOrdersService {
 
   // ── Products list ────────────────────────────────────────────────────
 
-  /** Active products of the key's company with their offers (label, quantity, cost per currency). */
-  async listProducts(defaultBranchId: string) {
-    const groupId = await this.companyOf(defaultBranchId);
-    const products = await this.db.execute(sql`
-      SELECT p.id, p.name FROM products p
+  /** Active products with their offers (label, quantity, cost per currency). All companies when the key has no company. */
+  async listProducts(defaultBranchId: string | null) {
+    const groupId = defaultBranchId ? await this.companyOf(defaultBranchId) : null;
+    const products = (await this.db.execute(sql`
+      SELECT p.id, p.name, g.name AS company FROM products p
+      LEFT JOIN branch_groups g ON g.id = p.group_id
       WHERE p.status = 'ACTIVE' AND ${groupId ? sql`p.group_id = ${groupId}` : sql`true`}
-      ORDER BY p.name
-    `) as unknown as Array<{ id: string; name: string }>;
-    const out: Array<{ product_name: string; offers: Array<{ offer: string; quantity: number; cost: number; prices: Record<string, number> }> }> = [];
+      ORDER BY g.name, p.name
+    `)) as unknown as Array<{ id: string; name: string; company: string | null }>;
+    const out: Array<{ company: string | null; product_name: string; offers: Array<{ offer: string; quantity: number; cost: number; prices: Record<string, number> }> }> = [];
     for (const p of products) {
       const tiers = await this.tiersForProduct(p.id);
       out.push({
+        company: p.company,
         product_name: p.name,
         offers: tiers.map((t) => ({ offer: t.label, quantity: t.quantity, cost: t.prices.NGN ?? Object.values(t.prices)[0] ?? 0, prices: t.prices })),
       });
