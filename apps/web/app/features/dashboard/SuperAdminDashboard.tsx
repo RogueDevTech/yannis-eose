@@ -294,6 +294,7 @@ export function SuperAdminDashboard({ data, userName, filters }: SuperAdminDashb
             ),
             value: (
               <ConvertedRevenue
+                stacked
                 amount={marketingSafe.deliveredRevenue}
                 byCurrency={marketingSafe.deliveredRevenueByCurrency}
                 unconverted={marketingSafe.unconvertedRevenueByCurrency}
