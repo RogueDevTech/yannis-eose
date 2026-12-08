@@ -49,7 +49,3 @@ export async function loader({ request }: LoaderFunctionArgs) {
   const data = res.ok ? res.data?.result?.data : null;
   return json(data ?? EMPTY);
 }
-
-export default function AdminRevenueBySourceRoute() {
-  return null;
-}

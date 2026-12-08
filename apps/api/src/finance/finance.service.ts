@@ -850,14 +850,19 @@ export class FinanceService {
       }
     }
 
+    // Spend logged against a campaign but not a product (the usual case) belongs to
+    // the campaign's product when the campaign sells exactly one. Spend with neither
+    // stays unallocated, as before.
+    const adProduct = sql<string | null>`COALESCE(${schema.adSpendLogs.productId}, CASE WHEN jsonb_array_length(COALESCE(${schema.campaigns.productIds}, '[]'::jsonb)) = 1 THEN (${schema.campaigns.productIds}->>0)::uuid END)`;
     const adRows = await this.db
       .select({
-        productId: schema.adSpendLogs.productId,
+        productId: adProduct,
         total: sum(schema.adSpendLogs.spendAmount),
       })
       .from(schema.adSpendLogs)
+      .leftJoin(schema.campaigns, eq(schema.campaigns.id, schema.adSpendLogs.campaignId))
       .where(adSpendWhere)
-      .groupBy(schema.adSpendLogs.productId);
+      .groupBy(adProduct);
 
     const adByProduct = new Map<string, number>();
     for (const r of adRows) {
