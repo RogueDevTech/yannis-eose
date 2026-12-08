@@ -42,7 +42,7 @@ export function AuditLoadingShell({
   return (
     <div className="space-y-4" aria-busy="true" aria-live="polite">
       <PageHeader
-        title="Audit trail"
+        title="Audit Trail"
         mobileInlineActions
         description="Immutable record of changes across the platform."
         actions={

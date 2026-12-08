@@ -261,7 +261,7 @@ export function RoleTemplatesPage({
   return (
     <div className="space-y-6">
       <PageHeader
-        title="Role Templates"
+        title="Role templates"
         mobileInlineActions
         description="Create and manage permission presets for staff roles."
         actions={
