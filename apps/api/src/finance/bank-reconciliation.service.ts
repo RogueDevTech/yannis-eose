@@ -144,8 +144,13 @@ export class BankReconciliationService {
             debit: schema.glEntries.debit,
             credit: schema.glEntries.credit,
             remarks: schema.glEntries.remarks,
+            journalDescription: schema.journalEntries.description,
           })
           .from(schema.glEntries)
+          .leftJoin(
+            schema.journalEntries,
+            and(eq(schema.glEntries.voucherType, 'JOURNAL_ENTRY'), eq(schema.journalEntries.id, schema.glEntries.voucherId)),
+          )
           .where(
             and(
               eq(schema.glEntries.accountId, input.bankAccountId),
@@ -165,7 +170,7 @@ export class BankReconciliationService {
             .set({
               glEntryId: gl.id,
               glDate: gl.postingDate,
-              glDescription: gl.remarks,
+              glDescription: gl.remarks ?? gl.journalDescription,
               glAmount: sql`${glAmount}::numeric`,
               status: 'MATCHED',
               matchedAt: new Date(),
