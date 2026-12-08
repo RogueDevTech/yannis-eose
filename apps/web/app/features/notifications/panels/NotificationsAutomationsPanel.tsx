@@ -10,6 +10,7 @@ import { ModalFetcherInlineError, useFetcherActionSurface } from '~/hooks/use-fe
 import { useCloseOnFetcherSuccess } from '~/hooks/useCloseOnFetcherSuccess';
 import { FormSelect } from '~/components/ui/form-select';
 import { TextInput } from '~/components/ui/text-input';
+import { UserPicker, type UserResult } from './PushUserPicker';
 import { Textarea } from '~/components/ui/textarea';
 
 export interface AutomationRule {
@@ -94,19 +95,35 @@ function buildCron(preset: RuleFormState['schedulePreset'], time: string): strin
   }
 }
 
+/** Read a saved cron back into the form's preset + time (the reverse of buildCron). */
+export function parseCron(cron: string | null | undefined): { preset: RuleFormState['schedulePreset']; time: string } {
+  const m = /^(\d{1,2}) (\d{1,2}) \* \* (\*|1|1-5)$/.exec((cron ?? '').trim());
+  if (!m) return { preset: 'custom', time: '09:00' };
+  const time = `${(m[2] ?? '9').padStart(2, '0')}:${(m[1] ?? '0').padStart(2, '0')}`;
+  const preset = m[3] === '*' ? 'daily' : m[3] === '1' ? 'monday' : 'weekday';
+  return { preset, time };
+}
+
+const PRESET_WORDS: Record<Exclude<RuleFormState['schedulePreset'], 'custom'>, string> = {
+  daily: 'Every day',
+  monday: 'Every Monday',
+  weekday: 'Every weekday',
+};
+
 function describeCron(rule: AutomationRule): string {
   if (rule.triggerType === 'EVENT_BASED') {
-    return EVENT_OPTIONS.find((e) => e.value === rule.eventTrigger)?.label ?? rule.eventTrigger ?? '—';
+    return EVENT_OPTIONS.find((e) => e.value === rule.eventTrigger)?.label ?? rule.eventTrigger ?? '-';
   }
-  if (!rule.cronExpression) return '—';
-  return `cron: ${rule.cronExpression}`;
+  if (!rule.cronExpression) return '-';
+  const { preset, time } = parseCron(rule.cronExpression);
+  return preset === 'custom' ? `Custom: ${rule.cronExpression}` : `${PRESET_WORDS[preset]} at ${time}`;
 }
 
 function describeTarget(rule: AutomationRule): string {
   if (rule.targetType === 'ALL') return 'Everyone';
   if (rule.targetType === 'ROLE')
-    return ALL_ROLES.find((r) => r.value === rule.targetRole)?.label ?? rule.targetRole ?? '—';
-  return `User: ${rule.targetUserId ?? '—'}`;
+    return ALL_ROLES.find((r) => r.value === rule.targetRole)?.label ?? rule.targetRole ?? '-';
+  return 'One person';
 }
 
 function relativeTime(iso: string | null | undefined): string {
@@ -135,6 +152,7 @@ export function NotificationsAutomationsPanel({ rules }: NotificationsAutomation
   const [modalOpen, setModalOpen] = useState(false);
   const [editingRule, setEditingRule] = useState<AutomationRule | null>(null);
   const [form, setForm] = useState<RuleFormState>(EMPTY_FORM);
+  const [pickedUser, setPickedUser] = useState<UserResult | null>(null);
 
   function openCreate() {
     setEditingRule(null);
@@ -147,8 +165,10 @@ export function NotificationsAutomationsPanel({ rules }: NotificationsAutomation
     setForm({
       name: rule.name,
       triggerType: rule.triggerType,
-      schedulePreset: 'daily',
-      scheduleTime: '09:00',
+      // Open on the rule's real schedule (it used to always show "Every day at 09:00",
+      // and saving would overwrite the schedule).
+      schedulePreset: parseCron(rule.cronExpression).preset,
+      scheduleTime: parseCron(rule.cronExpression).time,
       customCron: rule.cronExpression ?? '0 9 * * *',
       eventTrigger: rule.eventTrigger ?? 'agent_inactive_2h',
       targetType: rule.targetType,
@@ -457,14 +477,22 @@ export function NotificationsAutomationsPanel({ rules }: NotificationsAutomation
                   />
                 )}
                 {form.targetType === 'USER' && (
-                  <TextInput
-                    type="text"
-                    name="targetUserId"
-                    value={form.targetUserId}
-                    onChange={(e) => setField('targetUserId', e.target.value)}
-                    placeholder="User ID"
-                    wrapperClassName="mt-2"
-                  />
+                  <div className="mt-2">
+                    <input type="hidden" name="targetUserId" value={form.targetUserId} />
+                    <UserPicker
+                      value={
+                        pickedUser && pickedUser.id === form.targetUserId
+                          ? pickedUser
+                          : form.targetUserId
+                            ? { id: form.targetUserId, name: 'Current person', email: '', role: '', hasPushSubscription: true }
+                            : null
+                      }
+                      onChange={(u) => {
+                        setPickedUser(u);
+                        setField('targetUserId', u?.id ?? '');
+                      }}
+                    />
+                  </div>
                 )}
               </div>
 
