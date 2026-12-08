@@ -52,7 +52,7 @@ export function CartOrderRoutingPage({ rules, branches, teams = [] }: Props) {
   return (
     <div>
       <PageHeader
-        title="Cart Order Routing"
+        title="Cart order routing"
         description="Configure which branch receives cart orders pulled from abandoned carts."
         backTo="/admin/settings"
         mobileInlineActions
@@ -174,7 +174,7 @@ function RulesTab({
         <CompactTable
           rowKey={(r: RoutingRule) => r.id}
           columns={[
-            { key: 'priority', header: '#', render: (r: RoutingRule) => <span className="text-xs text-gray-500">{r.priority}</span>, className: 'w-12 text-center' },
+            { key: 'priority', header: '#', render: (r: RoutingRule) => <span className="text-xs text-app-fg-muted">{r.priority}</span>, className: 'w-12 text-center' },
             { key: 'name', header: 'Rule Name', render: (r: RoutingRule) => <span className="font-medium text-sm">{r.name}</span> },
             { key: 'source', header: 'Source', render: (r: RoutingRule) => r.sourceBranchName ?? 'All branches' },
             { key: 'target', header: 'Target', render: (r: RoutingRule) => r.targetBranchName ?? 'Form branch' },
