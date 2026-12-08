@@ -14,7 +14,7 @@ import { Button } from '~/components/ui/button';
 import { TextInput } from '~/components/ui/text-input';
 import { Modal } from '~/components/ui/modal';
 import { CompactTable, CompactTableActionButton, type CompactTableColumn } from '~/components/ui/compact-table';
-import { RoleBadge } from '~/components/ui/role-badge';
+import { RoleBadge, formatRoleLabel } from '~/components/ui/role-badge';
 import { StatusBadge } from '~/components/ui/status-badge';
 import type { RoleTemplateOption } from '~/features/users/types';
 import { PermissionCheckboxPicker } from '~/features/settings/PermissionCheckboxPicker';
@@ -58,6 +58,12 @@ function codesFromSelection(selected: Set<string>): string[] {
   return [...selected].sort((a, b) => a.localeCompare(b));
 }
 
+
+
+/** Built-in templates show the role's current name; custom ones their own. */
+function templateDisplayName(t: { kind: string; mappedRole?: string | null; name: string }): string {
+  return t.kind === 'SYSTEM' && t.mappedRole ? formatRoleLabel(t.mappedRole) : t.name;
+}
 
 /** A template key from its name: 'Team Lead (CS)' -> 'team_lead_cs'. */
 function slugifyTemplateKey(name: string): string {
@@ -191,12 +197,14 @@ export function RoleTemplatesPage({
     () =>
       [...optimisticTemplates, ...templates].map((t) => ({
         id: t.id,
-        name: t.name,
+        // Built-in templates show the role's current name (the stored name can be
+        // older, e.g. "CS Closer" for the role now called Sales Closer).
+        name: templateDisplayName(t),
         key: t.key,
         kind: t.kind,
         mappedRole: t.mappedRole ?? '—',
         __tpl: t,
-      })),
+      })).sort((a, b) => a.name.localeCompare(b.name)),
     [templates, optimisticTemplates],
   );
 
@@ -514,7 +522,7 @@ export function RoleTemplatesPage({
         contentClassName="flex max-h-[90vh] flex-col gap-4 bg-app-elevated p-6"
       >
         <h3 className="text-lg font-semibold text-app-fg">
-          {active ? `Edit permissions: ${active.name}` : 'Edit permissions'}
+          {active ? `Edit permissions: ${templateDisplayName(active)}` : 'Edit permissions'}
         </h3>
         <ModalFetcherInlineError message={roleTplSurface.errorMatchingIntent('setTemplatePermissions')} />
         <div className="min-h-0 flex-1 space-y-4 overflow-y-auto">
@@ -620,7 +628,7 @@ export function RoleTemplatesPage({
       >
         <div className="space-y-1">
           <h3 className="text-lg font-semibold text-app-fg">
-            {active ? `Permissions: ${active.name}` : 'Permissions'}
+            {active ? `Permissions: ${templateDisplayName(active)}` : 'Permissions'}
           </h3>
           {active ? (
             <p className="font-mono text-xs text-app-fg-muted break-all">{active.key}</p>
