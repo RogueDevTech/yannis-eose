@@ -1,4 +1,4 @@
-import { uuid, pgTable, text, numeric, jsonb, timestamp, index, integer, date, uniqueIndex } from 'drizzle-orm/pg-core';
+import { uuid, pgTable, text, numeric, jsonb, timestamp, index, integer, bigint, date, uniqueIndex } from 'drizzle-orm/pg-core';
 import { deploymentTypeEnum, fundingStatusEnum, fundingRequestStatusEnum, fundingRefundStatusEnum, fundingAdjustmentDirectionEnum, fundingAdjustmentStatusEnum, mbFundTransferStatusEnum, recordStatusEnum, adSpendStatusEnum, adPlatformEnum, expenseCategoryEnum } from './enums';
 import { uuidv7Pk, temporalColumns, timestampColumns } from './helpers';
 import { users } from './users';
@@ -554,6 +554,44 @@ export const campaignViews = pgTable(
     branchIdx: index('campaign_views_branch_idx').on(table.branchId),
     mbIdx: index('campaign_views_mb_idx').on(table.mediaBuyerId),
     campaignViewedIdx: index('campaign_views_campaign_viewed_idx').on(table.campaignId, table.viewedAt),
+  }),
+);
+
+/**
+ * Table: campaign_view_daily — one row per form per Lagos day, for days whose raw
+ * campaign_views were removed after 30 days (0373, owner 2026-12-08). Filled by
+ * DataRetentionService; Form Analytics adds it to the remaining raw views. A day is
+ * either raw or summarised, never both. Funnel counts are frozen at summary time.
+ * Non-temporal telemetry like campaign_views (no history twin).
+ */
+export const campaignViewDaily = pgTable(
+  'campaign_view_daily',
+  {
+    id: uuidv7Pk(),
+    day: date('day').notNull(),
+    campaignId: uuid('campaign_id')
+      .notNull()
+      .references(() => campaigns.id),
+    mediaBuyerId: uuid('media_buyer_id').references(() => users.id),
+    branchId: uuid('branch_id').references(() => branches.id),
+    /** Raw page loads that day. */
+    views: integer('views').notNull().default(0),
+    /** Distinct sessions that day (a visitor on two days counts on both). */
+    visitors: integer('visitors').notNull().default(0),
+    dwellSumMs: bigint('dwell_sum_ms', { mode: 'number' }).notNull().default(0),
+    dwellCount: integer('dwell_count').notNull().default(0),
+    /** Carts / orders created that day by a session that viewed the form that day. */
+    startedCart: integer('started_cart').notNull().default(0),
+    ordered: integer('ordered').notNull().default(0),
+    confirmed: integer('confirmed').notNull().default(0),
+    delivered: integer('delivered').notNull().default(0),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => ({
+    dayIdx: index('campaign_view_daily_day_idx').on(table.day),
+    campaignDayIdx: index('campaign_view_daily_campaign_day_idx').on(table.campaignId, table.day),
+    mbIdx: index('campaign_view_daily_mb_idx').on(table.mediaBuyerId),
+    branchIdx: index('campaign_view_daily_branch_idx').on(table.branchId),
   }),
 );
 
