@@ -14,6 +14,8 @@ import { Button } from '~/components/ui/button';
 import { TextInput } from '~/components/ui/text-input';
 import { Modal } from '~/components/ui/modal';
 import { CompactTable, CompactTableActionButton, type CompactTableColumn } from '~/components/ui/compact-table';
+import { RoleBadge } from '~/components/ui/role-badge';
+import { StatusBadge } from '~/components/ui/status-badge';
 import type { RoleTemplateOption } from '~/features/users/types';
 import { PermissionCheckboxPicker } from '~/features/settings/PermissionCheckboxPicker';
 import { PermissionCodeDetailPanel } from '~/features/users/PermissionCodeDetailPanel';
@@ -201,9 +203,20 @@ export function RoleTemplatesPage({
           r.name
         ),
     },
-    { key: 'key', header: 'Key', render: (r) => <span className="font-mono text-xs">{r.key}</span> },
-    { key: 'kind', header: 'Kind', render: (r) => r.kind },
-    { key: 'mappedRole', header: 'Mapped role', render: (r) => r.mappedRole },
+    // Internal key: hidden by default (Columns can show it), like other code columns.
+    { key: 'key', header: 'Key', defaultVisible: false, render: (r) => <span className="font-mono text-xs">{r.key}</span> },
+    {
+      key: 'kind',
+      header: 'Kind',
+      render: (r) => (
+        <StatusBadge status={r.kind === 'SYSTEM' ? 'Built-in' : 'Custom'} variant={r.kind === 'SYSTEM' ? 'neutral' : 'info'} />
+      ),
+    },
+    {
+      key: 'mappedRole',
+      header: 'Mapped role',
+      render: (r) => (r.mappedRole && r.mappedRole !== '—' ? <RoleBadge role={r.mappedRole} size="sm" /> : <span className="text-app-fg-muted">-</span>),
+    },
     {
       key: 'actions',
       header: '',
