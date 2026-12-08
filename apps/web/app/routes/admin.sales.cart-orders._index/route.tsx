@@ -11,6 +11,7 @@ import {
   DEFERRED_LOADER_TIMEOUT_MS,
   safeStatus,
   defaultThisMonthRange,
+  parsePerPage,
 } from '~/lib/api.server';
 import { extractApiErrorMessage } from '~/lib/api-error';
 import { OrdersListPage } from '~/features/orders/OrdersListPage';
@@ -35,7 +36,7 @@ export async function loader({ request }: LoaderFunctionArgs) {
 
   const url = new URL(request.url);
   const page = Math.max(1, parseInt(url.searchParams.get('page') || '1', 10));
-  const perPage = Math.min(Math.max(parseInt(url.searchParams.get('perPage') || '50', 10), 10), 100);
+  const perPage = parsePerPage(url.searchParams, { defaultPerPage: 50 }).perPage;
   const statusParam = url.searchParams.get('status') || undefined;
   const search = url.searchParams.get('search') || undefined;
   const csCloserId = url.searchParams.get('csCloserId') || undefined;

@@ -43,7 +43,7 @@ export async function loader({ request }: LoaderFunctionArgs) {
   const page = Math.max(1, parseInt(url.searchParams.get('page') || '1', 10) || 1);
   const { perPage } = parsePerPage(url.searchParams, { defaultPerPage: 20 });
 
-  const input = { status, page, limit: Math.min(perPage, 100), ...(search ? { search } : {}) };
+  const input = { status, page, limit: perPage, ...(search ? { search } : {}) };
   const res = await apiRequest<unknown>(
     `/trpc/marketing.listFundingDisputes?input=${encodeURIComponent(JSON.stringify(input))}`,
     { method: 'GET', cookie },

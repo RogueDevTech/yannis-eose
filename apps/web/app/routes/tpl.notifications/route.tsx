@@ -21,7 +21,7 @@ interface ListResult {
 export async function loader({ request }: LoaderFunctionArgs) {
   const url = new URL(request.url);
   const page = Math.max(1, parseInt(url.searchParams.get('page') ?? '1', 10));
-  // URL-driven page size — clamped to [20, 50, 100]; the `<Pagination>` per-page picker writes `perPage`.
+  // URL-driven page size (default picker list, up to 1000); the `<Pagination>` picker writes `perPage`.
   const { perPage: limit } = parsePerPage(url.searchParams);
   const unreadOnly = url.searchParams.get('unreadOnly') === 'true';
 

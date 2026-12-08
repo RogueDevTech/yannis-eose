@@ -46,6 +46,7 @@ import { formatStatus } from '~/features/shared/order-status';
 import { formatOrderTimestamp } from '~/lib/format-date';
 import type { Order } from '~/features/orders/types';
 import type { Location } from './types';
+import { LOGISTICS_ORDERS_PAGE_SIZE_OPTIONS } from '~/lib/page-size-options';
 
 // Logistics can now see the full funnel (pre-confirmation included) so they can
 // track/chase orders CS hasn't confirmed yet. The pre-confirmation options let
@@ -1151,7 +1152,7 @@ function LogisticsOrdersPageImpl({
             totalPages={totalPages}
             pageParam="page"
             pageSize={limit}
-            pageSizeOptions={[20, 40, 50, 100, 200, 500, 1000]}
+            pageSizeOptions={LOGISTICS_ORDERS_PAGE_SIZE_OPTIONS}
             showWhenSinglePage
           />
         </div>

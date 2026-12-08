@@ -3,7 +3,7 @@ import { Cron } from '@nestjs/schedule';
 import { eq, and, lt, gte, lte, desc, count, inArray, ilike, isNull, sql, type SQL } from 'drizzle-orm';
 import type { PostgresJsDatabase } from 'drizzle-orm/postgres-js';
 import { db as schema } from '@yannis/shared';
-import { SYSTEM_ACTOR_ID, formatOrderCustomerPhoneDisplay } from '@yannis/shared';
+import { SYSTEM_ACTOR_ID, formatOrderCustomerPhoneDisplay, LIST_PAGE_LIMIT_MAX } from '@yannis/shared';
 import { emitCartAbandonedAutomationEvent } from '../automation/automation-hooks';
 import { DRIZZLE } from '../database/database.module';
 import { EventsService } from '../events/events.service';
@@ -671,7 +671,9 @@ export class CartService {
     page: number;
     limit: number;
   }> {
-    const limit = Math.min(Math.max(opts.limit ?? 25, 1), 100);
+    // Up to the picker's 1000: the per-row EXISTS checks are index lookups or hashed
+    // subplans, and Marketing / Sales / Follow-up abandoned tabs offer 200+ sizes.
+    const limit = Math.min(Math.max(opts.limit ?? 25, 1), LIST_PAGE_LIMIT_MAX);
     let page = Math.max(1, Math.floor(opts.page ?? 1));
 
     // Default: only genuinely-open carts (strict) so a cart already recovered

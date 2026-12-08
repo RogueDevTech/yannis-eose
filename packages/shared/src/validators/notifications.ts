@@ -7,7 +7,7 @@ import { z } from 'zod';
 export const listNotificationsSchema = z.object({
   unreadOnly: z.boolean().optional(),
   page: z.number().int().min(1).default(1),
-  limit: z.number().int().min(1).max(50).default(20),
+  limit: z.number().int().min(1).max(1000).default(20),
 });
 
 export type ListNotificationsInput = z.infer<typeof listNotificationsSchema>;

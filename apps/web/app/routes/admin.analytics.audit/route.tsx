@@ -3,6 +3,7 @@ import type { LoaderFunctionArgs, ActionFunctionArgs, MetaFunction } from '@remi
 
 import { Await, useLoaderData } from '@remix-run/react';
 import { apiRequest, getCurrentUser, getSessionCookie, parsePerPage, requireGlobalAuditAccess, safeStatus } from '~/lib/api.server';
+import { AUDIT_LOG_PAGE_SIZE_OPTIONS } from '~/lib/page-size-options';
 import { canonicalPermissionCode } from '~/lib/permission-codes';
 import { isAdminLevel } from '~/lib/rbac';
 import { AuditPage } from '~/features/audit/AuditPage';
@@ -30,7 +31,8 @@ export async function loader({ request }: LoaderFunctionArgs) {
   const endDate = url.searchParams.get('endDate') || '';
   const periodAllTime = url.searchParams.get('period') === 'all_time';
   const page = parseInt(url.searchParams.get('page') || '1', 10);
-  const { perPage: limit, pageSizeOptions } = parsePerPage(url.searchParams, { allowed: [50, 100, 200] });
+  // Same list as the page's picker; `audit.globalLog` caps at 200.
+  const { perPage: limit } = parsePerPage(url.searchParams, { allowed: AUDIT_LOG_PAGE_SIZE_OPTIONS });
 
   const filters = { tableName, actorId, startDate, endDate, periodAllTime, page, limit };
 
