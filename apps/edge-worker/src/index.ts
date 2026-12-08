@@ -962,6 +962,7 @@ function getFormStyles(accentColor: string): string {
     }
     .yannis-form-card .embed-success{padding:1rem .5rem;text-align:center}
     .yannis-form-card .embed-success-icon{width:44px;height:44px;margin:0 auto .75rem;border-radius:9999px;background:#ecfdf5;color:#059669;display:flex;align-items:center;justify-content:center;font-weight:800;font-size:1.125rem;border:1px solid #a7f3d0}
+    .yannis-form-card .embed-success-icon.hidden{display:none}
     .yannis-form-card .embed-success h3{margin:0 0 .375rem;font-size:1.05rem;color:#111827}
     .yannis-form-card .embed-success p{margin:0;color:#4b5563;font-size:.875rem;line-height:1.4}
     .yannis-form-card .embed-success-actions{margin-top:.875rem;display:flex;justify-content:center;gap:.5rem;flex-wrap:wrap}
@@ -1312,7 +1313,7 @@ function getFormScript(
         }
       }
 
-      function showInlineSuccess(message, actionUrl) {
+      function showInlineSuccess(message, actionUrl, title) {
         if (!card || !form) return false;
         var safeMessage = String(message || 'Order received successfully! We will contact you shortly.');
         if (!successPanel) {
@@ -1320,10 +1321,10 @@ function getFormScript(
           successPanel.className = 'embed-success hidden';
           successPanel.innerHTML = [
             '<div class="embed-success-icon">✓</div>',
-            '<h3>Order received</h3>',
+            '<h3 class="embed-success-title">Order received</h3>',
             '<p class="embed-success-message"></p>',
             '<div class="embed-success-actions">',
-            '  <a class="btn hidden" data-role="pay-link" target="_blank" rel="noopener noreferrer">Continue payment</a>',
+            '  <a class="btn hidden" data-role="pay-link" rel="noopener noreferrer">Pay now</a>',
             '  <button type="button" class="btn btn-secondary" data-role="order-another">Order another</button>',
             '</div>',
           ].join('');
@@ -1338,11 +1339,18 @@ function getFormScript(
           }
         }
         var msgEl = successPanel.querySelector('.embed-success-message');
+        var titleEl = successPanel.querySelector('.embed-success-title');
+        var iconEl = successPanel.querySelector('.embed-success-icon');
         var payLink = successPanel.querySelector('[data-role="pay-link"]');
         if (msgEl) msgEl.textContent = safeMessage;
+        if (titleEl) titleEl.textContent = title || 'Order received';
+        // No tick while a payment is still owed: it is not a success yet.
+        if (iconEl) iconEl.classList.toggle('hidden', !!actionUrl);
         if (payLink) {
           if (actionUrl) {
             payLink.href = actionUrl;
+            // Same tab inside the top window, like the automatic redirect.
+            payLink.onclick = function(ev) { ev.preventDefault(); yannisGo(actionUrl); };
             payLink.classList.remove('hidden');
           } else {
             payLink.removeAttribute('href');
@@ -2464,12 +2472,31 @@ function getFormScript(
               return;
             }
             if (authUrl) {
-              // Payment redirect always wins over the campaign-level success URL — the buyer
-              // needs to complete payment before any thank-you page.
-              if (showInlineSuccess('Order created successfully. Continue to secure payment.', authUrl)) {
-                return;
-              }
+              // Pay online (owner 2026-12-08): go straight to Paystack. No "Order
+              // received" / success screen before the customer has paid; the
+              // success page only shows after Paystack confirms the payment.
+              // Payment redirect always wins over the campaign-level success URL.
+              btn.disabled = true;
+              btn.textContent = 'Taking you to payment...';
+              msg.className = 'msg msg-info';
+              msg.textContent = 'Taking you to secure payment...';
               yannisGo(authUrl);
+              // Fallback only if the redirect was blocked (e.g. an embed that
+              // cannot navigate the page): a "Complete your payment" step with a
+              // Pay now button, never a success message.
+              setTimeout(function() {
+                if (document.visibilityState === 'hidden') return;
+                if (!showInlineSuccess('Your order is saved. Pay now to finish, or our team will call you to arrange payment on delivery.', authUrl, 'Complete your payment')) {
+                  msg.className = 'msg msg-info';
+                  msg.innerHTML = '';
+                  var a = document.createElement('a');
+                  a.href = authUrl;
+                  a.textContent = 'Pay now';
+                  a.onclick = function(ev) { ev.preventDefault(); yannisGo(authUrl); };
+                  msg.appendChild(document.createTextNode('Your order is saved. '));
+                  msg.appendChild(a);
+                }
+              }, 4000);
               return;
             }
             // Optional Media Buyer success callback — redirects to their funnel's thank-you page.
