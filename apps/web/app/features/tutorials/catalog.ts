@@ -44,7 +44,7 @@ export const TUTORIALS: Tutorial[] = [
   {
     id: '01',
     desktop: { driveFileId: '1Hr4kiiNgHRtbSK8fRm-1kxQFIhocgtd8', seconds: 123 },
-    mobile: { driveFileId: '18u4FtXHIU7NjKaqB_LRgWp2LiX_ste_K', seconds: 172 },
+    mobile: { driveFileId: '18u4FtXHIU7NjKaqB_LRgWp2LiX_ste_K', seconds: 170 },
     title: 'Signing in and putting Yannis on your phone',
     series: 'Getting started',
     summary: 'How to sign in, what you see first, and how to put Yannis on your phone like an app.',
@@ -60,8 +60,8 @@ export const TUTORIALS: Tutorial[] = [
   },
   {
     id: '02',
-    desktop: { driveFileId: '1BjkfWPpPC-9sVlJOmCw0HkdS01txOFwi', seconds: 219 },
-    mobile: { driveFileId: '1ZCkiiDsdPvMpu2EQUS3Jola_HLzdcn0E', seconds: 160 },
+    desktop: { driveFileId: '1BjkfWPpPC-9sVlJOmCw0HkdS01txOFwi', seconds: 220 },
+    mobile: { driveFileId: '1ZCkiiDsdPvMpu2EQUS3Jola_HLzdcn0E', seconds: 159 },
     title: 'Finding your way around',
     series: 'Getting started',
     summary: 'The menu, search, notifications, and your own profile and settings.',
@@ -79,7 +79,7 @@ export const TUTORIALS: Tutorial[] = [
   {
     id: '03',
     desktop: { driveFileId: '15r5aw_7yfjGFj2EkoaEcWsNOAT9Q5ubK', seconds: 170 },
-    mobile: { driveFileId: '14W6Zcjrujv7rzXR5wHxD9OC5K2eCllyS', seconds: 107 },
+    mobile: { driveFileId: '14W6Zcjrujv7rzXR5wHxD9OC5K2eCllyS', seconds: 94 },
     title: 'Switching branch, company and country',
     series: 'Getting started',
     summary: 'Choose which branches, company and country you are looking at, and what changes when you do.',
@@ -113,7 +113,7 @@ export const TUTORIALS: Tutorial[] = [
   {
     id: '05',
     desktop: { driveFileId: '1W-lDQgNGIpafauN9_ARucEKPCh0jcBNF', seconds: 148 },
-    mobile: { driveFileId: '1ssacGpt6oolVBpTRTOEN30whuf9nrtKZ', seconds: 85 },
+    mobile: { driveFileId: '1ssacGpt6oolVBpTRTOEN30whuf9nrtKZ', seconds: 86 },
     title: 'Asking for permission',
     series: 'Getting started',
     summary: 'Some changes need a manager to say yes. How you ask, how a manager answers, and how you see the answer.',
@@ -130,7 +130,7 @@ export const TUTORIALS: Tutorial[] = [
   {
     id: '06',
     desktop: { driveFileId: '1tiW8rJMm5jAkTnvq8FizXZ63uL0gwrMu', seconds: 170 },
-    mobile: { driveFileId: '177G92fu1dTsKCZSqpTITRUcMO3JIUeSF', seconds: 119 },
+    mobile: { driveFileId: '177G92fu1dTsKCZSqpTITRUcMO3JIUeSF', seconds: 120 },
     title: 'The life of an order',
     series: 'How an order moves',
     summary: 'One order from the moment the customer orders to the moment the cash is in, and who does each step.',
@@ -151,8 +151,8 @@ export const TUTORIALS: Tutorial[] = [
   },
   {
     id: '07',
-    desktop: { driveFileId: '19gJSqgB_Fweq1Vv5Lb9EUCer1jpvoG6g', seconds: 165 },
-    mobile: { driveFileId: '1vXmsRlNcZP8EaWWoyJqprUU8H5L76sVI', seconds: 83 },
+    desktop: { driveFileId: '19gJSqgB_Fweq1Vv5Lb9EUCer1jpvoG6g', seconds: 164 },
+    mobile: { driveFileId: '1vXmsRlNcZP8EaWWoyJqprUU8H5L76sVI', seconds: 84 },
     title: 'Funnel, offline, cart and follow-up orders',
     series: 'How an order moves',
     summary: 'The kinds of order, where each one comes from, and where to find it.',
@@ -176,8 +176,8 @@ export const TUTORIALS: Tutorial[] = [
   },
   {
     id: '08',
-    desktop: { driveFileId: '1B4hfX9EBWDRJdU8bM1aujCJjw1nBZrwR', seconds: 151 },
-    mobile: { driveFileId: '1J_RygzsYHrRd9p6jBCtKx2ZVmEElZonX', seconds: 92 },
+    desktop: { driveFileId: '1B4hfX9EBWDRJdU8bM1aujCJjw1nBZrwR', seconds: 149 },
+    mobile: { driveFileId: '1J_RygzsYHrRd9p6jBCtKx2ZVmEElZonX', seconds: 91 },
     title: 'Orders in other countries',
     series: 'How an order moves',
     summary: 'Every order has a country and a currency. Why the price must match the customer\'s country.',
@@ -197,7 +197,7 @@ export const TUTORIALS: Tutorial[] = [
   {
     id: '09',
     desktop: { driveFileId: '17Dik0nrsIISPIjkNmG0CcXVckm1LUH9V', seconds: 111 },
-    mobile: { driveFileId: '1CRS9EqyYkXQPBUU9ZrlNtOEh-lATACEj', seconds: 66 },
+    mobile: { driveFileId: '1CRS9EqyYkXQPBUU9ZrlNtOEh-lATACEj', seconds: 64 },
     title: 'Your dashboard and your orders',
     series: 'Customer Service',
     summary: 'Where a closer\'s day starts: your numbers, the orders waiting for you, and your ranking.',
@@ -217,7 +217,7 @@ export const TUTORIALS: Tutorial[] = [
   {
     id: '10',
     desktop: { driveFileId: '1ml22w8Exro08I8uQwsyCknVdapE5weHO', seconds: 106 },
-    mobile: { driveFileId: '1w-laoHJVyxjRoYl4mbA4nQ1EvVTj3aZc', seconds: 78 },
+    mobile: { driveFileId: '1w-laoHJVyxjRoYl4mbA4nQ1EvVTj3aZc', seconds: 66 },
     title: 'Calling a customer',
     series: 'Customer Service',
     summary: 'Call from the order, write down what happened, and book a callback when the customer cannot talk.',
@@ -237,7 +237,7 @@ export const TUTORIALS: Tutorial[] = [
   {
     id: '11',
     desktop: { driveFileId: '1KbSNxfx0yQVc3pKUbr163RWy2CvSAZ94', seconds: 122 },
-    mobile: { driveFileId: '1685iFkm2NMbxFoGzYhINqEnlzrj33CDt', seconds: 67 },
+    mobile: { driveFileId: '1685iFkm2NMbxFoGzYhINqEnlzrj33CDt', seconds: 64 },
     title: 'Confirming an order',
     series: 'Customer Service',
     summary: 'What to check with the customer before you confirm, and what to do when the price is flagged.',
@@ -256,7 +256,7 @@ export const TUTORIALS: Tutorial[] = [
   {
     id: '12',
     desktop: { driveFileId: '1x8BqKZkeJPTiBYYB2ooEj29XBw3LMXcB', seconds: 115 },
-    mobile: { driveFileId: '1mNG4ZlwP64OQbkf6b4tKTm9Dt7Y32Lt7', seconds: 58 },
+    mobile: { driveFileId: '1mNG4ZlwP64OQbkf6b4tKTm9Dt7Y32Lt7', seconds: 46 },
     title: 'Changing items or price',
     series: 'Customer Service',
     summary: 'Sell more, take back a request, and when a change needs a Head of CS.',
@@ -276,7 +276,7 @@ export const TUTORIALS: Tutorial[] = [
   {
     id: '13',
     desktop: { driveFileId: '196g7DZLee1kPYbcrZtS9gecij2O2wGCs', seconds: 90 },
-    mobile: { driveFileId: '159R-VBZ8hfO1UcgFaic09NqeNoXOWgpf', seconds: 64 },
+    mobile: { driveFileId: '159R-VBZ8hfO1UcgFaic09NqeNoXOWgpf', seconds: 63 },
     title: 'Rescheduling and editing delivery details',
     series: 'Customer Service',
     summary: 'Fix the address, add delivery notes, and move the delivery day when the customer asks.',
@@ -295,7 +295,7 @@ export const TUTORIALS: Tutorial[] = [
   {
     id: '14',
     desktop: { driveFileId: '1LwIp6w8XUXytj8AbpD39eQpXFi-zehUq', seconds: 95 },
-    mobile: { driveFileId: '16k7iWwk6gN4Te4c5NzfO1ZhXrXFDwTw-', seconds: 63 },
+    mobile: { driveFileId: '16k7iWwk6gN4Te4c5NzfO1ZhXrXFDwTw-', seconds: 61 },
     title: 'Creating an offline order',
     series: 'Customer Service',
     summary: 'A customer calls you, or a happy customer refers a friend: type the order in yourself.',
@@ -327,7 +327,7 @@ export const TUTORIALS: Tutorial[] = [
   {
     id: '16',
     desktop: { driveFileId: '1hXkAZyGKTH7PD4uItyxkP-9rhl3VUPi1', seconds: 99 },
-    mobile: { driveFileId: '1G7DnPNRiU2_1viH3rzQpjTctRanVvuf1', seconds: 48 },
+    mobile: { driveFileId: '1G7DnPNRiU2_1viH3rzQpjTctRanVvuf1', seconds: 49 },
     title: 'Follow-up orders',
     series: 'Customer Service',
     summary: 'A second chance with customers who never confirmed, and repeat orders from delivered customers.',
@@ -342,8 +342,8 @@ export const TUTORIALS: Tutorial[] = [
   },
   {
     id: '17',
-    desktop: { driveFileId: '1CZMnlctu3jjRlNRcxqbH4A-pkpzWEmzs', seconds: 96 },
-    mobile: { driveFileId: '1ceTM_Ziw_eO7nHBz6_9gbM1jXysZVgLN', seconds: 61 },
+    desktop: { driveFileId: '1CZMnlctu3jjRlNRcxqbH4A-pkpzWEmzs', seconds: 98 },
+    mobile: { driveFileId: '1ceTM_Ziw_eO7nHBz6_9gbM1jXysZVgLN', seconds: 52 },
     title: 'Duplicates',
     series: 'Customer Service',
     summary: 'An order flagged as a duplicate: compare it, ask the customer, and name the original.',
@@ -382,7 +382,7 @@ export const TUTORIALS: Tutorial[] = [
   {
     id: '20',
     desktop: { driveFileId: '15lAoXFutEH7uAAFAvNz-pXslzbpU3MVD', seconds: 85 },
-    mobile: { driveFileId: '1b9yQcm4OvpIp2FR3fpS3RmT6aYuVTaTc', seconds: 59 },
+    mobile: { driveFileId: '1b9yQcm4OvpIp2FR3fpS3RmT6aYuVTaTc', seconds: 62 },
     title: 'Approving price and item changes',
     series: 'Customer Service',
     summary: 'What to check before you say yes, and how to say no so the closer knows what to do.',
@@ -408,7 +408,7 @@ export const TUTORIALS: Tutorial[] = [
   {
     id: '22',
     desktop: { driveFileId: '1Lul1GjS_MWYKmIVOPJHwymoXvp9D1wnB', seconds: 87 },
-    mobile: { driveFileId: '1dQ_EokCoUCfg2Ce1_UaUZNe15rEf_6BK', seconds: 39 },
+    mobile: { driveFileId: '1dQ_EokCoUCfg2Ce1_UaUZNe15rEf_6BK', seconds: 38 },
     title: 'Your marketing dashboard',
     series: 'Marketing',
     summary: 'Your orders, ad spend, CPA and true ROAS in one place.',
@@ -460,7 +460,7 @@ export const TUTORIALS: Tutorial[] = [
   {
     id: '26',
     desktop: { driveFileId: '1KzUdm8AwcleXbEJVZlAtCCUFxIA9JsAL', seconds: 92 },
-    mobile: { driveFileId: '1OHI2KFm-EucWxh923ze4NiIb5KuRFf8W', seconds: 37 },
+    mobile: { driveFileId: '1OHI2KFm-EucWxh923ze4NiIb5KuRFf8W', seconds: 35 },
     title: 'Form analytics and failed submits',
     series: 'Marketing',
     summary: 'Who saw your form, who ordered, and who tried but could not.',
@@ -473,7 +473,7 @@ export const TUTORIALS: Tutorial[] = [
   {
     id: '27',
     desktop: { driveFileId: '1-YcanAShWXCkvb9FAFFQSIXEEz3V5XSA', seconds: 88 },
-    mobile: { driveFileId: '1swk-tAtUF1cikNV4Ihp3lz7q5j8zQrAx', seconds: 38 },
+    mobile: { driveFileId: '1swk-tAtUF1cikNV4Ihp3lz7q5j8zQrAx', seconds: 37 },
     title: 'Ad spend and expenses',
     series: 'Marketing',
     summary: 'Log what you spent each day; your Head of Marketing approves it.',
@@ -486,7 +486,7 @@ export const TUTORIALS: Tutorial[] = [
   {
     id: '28',
     desktop: { driveFileId: '1GfMW1wFJx0NX44mL8Zc2Jp4Q4xFuardV', seconds: 105 },
-    mobile: { driveFileId: '13rOR2BbR5kOq6IuQbqqJonAhKR4jBF7T', seconds: 36 },
+    mobile: { driveFileId: '13rOR2BbR5kOq6IuQbqqJonAhKR4jBF7T', seconds: 34 },
     title: 'Funding',
     series: 'Marketing',
     summary: 'How ad money reaches you, and how you confirm or dispute it.',
@@ -525,7 +525,7 @@ export const TUTORIALS: Tutorial[] = [
   {
     id: '32',
     desktop: { driveFileId: '1jmMKVv_QtAIog2BUZf0_WuH0zjrZgG1_', seconds: 99 },
-    mobile: { driveFileId: '1buakdSwmb3tQ_boXA5fH5HO3WBJCZsoB', seconds: 33 },
+    mobile: { driveFileId: '1buakdSwmb3tQ_boXA5fH5HO3WBJCZsoB', seconds: 52 },
     title: 'Receiving a shipment',
     series: 'Stock',
     summary: 'Record what the supplier sent, count it, and post it into stock.',
@@ -537,7 +537,7 @@ export const TUTORIALS: Tutorial[] = [
   },
   {
     id: '33',
-    desktop: { driveFileId: '1uUW7w_yRJHEI1bbFpluXFa3tP5X3MUsS', seconds: 81 },
+    desktop: { driveFileId: '1uUW7w_yRJHEI1bbFpluXFa3tP5X3MUsS', seconds: 84 },
     mobile: { driveFileId: '1QXZ22zjGPebTj50_s2v09xjdnBYh-ULS', seconds: 24 },
     title: 'Transferring stock',
     series: 'Stock',
@@ -550,7 +550,7 @@ export const TUTORIALS: Tutorial[] = [
   },
   {
     id: '34',
-    desktop: { driveFileId: '1f5SDGhx8hFJhDvl-aBNcQ9L1Hac9QUHT', seconds: 103 },
+    desktop: { driveFileId: '1f5SDGhx8hFJhDvl-aBNcQ9L1Hac9QUHT', seconds: 106 },
     mobile: { driveFileId: '1zfkJoI9Z--2LrY9Jfq3XgZv0yniGDBB7', seconds: 39 },
     title: 'Sending an order for delivery',
     series: 'Logistics',
@@ -563,7 +563,7 @@ export const TUTORIALS: Tutorial[] = [
   },
   {
     id: '35',
-    desktop: { driveFileId: '1XqWzFEurUNNDnzT4Dv28b1BdM6ndEMcQ', seconds: 81 },
+    desktop: { driveFileId: '1XqWzFEurUNNDnzT4Dv28b1BdM6ndEMcQ', seconds: 84 },
     mobile: { driveFileId: '1Zh7MXekMXfpVsZyTyZpIxvKen-kJYdU_', seconds: 25 },
     title: 'Logistics partners and their performance',
     series: 'Logistics',
@@ -576,7 +576,7 @@ export const TUTORIALS: Tutorial[] = [
   },
   {
     id: '36',
-    desktop: { driveFileId: '1tgBNdhq5KFsuS03v5Q-KMiykH95X6uwK', seconds: 45 },
+    desktop: { driveFileId: '1tgBNdhq5KFsuS03v5Q-KMiykH95X6uwK', seconds: 48 },
     mobile: { driveFileId: '1KKnwjmBbkZWwal_RVUCE_oTsYYrs2-Is', seconds: 23 },
     title: 'The stock-out report',
     series: 'Logistics',
@@ -589,8 +589,8 @@ export const TUTORIALS: Tutorial[] = [
   },
   {
     id: '37',
-    desktop: { driveFileId: '1cHRemDtqWNqbKaFzefcQpOPNR9wbgEf9', seconds: 121 },
-    mobile: { driveFileId: '1QyWY7R13pu4xDwJW4X6BXVhgBmL3GE6h', seconds: 32 },
+    desktop: { driveFileId: '1cHRemDtqWNqbKaFzefcQpOPNR9wbgEf9', seconds: 127 },
+    mobile: { driveFileId: '1QyWY7R13pu4xDwJW4X6BXVhgBmL3GE6h', seconds: 18 },
     title: '3PL portal: your orders',
     series: 'Logistics',
     summary: 'For delivery partners: dispatch, deliver, or record a return.',
@@ -653,7 +653,7 @@ export const TUTORIALS: Tutorial[] = [
   },
   {
     id: '43',
-    desktop: { driveFileId: '1TWR4TlVLTNJzqow0PAafOr3J9OGdtD_0', seconds: 72 },
+    desktop: { driveFileId: '1TWR4TlVLTNJzqow0PAafOr3J9OGdtD_0', seconds: 73 },
     mobile: { driveFileId: '19-cl_qXANce_EXBBYC9x0LFBSHCwpYCl', seconds: 24 },
     title: 'Expenses',
     series: 'Finance',
@@ -718,7 +718,7 @@ export const TUTORIALS: Tutorial[] = [
   },
   {
     id: '48',
-    desktop: { driveFileId: '1CQ0dWynlSxBcpNfICZ8GL1n1Y4n9dehC', seconds: 137 },
+    desktop: { driveFileId: '1CQ0dWynlSxBcpNfICZ8GL1n1Y4n9dehC', seconds: 217 },
     mobile: { driveFileId: '1-QkotlooB4vij1JGn_VgbUGuayquPYzg', seconds: 23 },
     title: 'Bank reconciliation',
     series: 'Finance',
@@ -836,7 +836,7 @@ export const TUTORIALS: Tutorial[] = [
   {
     id: '57',
     desktop: { driveFileId: '1h4dLF4f3Rl_Bmmm3CIl2mk_29_uYnyoe', seconds: 203 },
-    mobile: { driveFileId: '1xZ0ZGDzDoeGtZsAWmEZtJXdeHfKEQlsM', seconds: 26 },
+    mobile: { driveFileId: '1xZ0ZGDzDoeGtZsAWmEZtJXdeHfKEQlsM', seconds: 27 },
     title: 'The app tour',
     series: 'Admin',
     summary: 'One order from the ad to the cash, and every team that touches it.',
