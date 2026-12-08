@@ -34,7 +34,7 @@ type DbOrTx = PostgresJsDatabase<typeof schema> | Tx;
 
 /** The winning (existing) order returned by the duplicate check. */
 /** Order-form offer/price check outcome (orders.offer_check, migration 0351). */
-type OfferCheckResult = {
+export type OfferCheckResult = {
   code: 'PRICE_NOT_IN_OFFERS' | 'NO_ACTIVE_OFFERS' | 'PRODUCT_NOT_ON_FORM' | 'PRODUCT_MISSING' | 'CHECK_UNAVAILABLE';
   detail: string;
 };
@@ -79,6 +79,7 @@ import { SettingsService } from '../settings/settings.service';
 import { DuplicateRulesService } from '../settings/duplicate-rules.service';
 import {
   UNSUBMITTED_FORM_CAPTURE_SOURCE,
+  EXTERNAL_FORM_CAPTURE_SOURCE,
   FULL_FORM_CART_SQL,
   CONVERT_AFTER_ABANDONED_MINUTES,
   CONVERT_WINDOW_END_MINUTES,
@@ -2728,7 +2729,12 @@ export class OrdersService {
     actorId: string | null,
     orderSource?: 'edge-form' | 'offline' | null,
     /** captureSource: internal marker, see orders.capture_source (migration 0353). */
-    opts?: { isFollowUp?: boolean; captureSource?: typeof UNSUBMITTED_FORM_CAPTURE_SOURCE },
+    opts?: {
+      isFollowUp?: boolean;
+      captureSource?: typeof UNSUBMITTED_FORM_CAPTURE_SOURCE | typeof EXTERNAL_FORM_CAPTURE_SOURCE;
+      /** Price check result computed by the caller (external form intake has no campaign). */
+      offerCheck?: OfferCheckResult | null;
+    },
   ): Promise<{ id?: string; authorizationUrl?: string; duplicateRecorded?: true; alreadySubmitted?: true }> {
     const { cartId, ...orderInput } = input;
     const paymentMethod = orderInput.paymentMethod ?? 'PAY_ON_DELIVERY';
@@ -3149,6 +3155,8 @@ export class OrdersService {
     // CONFIRMED.
     if (orderSource === 'edge-form' && orderInput.campaignId) {
       offerCheck = await this.checkEdgeFormLineItems(orderInput);
+    } else if (opts?.offerCheck) {
+      offerCheck = opts.offerCheck;
     }
     if (fromBackupForm) {
       offerCheck = {
@@ -4851,7 +4859,7 @@ export class OrdersService {
    * Nigerian local format (0XXXXXXXXXX) is normalized to international (234XXXXXXXXXX)
    * so the same physical phone always matches regardless of how the customer typed it.
    */
-  private hashPhone(phone: string): string {
+  hashPhone(phone: string): string {
     // Country-aware canonicalization (shared so edge/API/seed hashes match).
     const digits = normalizePhoneForHash(phone);
     return createHash('sha256').update(`yannis:phone:${digits}`).digest('hex');

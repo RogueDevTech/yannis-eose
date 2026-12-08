@@ -1,0 +1,368 @@
+import { Inject, Injectable } from '@nestjs/common';
+import { createHash } from 'crypto';
+import { and, eq, sql } from 'drizzle-orm';
+import type { PostgresJsDatabase } from 'drizzle-orm/postgres-js';
+import { db as schema, SYSTEM_ACTOR_ID, type CreateOrderInput } from '@yannis/shared';
+import { DRIZZLE } from '../database/database.tokens';
+import { withActor } from '../common/db/with-actor';
+import { OrdersService, type OfferCheckResult } from '../orders/orders.service';
+import { CartOrdersService } from '../cart-orders/cart-orders.service';
+import { EXTERNAL_FORM_CAPTURE_SOURCE } from '../cart-orders/unsubmitted-form';
+import { CacheService } from '../common/cache/cache.service';
+import type { ExternalOrderRow } from './external-order-row.schema';
+
+/**
+ * External order form intake (owner 2026-12-08).
+ *
+ * MBs take orders on an external form; every submit is a Google Sheet row, and
+ * the Sheet script POSTs each row here. Rules:
+ * - A row is identified by its `rowid`: the same rowid never creates a second
+ *   order (resync is safe). Tracked in external_order_rows (0376).
+ * - status "Order" → a normal funnel order (orders.create, edge-form), credited
+ *   to the MB, marked capture_source = EXTERNAL_FORM (internal only).
+ * - status "Cart Abandonment" → a cart order in Cart Orders for CS, credited to
+ *   the MB, with no source cart and no form. When the same customer later
+ *   submits, orders.create closes it as superseded (existing cart rule).
+ * - Never refuses a valid row over price: a cost that is not one of the
+ *   product's offers is created with "Check price" (orders.offer_check).
+ * - An unknown MB email or product is answered 422 so the row stays unsent in
+ *   the Sheet and goes through on resync once fixed (nothing is lost).
+ */
+
+export type IntakeResult =
+  | { http: 200; body: { status: 'created' | 'exists' | 'duplicate'; orderNumber: number | null; type: 'order' | 'cart' } }
+  | { http: 409; body: { status: 'in_progress'; message: string } }
+  | { http: 422; body: { status: 'unknown_mb' | 'unknown_product'; message: string } };
+
+type Tier = { label: string; quantity: number; prices: Record<string, number> };
+
+@Injectable()
+export class ExternalOrdersService {
+  constructor(
+    @Inject(DRIZZLE) private readonly db: PostgresJsDatabase<typeof schema>,
+    private readonly ordersService: OrdersService,
+    private readonly cartOrdersService: CartOrdersService,
+    private readonly cache: CacheService,
+  ) {}
+
+  static hashKey(key: string): string {
+    return createHash('sha256').update(key.trim()).digest('hex');
+  }
+
+  /** The active key row for a raw API key, or null. */
+  async authenticate(rawKey: string | undefined): Promise<typeof schema.externalApiKeys.$inferSelect | null> {
+    if (!rawKey || rawKey.trim().length < 16) return null;
+    const [row] = await this.db
+      .select()
+      .from(schema.externalApiKeys)
+      .where(and(eq(schema.externalApiKeys.keyHash, ExternalOrdersService.hashKey(rawKey)), eq(schema.externalApiKeys.active, true)))
+      .limit(1);
+    if (!row) return null;
+    void this.db
+      .update(schema.externalApiKeys)
+      .set({ lastUsedAt: new Date() })
+      .where(eq(schema.externalApiKeys.id, row.id))
+      .catch(() => {});
+    return row;
+  }
+
+  // ── Products list ────────────────────────────────────────────────────
+
+  /** Active products of the key's company with their offers (label, quantity, cost per currency). */
+  async listProducts(defaultBranchId: string) {
+    const groupId = await this.companyOf(defaultBranchId);
+    const products = await this.db.execute(sql`
+      SELECT p.id, p.name FROM products p
+      WHERE p.status = 'ACTIVE' AND ${groupId ? sql`p.group_id = ${groupId}` : sql`true`}
+      ORDER BY p.name
+    `) as unknown as Array<{ id: string; name: string }>;
+    const out: Array<{ product_name: string; offers: Array<{ offer: string; quantity: number; cost: number; prices: Record<string, number> }> }> = [];
+    for (const p of products) {
+      const tiers = await this.tiersForProduct(p.id);
+      out.push({
+        product_name: p.name,
+        offers: tiers.map((t) => ({ offer: t.label, quantity: t.quantity, cost: t.prices.NGN ?? Object.values(t.prices)[0] ?? 0, prices: t.prices })),
+      });
+    }
+    return out;
+  }
+
+  /**
+   * Offer tiers of a product, same sources as the cart line price
+   * (cart-line-price.ts): offer_group_items, offer_templates, products.offers,
+   * base sale price. Prices keyed by currency (NGN = base price).
+   */
+  private async tiersForProduct(productId: string): Promise<Tier[]> {
+    const rows = await this.db.execute(sql`
+      SELECT 'g:' || ogi.id AS k, ogi.label, ogi.quantity, ogi.price::float8 AS ngn,
+             (SELECT jsonb_object_agg(gp.currency_code, gp.price::float8) FROM offer_group_item_prices gp
+               WHERE gp.offer_group_item_id = ogi.id AND gp.price > 0) AS local
+      FROM offer_group_items ogi JOIN offer_groups og ON og.id = ogi.offer_group_id
+      WHERE ogi.product_id = ${productId} AND ogi.status = 'ACTIVE' AND og.status = 'ACTIVE'
+      UNION ALL
+      SELECT 't:' || ot.id, ot.name, ot.quantity, ot.price::float8,
+             (SELECT jsonb_object_agg(tp.currency_code, tp.price::float8) FROM offer_template_prices tp
+               WHERE tp.offer_template_id = ot.id AND tp.price > 0)
+      FROM offer_templates ot
+      WHERE ot.product_id = ${productId} AND ot.status = 'ACTIVE'
+    `) as unknown as Array<{ k: string; label: string; quantity: number | null; ngn: number; local: Record<string, number> | null }>;
+
+    let tiers: Tier[] = rows.map((r) => ({
+      label: r.label.trim(),
+      quantity: r.quantity && r.quantity >= 1 ? r.quantity : 1,
+      prices: { ...(r.local ?? {}), ...(r.ngn > 0 ? { NGN: r.ngn } : {}) },
+    }));
+    if (tiers.length === 0) {
+      const [p] = await this.db
+        .select({ offers: schema.products.offers, base: schema.products.baseSalePrice })
+        .from(schema.products)
+        .where(eq(schema.products.id, productId))
+        .limit(1);
+      const embedded = (p?.offers ?? []) as Array<{ label?: string; qty?: number; price?: string | number }>;
+      tiers = Array.isArray(embedded)
+        ? embedded
+            .filter((o) => Number(o.price) > 0)
+            .map((o) => ({ label: String(o.label ?? 'Offer').trim(), quantity: o.qty && o.qty >= 1 ? o.qty : 1, prices: { NGN: Number(o.price) } }))
+        : [];
+      if (tiers.length === 0 && p && Number(p.base) > 0) tiers = [{ label: 'Standard', quantity: 1, prices: { NGN: Number(p.base) } }];
+    }
+    // Same label + quantity + price listed by two sources: keep one.
+    const seen = new Set<string>();
+    return tiers.filter((t) => {
+      const key = `${t.label}|${t.quantity}|${JSON.stringify(t.prices)}`;
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+  }
+
+  // ── Intake ───────────────────────────────────────────────────────────
+
+  async intake(apiKey: typeof schema.externalApiKeys.$inferSelect, row: ExternalOrderRow): Promise<IntakeResult> {
+    const kind: 'ORDER' | 'CART' = row.isCart ? 'CART' : 'ORDER';
+    const type = kind === 'CART' ? 'cart' : 'order';
+
+    // Resend of a row we already have → same answer, nothing changes.
+    const existing = await this.findRow(apiKey.id, row.rowid);
+    if (existing) return this.answerExisting(existing, type);
+
+    // Resolve before claiming the rowid, so a 422 leaves nothing behind.
+    const mb = await this.resolveMediaBuyer(row.mbid);
+    if (!mb) {
+      return { http: 422, body: { status: 'unknown_mb', message: `No active CRM user matches mbid "${row.mbid}". It must start with the MB's CRM login email.` } };
+    }
+    const product = await this.resolveProduct(row.productName, mb.groupId);
+    if (!product) {
+      return { http: 422, body: { status: 'unknown_product', message: `No active product named "${row.productName}" in this MB's company. Use a name from GET /api/external/products.` } };
+    }
+
+    // Claim the rowid. A concurrent request for the same row gets 409 and retries.
+    const claimed = (await this.db.execute(sql`
+      INSERT INTO external_order_rows (api_key_id, row_id, kind, media_buyer_id)
+      VALUES (${apiKey.id}, ${row.rowid}, ${kind}, ${mb.id})
+      ON CONFLICT ON CONSTRAINT external_order_rows_key_row_uidx DO NOTHING
+      RETURNING id
+    `)) as unknown as Array<{ id: string }>;
+    const ledgerId = claimed[0]?.id;
+    if (!ledgerId) {
+      const again = await this.findRow(apiKey.id, row.rowid);
+      return again ? this.answerExisting(again, type) : { http: 409, body: { status: 'in_progress', message: 'This row is being processed. Retry shortly.' } };
+    }
+
+    try {
+      const tiers = await this.tiersForProduct(product.id);
+      const currency = row.currency;
+      const tier = tiers.find((t) => t.quantity === row.quantity && Math.abs((t.prices[currency] ?? -1) - row.cost) < 0.02) ?? null;
+      const flags: string[] = tier ? [] : ['CHECK_PRICE'];
+      const offerLabel = tier?.label ?? (row.unit ? `${row.quantity} ${row.unit}` : undefined);
+
+      let result: { orderId: string | null; duplicate: boolean };
+      if (kind === 'ORDER') {
+        const offerCheck: OfferCheckResult | null = tier
+          ? null
+          : {
+              code: 'PRICE_NOT_IN_OFFERS',
+              detail: `External form: x${row.quantity} at ${row.cost} ${currency}. Active offers: ${
+                tiers.slice(0, 6).map((t) => `"${t.label}" x${t.quantity} at ${t.prices[currency] ?? '-'}`).join('; ') || 'none'
+              }.`,
+            };
+        result = await this.createOrder(row, mb.id, product.id, offerLabel, currency, offerCheck);
+      } else {
+        result = await this.createCartOrder(row, mb.id, mb.branchId, product.id, offerLabel, currency);
+      }
+
+      const orderNumber = result.orderId ? await this.orderNumberOf(result.orderId) : null;
+      await this.db.execute(sql`
+        UPDATE external_order_rows
+        SET result = ${result.duplicate ? 'DUPLICATE' : 'CREATED'}, order_id = ${result.orderId},
+            order_number = ${orderNumber}, flags = ${sql.raw(`ARRAY[${flags.map((f) => `'${f}'`).join(',')}]::text[]`)}
+        WHERE id = ${ledgerId}
+      `);
+      await this.cache.delPattern('cache:orders:aggregates:*').catch(() => {});
+      return { http: 200, body: { status: result.duplicate ? 'duplicate' : 'created', orderNumber, type } };
+    } catch (err) {
+      // Free the rowid so the Sheet's next resend retries cleanly.
+      await this.db.execute(sql`DELETE FROM external_order_rows WHERE id = ${ledgerId}`).catch(() => {});
+      throw err;
+    }
+  }
+
+  private async createOrder(
+    row: ExternalOrderRow,
+    mediaBuyerId: string,
+    productId: string,
+    offerLabel: string | undefined,
+    currency: string,
+    offerCheck: OfferCheckResult | null,
+  ): Promise<{ orderId: string | null; duplicate: boolean }> {
+    const input: CreateOrderInput = {
+      mediaBuyerId,
+      customerName: row.name,
+      customerPhoneHash: this.ordersService.hashPhone(row.phone),
+      customerPhone: row.phone,
+      customerAddress: row.address,
+      deliveryAddress: row.address,
+      deliveryState: row.state || undefined,
+      deliveryNotes: row.laterDetails || undefined,
+      customerGender: row.gender || undefined,
+      preferredDeliveryDate: row.deliveryTime || undefined,
+      customerEmail: row.email || undefined,
+      paymentMethod: 'PAY_ON_DELIVERY',
+      items: [{ productId, quantity: row.quantity, unitPrice: row.cost, offerLabel }],
+      totalAmount: row.cost,
+      currencyCode: currency,
+    } as CreateOrderInput;
+    const res = await this.ordersService.create(input, null, 'edge-form', {
+      captureSource: EXTERNAL_FORM_CAPTURE_SOURCE,
+      offerCheck,
+    });
+    if (res.duplicateRecorded) return { orderId: null, duplicate: true };
+    return { orderId: res.id ?? null, duplicate: !!res.alreadySubmitted };
+  }
+
+  /**
+   * Cart order with no source cart and no form, credited to the MB. Skipped as
+   * a duplicate when the same phone already has a live order or cart order for
+   * this product in the last 24 hours.
+   */
+  private async createCartOrder(
+    row: ExternalOrderRow,
+    mediaBuyerId: string,
+    mbBranchId: string | null,
+    productId: string,
+    offerLabel: string | undefined,
+    currency: string,
+  ): Promise<{ orderId: string | null; duplicate: boolean }> {
+    const phoneHash = this.ordersService.hashPhone(row.phone);
+    const tail = row.phone.replace(/\D/g, '').slice(-9);
+    const [dupe] = (await this.db.execute(sql`
+      SELECT o.id FROM all_orders o JOIN order_items oi ON oi.order_id = o.id
+      WHERE oi.product_id = ${productId}
+        AND o.deleted_at IS NULL AND o.status NOT IN ('DELETED', 'CANCELLED')
+        AND o.created_at >= now() - interval '24 hours'
+        AND (o.customer_phone_hash = ${phoneHash}
+             OR (length(${tail}) = 9 AND right(regexp_replace(coalesce(o.customer_phone, ''), '\\D', '', 'g'), 9) = ${tail}))
+      ORDER BY o.created_at DESC LIMIT 1
+    `)) as unknown as Array<{ id: string }>;
+    if (dupe) return { orderId: dupe.id, duplicate: true };
+
+    const routing = mbBranchId ? await this.cartOrdersService.resolveRoutingBranch(mbBranchId, currency) : null;
+    const servicingBranchId = routing?.branchId ?? mbBranchId;
+    const orderId = await withActor(this.db, { id: SYSTEM_ACTOR_ID }, async (tx) => {
+      const [created] = (await tx.execute(sql`
+        INSERT INTO cart_orders (
+          id, media_buyer_id, status, customer_name, customer_phone_hash, customer_phone,
+          customer_address, delivery_address, total_amount, delivery_notes, delivery_state,
+          customer_gender, preferred_delivery_date, payment_method, customer_email,
+          order_source, branch_id, servicing_branch_id, routing_rule_id, routing_team_id, currency_code
+        ) VALUES (
+          uuidv7(), ${mediaBuyerId}, 'UNPROCESSED', ${row.name}, ${phoneHash}, ${row.phone},
+          ${row.address}, ${row.address}, ${row.cost}::numeric, ${row.laterDetails || null}, ${row.state || null},
+          ${row.gender || null}, ${row.deliveryTime || null}, 'PAY_ON_DELIVERY', ${row.email || null},
+          'online', ${mbBranchId}, ${servicingBranchId}, ${routing?.ruleId ?? null}, ${routing?.teamId ?? null}, ${currency}
+        )
+        RETURNING id
+      `)) as unknown as Array<{ id: string }>;
+      const id = created!.id;
+      await tx.execute(sql`
+        INSERT INTO cart_order_items (id, cart_order_id, product_id, quantity, unit_price, offer_label)
+        VALUES (uuidv7(), ${id}, ${productId}, ${row.quantity}, ${row.cost}::numeric, ${offerLabel ?? null})
+      `);
+      await tx.execute(sql`
+        INSERT INTO cart_order_timeline_events (id, cart_order_id, event_type, actor_name, description, metadata, branch_id)
+        VALUES (uuidv7(), ${id}, 'ORDER_RECEIVED', 'System', 'Cart order received from an external form.',
+                ${JSON.stringify({ source: EXTERNAL_FORM_CAPTURE_SOURCE, rowId: row.rowid })}::jsonb, ${servicingBranchId})
+      `);
+      return id;
+    });
+    return { orderId, duplicate: false };
+  }
+
+  // ── Lookups ──────────────────────────────────────────────────────────
+
+  private async findRow(apiKeyId: string, rowId: string) {
+    const [r] = await this.db
+      .select()
+      .from(schema.externalOrderRows)
+      .where(and(eq(schema.externalOrderRows.apiKeyId, apiKeyId), eq(schema.externalOrderRows.rowId, rowId)))
+      .limit(1);
+    return r ?? null;
+  }
+
+  private answerExisting(r: typeof schema.externalOrderRows.$inferSelect, fallbackType: 'order' | 'cart'): IntakeResult {
+    if (r.result === 'PROCESSING') return { http: 409, body: { status: 'in_progress', message: 'This row is being processed. Retry shortly.' } };
+    return { http: 200, body: { status: 'exists', orderNumber: r.orderNumber ?? null, type: r.kind === 'CART' ? 'cart' : r.kind === 'ORDER' ? 'order' : fallbackType } };
+  }
+
+  /**
+   * `mbid` starts with the MB's CRM email; anything after it is ignored
+   * ("jane@x.com-Product_form"). Tries each "-" cut, longest first, against
+   * active users.
+   */
+  private async resolveMediaBuyer(mbid: string): Promise<{ id: string; branchId: string | null; groupId: string | null } | null> {
+    const raw = mbid.trim().toLowerCase();
+    const parts = raw.split('-');
+    const candidates: string[] = [];
+    for (let i = parts.length; i >= 1; i--) {
+      const c = parts.slice(0, i).join('-').trim();
+      if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(c)) candidates.push(c);
+    }
+    for (const email of candidates) {
+      const [u] = (await this.db.execute(sql`
+        SELECT u.id, ub.branch_id, b.group_id
+        FROM users u
+        LEFT JOIN LATERAL (
+          SELECT branch_id FROM user_branches WHERE user_id = u.id ORDER BY is_primary DESC LIMIT 1
+        ) ub ON true
+        LEFT JOIN branches b ON b.id = ub.branch_id
+        WHERE lower(u.email) = ${email} AND u.status = 'ACTIVE'
+        LIMIT 1
+      `)) as unknown as Array<{ id: string; branch_id: string | null; group_id: string | null }>;
+      if (u) return { id: u.id, branchId: u.branch_id, groupId: u.group_id };
+    }
+    return null;
+  }
+
+  /** Active product by name (case and spacing ignored), in the MB's company when known. */
+  private async resolveProduct(name: string, groupId: string | null): Promise<{ id: string } | null> {
+    const n = name.trim().replace(/\s+/g, ' ').toLowerCase();
+    if (!n) return null;
+    const [p] = (await this.db.execute(sql`
+      SELECT id FROM products
+      WHERE status = 'ACTIVE' AND lower(regexp_replace(trim(name), '\\s+', ' ', 'g')) = ${n}
+        AND ${groupId ? sql`group_id = ${groupId}` : sql`true`}
+      ORDER BY created_at DESC LIMIT 1
+    `)) as unknown as Array<{ id: string }>;
+    return p ?? null;
+  }
+
+  private async companyOf(branchId: string): Promise<string | null> {
+    const [b] = await this.db.select({ groupId: schema.branches.groupId }).from(schema.branches).where(eq(schema.branches.id, branchId)).limit(1);
+    return b?.groupId ?? null;
+  }
+
+  private async orderNumberOf(orderId: string): Promise<number | null> {
+    const [r] = (await this.db.execute(sql`SELECT order_number FROM all_orders WHERE id = ${orderId}`)) as unknown as Array<{ order_number: number | null }>;
+    return r?.order_number ?? null;
+  }
+}

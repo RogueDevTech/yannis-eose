@@ -29,6 +29,7 @@ import { PermissionRequestsModule } from './permission-requests/permission-reque
 import { PaymentsModule } from './payments/payments.module';
 import { OnboardingModule } from './onboarding/onboarding.module';
 import { CartOrdersModule } from './cart-orders/cart-orders.module';
+import { ExternalOrdersModule } from './external-orders/external-orders.module';
 import { UserFilterPreferencesModule } from './user-filter-preferences/user-filter-preferences.module';
 import { AiAssistantModule } from './ai-assistant/ai-assistant.module';
 import { AutomationModule } from './automation/automation.module';
@@ -50,7 +51,7 @@ import { SlackModule } from './common/slack';
     OrdersModule, UsersModule, ProductsModule, InventoryModule,
     LogisticsModule, MarketingModule, FinanceModule, HrModule,
     NotificationsModule, VoipModule, SettingsModule, CartModule,
-    PermissionRequestsModule, PaymentsModule, OnboardingModule, CartOrdersModule,
+    PermissionRequestsModule, PaymentsModule, OnboardingModule, CartOrdersModule, ExternalOrdersModule,
     UserFilterPreferencesModule, AiAssistantModule, AutomationModule,
     SlackModule,
   ],

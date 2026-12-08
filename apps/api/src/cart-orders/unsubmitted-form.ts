@@ -9,6 +9,8 @@
  */
 
 export const UNSUBMITTED_FORM_CAPTURE_SOURCE = 'UNSUBMITTED_FORM' as const;
+/** orders.capture_source for orders from the external order form intake (0376). Internal, never a badge. */
+export const EXTERNAL_FORM_CAPTURE_SOURCE = 'EXTERNAL_FORM' as const;
 
 /**
  * Minutes after the cart was marked ABANDONED before converting. markAbandoned
