@@ -193,7 +193,16 @@ export async function loader({ request }: LoaderFunctionArgs) {
   // the count shows on the tab.
   const paidOnlinePromise = apiRequest<unknown>(
     '/trpc/logistics.listPaidOnlineToConfirm?input=' +
-      encodeURIComponent(JSON.stringify({ page: 1, limit: 500, ...(eligibleQ ? { search: eligibleQ } : {}) })),
+      encodeURIComponent(
+        JSON.stringify({
+          page: 1,
+          limit: 500,
+          dateScope,
+          ...(startDate ? { startDate } : {}),
+          ...(endDate ? { endDate } : {}),
+          ...(eligibleQ ? { search: eligibleQ } : {}),
+        }),
+      ),
     { method: 'GET', cookie },
   );
 

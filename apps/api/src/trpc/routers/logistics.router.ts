@@ -500,6 +500,10 @@ export const logisticsRouter = router({
     .input(
       z.object({
         search: z.string().max(200).optional(),
+        // Same window + date column as the stat strip, so the tab matches its tile.
+        startDate: dateOrDateTimeOptional,
+        endDate: dateOrDateTimeOptional,
+        dateScope: z.enum(['createdAt', 'deliveredAt']).optional(),
         page: z.number().int().min(1).default(1),
         limit: z.number().int().min(1).max(500).default(200),
       }),

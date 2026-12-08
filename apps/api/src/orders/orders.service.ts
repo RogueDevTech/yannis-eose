@@ -5250,7 +5250,8 @@ export class OrdersService {
       return { authorizationUrl: result.authorizationUrl, reference: result.id ? `order-${result.id}` : '' };
     }
     const thankYouBase = process.env.PAYSTACK_CALLBACK_BASE_URL || process.env.APP_URL || 'http://localhost:4003';
-    const thankYou = `${thankYouBase.replace(/\/$/, '')}/payment/thank-you?status=received${result.id ? `&orderId=${encodeURIComponent(result.id)}` : ''}`;
+    const ref = result.id ? await this.customerOrderRef(result.id) : null;
+    const thankYou = `${thankYouBase.replace(/\/$/, '')}/payment/thank-you?status=received${ref ? `&order=${encodeURIComponent(ref)}` : ''}`;
     return { authorizationUrl: thankYou, reference: '' };
   }
 
@@ -8337,6 +8338,7 @@ export class OrdersService {
         paymentStatus: schema.orders.paymentStatus,
         paymentReference: schema.orders.paymentReference,
         branchId: schema.orders.branchId,
+        status: schema.orders.status,
       })
       .from(schema.orders)
       .where(eq(schema.orders.id, orderId))
@@ -8344,6 +8346,15 @@ export class OrdersService {
     if (!order) throw new TRPCError({ code: 'NOT_FOUND', message: 'Order not found' });
     if (order.paymentStatus !== PAID_ONLINE || !order.paymentReference) {
       throw new TRPCError({ code: 'BAD_REQUEST', message: 'Only an order paid online can be refunded.' });
+    }
+    // Refund only before delivery (owner 2026-12-08): a delivered or remitted
+    // order would stay counted as sold / remitted with the money gone. After
+    // delivery a refund goes through the returns process.
+    if (order.status === 'DELIVERED' || order.status === 'REMITTED') {
+      throw new TRPCError({
+        code: 'BAD_REQUEST',
+        message: 'This order was already delivered. Handle the refund through a return, not here.',
+      });
     }
     const refund = await this.paystackService.refundTransaction(order.paymentReference);
     if (!refund.ok) {
@@ -8360,7 +8371,7 @@ export class OrdersService {
       eventType: 'PAYMENT_REFUNDED',
       actorId: actor.id,
       actorName: actor.name ?? null,
-      description: 'Online payment refunded in full through Paystack. The order is unpaid again: collect cash if it is still delivered.',
+      description: 'Online payment refunded in full through Paystack. The order is unpaid again: collect cash if it still goes out.',
       metadata: { paymentReference: order.paymentReference },
       branchId: order.branchId ?? null,
     });
@@ -13866,6 +13877,24 @@ export class OrdersService {
    * keeps the default rather than guessing a company.
    */
   /** resolveOrderPrefix for callers that hold only an order id. */
+  /**
+   * The order number customers see (e.g. YNS-12332, with the company prefix), for
+   * the payment thank-you page. Never the internal id. Null when unknown.
+   */
+  async customerOrderRef(orderId: string): Promise<string | null> {
+    const [row] = await this.db
+      .select({
+        orderNumber: schema.orders.orderNumber,
+        branchId: schema.orders.branchId,
+        servicingBranchId: schema.orders.servicingBranchId,
+      })
+      .from(schema.orders)
+      .where(eq(schema.orders.id, orderId))
+      .limit(1);
+    if (!row?.orderNumber) return null;
+    return formatOrderNumber(row.orderNumber, (await this.resolveOrderPrefix(row)) ?? undefined);
+  }
+
   private async resolveOrderPrefixByOrderId(orderId: string): Promise<string | null> {
     const [row] = await this.db
       .select({

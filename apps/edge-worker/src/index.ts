@@ -2207,7 +2207,7 @@ function getFormScript(
               var emailErr = document.createElement('p');
               emailErr.className = 'field-error';
               emailErr.setAttribute('data-for', 'customerEmail');
-              emailErr.style.cssText = 'color:#dc2626;font-size:0.875rem;margin:0.25rem 0 0;';
+              emailErr.style.cssText = 'color:#dc2626;font-size:0.875rem;margin:0.375rem 0 1rem;';
               emailErr.textContent = emailMsg;
               emailEl.parentNode.insertBefore(emailErr, emailEl.nextSibling);
             }

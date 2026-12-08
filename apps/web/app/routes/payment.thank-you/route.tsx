@@ -11,7 +11,9 @@ export async function loader({ request }: LoaderFunctionArgs) {
 
 export default function PaymentThankYou() {
   const [searchParams] = useSearchParams();
-  const orderId = searchParams.get('orderId');
+  // The customer-facing order number (e.g. YNS-12332). Only letters, digits and
+  // dashes are shown, so the URL cannot inject odd text.
+  const orderRef = (searchParams.get('order') ?? '').replace(/[^A-Za-z0-9-]/g, '').slice(0, 30) || null;
   // status=received: the order was taken but no online payment started
   // (the customer pays on delivery). status=checking: Paystack could not be
   // reached to confirm yet; the webhook settles it. Default: confirmed paid.
@@ -33,9 +35,9 @@ export default function PaymentThankYou() {
             : status === 'checking'
               ? 'Thank you for your order. We are confirming your payment. Please do not pay again. Our team will call you to confirm.'
               : 'Thank you for your order. You will pay when it is delivered. Our team will call you to confirm.'}
-          {orderId && (
-            <span className="block mt-2 text-sm font-mono text-app-fg-muted dark:text-app-fg-muted">
-              Order reference: {orderId}
+          {orderRef && (
+            <span className="block mt-2 text-sm text-app-fg-muted">
+              Your order number: <span className="font-semibold text-app-fg">{orderRef}</span>
             </span>
           )}
         </p>
