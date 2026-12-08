@@ -66,6 +66,7 @@ import { getBrowserApiBaseUrl } from '~/lib/browser-api-base';
 import { useBranchesCatalog } from '~/contexts/branches-catalog-context';
 import { CSQueueDataSkeleton } from '~/features/cs/CSOverviewSkeleton';
 import { AlreadyCartOrderBadge, CheckPriceBadge } from '~/components/ui/check-price-badge';
+import { ABANDONED_CARTS_PAGE_SIZE_OPTIONS } from '~/lib/page-size-options';
 import {
   parseCSQueueTabFromSearchParam,
   type CSDashboardCriticalPayload,
@@ -719,7 +720,7 @@ function CSDashboardPageLoaded({
   // per-page picker as `?abandonedPerPage=`. The carts fetcher reloads when it changes.
   const abandonedPerPageFromUrl = useMemo(() => {
     const n = parseInt(searchParams.get('abandonedPerPage') ?? '', 10);
-    return [ABANDONED_CARTS_PAGE_SIZE, 50, 100].includes(n) ? n : ABANDONED_CARTS_PAGE_SIZE;
+    return ABANDONED_CARTS_PAGE_SIZE_OPTIONS.includes(n) ? n : ABANDONED_CARTS_PAGE_SIZE;
   }, [searchParams]);
   const abandonedPerPageFromUrlRef = useRef(abandonedPerPageFromUrl);
   abandonedPerPageFromUrlRef.current = abandonedPerPageFromUrl;
@@ -2673,7 +2674,7 @@ function CSDashboardPageLoaded({
                     pageParam="abandonedPage"
                     pageSize={abandonedPagination.limit}
                     pageSizeParam="abandonedPerPage"
-                    pageSizeOptions={[ABANDONED_CARTS_PAGE_SIZE, 50, 100, 200, 500]}
+                    pageSizeOptions={ABANDONED_CARTS_PAGE_SIZE_OPTIONS}
                     showWhenSinglePage
                   />
                 </div>

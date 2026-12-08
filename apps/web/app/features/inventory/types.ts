@@ -107,6 +107,8 @@ export interface InventoryStreamData {
   levelsPage?: number;
   levelsTotalPages?: number;
   levelsLimit?: number;
+  /** Per-page choices for the Stock Levels picker; must fit the bundle's `levelsLimit` ceiling. */
+  levelsPageSizeOptions?: readonly number[];
   /** Product UUID filter (empty string = no filter). */
   levelsProductFilter?: string;
   /** Logistics location UUID filter (empty string = no filter). */

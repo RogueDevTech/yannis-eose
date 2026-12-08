@@ -43,7 +43,7 @@ import {
 import { selectedCountryCode } from '../context';
 import { z } from 'zod';
 import { TRPCError } from '@trpc/server';
-import { canonicalPermissionCode, staffStatusFilterSchema } from '@yannis/shared';
+import { canonicalPermissionCode, staffStatusFilterSchema, LIST_PAGE_LIMIT_MAX } from '@yannis/shared';
 import { router, authedProcedure, permissionProcedure, publicProcedure } from '../trpc';
 import { getBranchTeamsService } from './branches.router';
 import { getUsersService } from './users.router';
@@ -2223,7 +2223,7 @@ export const ordersRouter = router({
     .input(
       z.object({
         page: z.number().int().min(1).default(1),
-        limit: z.number().int().min(1).max(100).default(40),
+        limit: z.number().int().min(1).max(LIST_PAGE_LIMIT_MAX).default(40),
         status: z
           .enum([
             'UNPROCESSED',

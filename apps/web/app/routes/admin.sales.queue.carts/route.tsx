@@ -3,14 +3,13 @@ import { json } from '@remix-run/node';
 import { apiRequest, getSessionCookie, parsePerPage, requirePermission } from '~/lib/api.server';
 import { cachedClientLoader } from '~/lib/loader-cache';
 import { extractApiErrorMessage } from '~/lib/api-error';
+import { ABANDONED_CARTS_PAGE_SIZE_OPTIONS } from '~/lib/page-size-options';
 import {
   ABANDONED_CARTS_PAGE_SIZE,
   type AbandonedCartPagination,
   type PendingCart,
 } from '~/features/cs/types';
 
-/** Per-page choices for the abandoned-carts table — keeps the 25 default a valid option. */
-const ABANDONED_CARTS_PAGE_SIZE_OPTIONS = [ABANDONED_CARTS_PAGE_SIZE, 50, 100] as const;
 
 type ActivityItem = {
   id: string;

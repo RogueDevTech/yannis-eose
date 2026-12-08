@@ -3,6 +3,7 @@ import type { LoaderFunctionArgs, ActionFunctionArgs, MetaFunction } from '@remi
 import { Suspense } from 'react';
 import { Await, useLoaderData } from '@remix-run/react';
 import { apiRequest, DEFERRED_LOADER_TIMEOUT_MS, getSessionCookie, parsePerPage, requirePermissionOrRoles, safeStatus } from '~/lib/api.server';
+import { INVENTORY_TPL_LEVELS_PAGE_SIZE_OPTIONS } from '~/lib/page-size-options';
 import { extractApiErrorMessage } from '~/lib/api-error';
 import { describeApiFetchFailure } from '~/lib/loader-api-fetch';
 import { cachedClientLoader } from '~/lib/loader-cache';
@@ -36,7 +37,8 @@ export async function loader({ request }: LoaderFunctionArgs) {
   const url = new URL(request.url);
   const rawPage = Number(url.searchParams.get('page') ?? '1');
   const levelsPage = Number.isFinite(rawPage) && rawPage > 0 ? Math.floor(rawPage) : 1;
-  const { perPage: levelsLimit } = parsePerPage(url.searchParams);
+  // Limited to what `inventoryPageBundle.levelsLimit` accepts (max 200: per-row FIFO enrichment).
+  const { perPage: levelsLimit } = parsePerPage(url.searchParams, { allowed: INVENTORY_TPL_LEVELS_PAGE_SIZE_OPTIONS });
 
   const pageData = (async (): Promise<InventoryStreamData> => {
     const locationId = user.role === 'TPL_MANAGER' && user.logisticsLocationId ? user.logisticsLocationId : undefined;
@@ -121,6 +123,7 @@ export async function loader({ request }: LoaderFunctionArgs) {
       levelsPage,
       levelsTotalPages: Math.max(1, Math.ceil(totalLevels / levelsLimit)),
       levelsLimit,
+      levelsPageSizeOptions: INVENTORY_TPL_LEVELS_PAGE_SIZE_OPTIONS,
       movements: bundle?.movements?.movements ?? [],
       totalMovements: bundle?.movements?.pagination?.total ?? 0,
       products,

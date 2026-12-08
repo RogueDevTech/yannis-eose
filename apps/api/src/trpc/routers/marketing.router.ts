@@ -46,6 +46,7 @@ import {
   dateOrDateTimeOptional,
   canonicalPermissionCode,
   formCountryCurrencyCodes,
+  LIST_PAGE_LIMIT_MAX,
 } from '@yannis/shared';
 import {
   requestFundingRefundSchema,
@@ -2006,14 +2007,14 @@ export const marketingRouter = router({
     .input(
       z.object({
         page: z.number().int().min(1).default(1),
-        limit: z.number().int().min(1).max(100).default(20),
+        limit: z.number().int().min(1).max(LIST_PAGE_LIMIT_MAX).default(20),
         startDate: dateOrDateTimeOptional,
         endDate: dateOrDateTimeOptional,
         status: z.enum(['SENT', 'COMPLETED', 'DISPUTED']).optional(),
         receiverId: z.string().uuid().optional(),
         search: z.string().trim().max(200).optional(),
         requestsPage: z.number().int().min(1).default(1),
-        requestsLimit: z.number().int().min(1).max(100).default(20),
+        requestsLimit: z.number().int().min(1).max(LIST_PAGE_LIMIT_MAX).default(20),
         usersLimit: z.number().int().min(1).max(500).default(200),
       }),
     )
@@ -2143,8 +2144,8 @@ export const marketingRouter = router({
         section: z.enum(['received', 'distributing']).default('distributing'),
         entryType: z.enum(['all', 'transfer', 'request']).default('all'),
         page: z.number().int().min(1).default(1),
-        limit: z.number().int().min(1).max(100).default(20),
-        mergedFetchLimit: z.number().int().min(1).max(100).default(100),
+        limit: z.number().int().min(1).max(LIST_PAGE_LIMIT_MAX).default(20),
+        mergedFetchLimit: z.number().int().min(1).max(LIST_PAGE_LIMIT_MAX).default(100),
         startDate: z.string().date().optional(),
         endDate: z.string().date().optional(),
         status: z.enum(['SENT', 'COMPLETED', 'DISPUTED']).optional(),

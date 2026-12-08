@@ -11,7 +11,7 @@ import { NotificationsService } from '../notifications/notifications.service';
 import type { SessionUser } from '../common/decorators/current-user.decorator';
 import { isAdminLevel, isOrgWideDepartmentHead } from '../common/authz';
 import { withActor } from '../common/db/with-actor';
-import { canonicalPermissionCode, formatOrderNumber } from '@yannis/shared';
+import { canonicalPermissionCode, formatOrderNumber, LIST_PAGE_LIMIT_MAX } from '@yannis/shared';
 import { ProductsService } from '../products/products.service';
 import { OrdersService } from '../orders/orders.service';
 
@@ -423,7 +423,7 @@ export class PermissionRequestsService {
   ) {
     const statusFilter = options?.status ?? 'PENDING';
     const page = options?.page ?? 1;
-    const limit = Math.min(Math.max(1, options?.limit ?? 20), 100);
+    const limit = Math.min(Math.max(1, options?.limit ?? 20), LIST_PAGE_LIMIT_MAX);
     const offset = (page - 1) * limit;
 
     let whereClause = this.buildListWhere(statusFilter, viewer);

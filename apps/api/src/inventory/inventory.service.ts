@@ -9,6 +9,7 @@ import {
   daysSinceAllocation,
   RESERVATION_RELEASE_SETTING_KEY,
   resolveReservationReleaseDays,
+  LIST_PAGE_LIMIT_MAX,
 } from '@yannis/shared';
 import type {
   StockIntakeInput,
@@ -2157,7 +2158,7 @@ export class InventoryService {
     }
     // Back-compat: callers passing a bare `limit` number still work.
     const normalized = typeof opts === 'number' ? { limit: opts } : opts;
-    const limit = Math.max(1, Math.min(normalized.limit ?? 20, 200));
+    const limit = Math.max(1, Math.min(normalized.limit ?? 20, LIST_PAGE_LIMIT_MAX));
     const page = Math.max(1, normalized.page ?? 1);
     const offset = (page - 1) * limit;
     const startDate = normalized.startDate?.trim() || null;
@@ -2702,7 +2703,7 @@ export class InventoryService {
     startDate?: string;
     endDate?: string;
   }, groupId?: string | null) {
-    const limit = Math.max(1, Math.min(opts.limit ?? 40, 200));
+    const limit = Math.max(1, Math.min(opts.limit ?? 40, LIST_PAGE_LIMIT_MAX));
     const page = Math.max(1, opts.page ?? 1);
     const offset = (page - 1) * limit;
     const startDate = opts.startDate?.trim() || null;

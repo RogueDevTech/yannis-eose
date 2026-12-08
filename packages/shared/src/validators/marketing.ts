@@ -55,7 +55,7 @@ export const listFundingDisputesSchema = z.object({
   status: z.enum(['DISPUTED', 'SENT', 'COMPLETED', 'REVERSED']).default('DISPUTED'),
   search: z.string().trim().max(200).optional(),
   page: z.number().int().min(1).default(1),
-  limit: z.number().int().min(1).max(100).default(20),
+  limit: z.number().int().min(1).max(1000).default(20),
 });
 export type ListFundingDisputesInput = z.infer<typeof listFundingDisputesSchema>;
 
@@ -813,7 +813,7 @@ export const fundingLedgerSchema = z.object({
   endDate: z.string().optional(),
   entryType: z.enum(['all', 'transfer_in', 'transfer_out', 'expense', 'request', 'refund', 'adjustment']).default('all'),
   page: z.number().int().min(1).default(1),
-  limit: z.number().int().min(1).max(200).default(50),
+  limit: z.number().int().min(1).max(1000).default(50),
 });
 export type FundingLedgerInput = z.infer<typeof fundingLedgerSchema>;
 

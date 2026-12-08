@@ -4,7 +4,7 @@ import { router, authedProcedure } from '../trpc';
 import type { AuditService } from '../../audit/audit.service';
 import type { ImportHistoryService } from '../../audit/import-history.service';
 import { canAccessGlobalAuditLog, isAdminLevel, shouldScopeGlobalAuditToBranch } from '../../common/authz';
-import { canonicalPermissionCode } from '@yannis/shared';
+import { canonicalPermissionCode, AUDIT_GLOBAL_LOG_LIMIT_MAX } from '@yannis/shared';
 import { CacheService } from '../../common/cache/cache.service';
 
 // Factory pattern — same as all other routers
@@ -99,7 +99,7 @@ export const auditRouter = router({
         startDate: z.string().optional(),
         endDate: z.string().optional(),
         page: z.number().int().min(1).default(1),
-        limit: z.number().int().min(1).max(200).default(20),
+        limit: z.number().int().min(1).max(AUDIT_GLOBAL_LOG_LIMIT_MAX).default(20),
       }),
     )
     .query(async ({ input, ctx }) => {

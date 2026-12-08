@@ -16,6 +16,7 @@ import { useIsMobile } from '~/hooks/useIsMobile';
 import { Modal } from '~/components/ui/modal';
 import { useLoaderRefetchBusy } from '~/hooks/use-loader-refetch-busy';
 import { CONTROL_HEIGHT_CLASS } from '~/components/ui/_control-heights';
+import { DEFAULT_PAGE_SIZE_OPTIONS } from '~/lib/page-size-options';
 
 interface PaginationProps {
   page: number;
@@ -45,7 +46,7 @@ interface PaginationProps {
    * callback mode fires `onPageSizeChange`. Without `pageSizeOptions` no picker renders —
    * existing call sites are untouched.
    */
-  pageSizeOptions?: number[];
+  pageSizeOptions?: readonly number[];
   pageSize?: number;
   pageSizeParam?: string;
   onPageSizeChange?: (size: number) => void;
@@ -114,7 +115,7 @@ export function Pagination({
     const base =
       Array.isArray(pageSizeOptions) && pageSizeOptions.length > 0
         ? pageSizeOptions
-        : [20, 50, 100, 200, 400, 500, 600, 800, 1000];
+        : DEFAULT_PAGE_SIZE_OPTIONS;
     return isMobile ? base.filter((n) => n <= MOBILE_MAX) : base;
   }, [pageSizeOptions, isMobile]);
   const showPageSizePicker = typeof pageSize === 'number';
@@ -458,7 +459,7 @@ function PageSizePicker({
   onSelect,
 }: {
   pageSize: number;
-  options: number[];
+  options: readonly number[];
   onSelect: (size: number) => void;
 }) {
   const [open, setOpen] = useState(false);

@@ -14,6 +14,7 @@ import {
   safeStatus,
 } from '~/lib/api.server';
 import { extractApiErrorMessage } from '~/lib/api-error';
+import { INVENTORY_ADMIN_LEVELS_PAGE_SIZE_OPTIONS } from '~/lib/page-size-options';
 import { describeApiFetchFailure } from '~/lib/loader-api-fetch';
 import { isAdminLevel } from '~/lib/rbac';
 import { canonicalPermissionCode } from '~/lib/permission-codes';
@@ -68,8 +69,12 @@ export async function loader({ request }: LoaderFunctionArgs) {
   const rawSearch = (url.searchParams.get('search') ?? '').trim();
   const rawPage = Number(url.searchParams.get('page') ?? '1');
   const page = Number.isFinite(rawPage) && rawPage > 0 ? Math.floor(rawPage) : 1;
-  // URL-driven page size — clamped to [20, 50, 100]; the `<Pagination>` per-page picker writes `perPage`.
-  const { perPage: LEVELS_LIMIT } = parsePerPage(url.searchParams, { defaultPerPage: 100 });
+  // URL-driven page size, limited to what `inventoryAdminPageBundle.levelsLimit` accepts (max 100:
+  // each level row runs FIFO layer subqueries). The `<Pagination>` picker writes `perPage`.
+  const { perPage: LEVELS_LIMIT } = parsePerPage(url.searchParams, {
+    defaultPerPage: 100,
+    allowed: INVENTORY_ADMIN_LEVELS_PAGE_SIZE_OPTIONS,
+  });
 
   const levelsInput: {
     productId?: string;
@@ -282,6 +287,7 @@ export async function loader({ request }: LoaderFunctionArgs) {
     levelsPage: page,
     levelsTotalPages: levelsData?.pagination?.totalPages ?? 1,
     levelsLimit: LEVELS_LIMIT,
+    levelsPageSizeOptions: INVENTORY_ADMIN_LEVELS_PAGE_SIZE_OPTIONS,
     levelsProductFilter: rawProductFilter,
     levelsLocationFilter: rawLocationFilter,
     levelsProviderFilter: rawProviderFilter,

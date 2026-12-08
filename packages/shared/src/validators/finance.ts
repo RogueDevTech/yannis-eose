@@ -103,7 +103,7 @@ export const generalLedgerSchema = z.object({
   userId: z.string().uuid().optional(),
   search: z.string().trim().max(200).optional(),
   page: z.number().int().min(1).default(1),
-  limit: z.number().int().min(1).max(500).default(100),
+  limit: z.number().int().min(1).max(1000).default(100),
 });
 export type GeneralLedgerInput = z.infer<typeof generalLedgerSchema>;
 

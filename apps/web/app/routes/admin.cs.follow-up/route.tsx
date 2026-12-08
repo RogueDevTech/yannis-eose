@@ -74,7 +74,7 @@ export async function loader({ request }: LoaderFunctionArgs) {
     const csCloserId = url.searchParams.get('csCloserId') || undefined;
     const assignedCsId = isCloser ? user.id : csCloserId;
     const unassignedOnly = url.searchParams.get('unassigned') === '1' && !isCloser;
-    const perPage = Math.min(Math.max(parseInt(url.searchParams.get('perPage') || '50', 10), 10), 100);
+    const perPage = parsePerPage(url.searchParams, { defaultPerPage: 50 }).perPage;
     const page = Math.max(1, parseInt(url.searchParams.get('page') || '1', 10));
     const sortBy = url.searchParams.get('sortBy') || 'createdAt';
     const sortOrder = url.searchParams.get('sortOrder') || 'desc';

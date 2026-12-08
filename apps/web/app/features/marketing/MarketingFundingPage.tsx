@@ -64,6 +64,7 @@ import type {
   User,
 } from './types';
 import { FundingFlowTimeline } from './FundingFlowTimeline';
+import { MARKETING_FUNDING_PAGE_SIZE_OPTIONS } from '~/lib/page-size-options';
 
 const FUNDING_STATUS_OPTIONS: { value: string; label: string }[] = [
   { value: 'ALL', label: 'All Status' },
@@ -2796,7 +2797,7 @@ function UnifiedDistributingTable({
         pageParam: 'page',
         pageSize: slice.limit,
         pageSizeParam: 'perPage',
-        pageSizeOptions: [20, 50, 100, 200, 500],
+        pageSizeOptions: MARKETING_FUNDING_PAGE_SIZE_OPTIONS,
         wrapperClassName: 'mt-3 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between',
         controlsClassName: 'sm:justify-end',
         summary: (
@@ -3171,7 +3172,7 @@ function UnifiedReceivedTable({
         pageParam: 'page',
         pageSize: slice.limit,
         pageSizeParam: 'perPage',
-        pageSizeOptions: [20, 50, 100, 200, 500],
+        pageSizeOptions: MARKETING_FUNDING_PAGE_SIZE_OPTIONS,
         wrapperClassName: 'mt-3 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between',
         controlsClassName: 'sm:justify-end',
         summary: (

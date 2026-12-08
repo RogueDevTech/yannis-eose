@@ -3,7 +3,8 @@ import type { LoaderFunctionArgs, ActionFunctionArgs, MetaFunction } from '@remi
 import type { ComponentProps } from 'react';
 import { Suspense } from 'react';
 import { Await, useLoaderData } from '@remix-run/react';
-import { apiRequest, getSessionCookie, requirePermission, requirePermissionOrRoles, safeStatus, defaultTodayRange } from '~/lib/api.server';
+import { apiRequest, getSessionCookie, parsePerPage, requirePermission, requirePermissionOrRoles, safeStatus, defaultTodayRange } from '~/lib/api.server';
+import { LOGISTICS_ORDERS_PAGE_SIZE_OPTIONS } from '~/lib/page-size-options';
 import { extractApiErrorMessage } from '~/lib/api-error';
 import { cachedClientLoader } from '~/lib/loader-cache';
 import { usePageRefreshOnEvent } from '~/hooks/useSocket';
@@ -15,7 +16,6 @@ export const meta: MetaFunction = () => [
   { title: 'Orders — Yannis EOSE' },
 ];
 
-const ORDERS_PER_PAGE = 40;
 const LOGISTICS_STATUS_SCOPE = [
   'CONFIRMED',
   'AGENT_ASSIGNED',
@@ -41,6 +41,11 @@ export async function loader({ request }: LoaderFunctionArgs) {
 
   const url = new URL(request.url);
   const page = Math.max(1, parseInt(url.searchParams.get('page') || '1', 10));
+  // URL-driven page size from the shared `<Pagination>` picker (`?perPage=`); 40 is this page's default.
+  const { perPage: ORDERS_PER_PAGE } = parsePerPage(url.searchParams, {
+    defaultPerPage: 40,
+    allowed: LOGISTICS_ORDERS_PAGE_SIZE_OPTIONS,
+  });
   const status = url.searchParams.get('status') || 'CONFIRMED';
   const search = url.searchParams.get('search') || undefined;
   // Session-wide currency scope still applies via the global country switcher

@@ -3,7 +3,8 @@ import { CachedAwait } from '~/components/ui/cached-await';
 import { cachedClientLoader } from '~/lib/loader-cache';
 import { defer, json } from '@remix-run/node';
 import type { LoaderFunctionArgs, ActionFunctionArgs, MetaFunction } from '@remix-run/node';
-import { apiRequest, getSessionCookie, requirePermission } from '~/lib/api.server';
+import { apiRequest, getSessionCookie, parsePerPage, requirePermission } from '~/lib/api.server';
+import { MARKETING_FUNDING_PAGE_SIZE_OPTIONS } from '~/lib/page-size-options';
 import { isAdminLevel } from '~/lib/rbac';
 import { MarketingFundingPage } from '~/features/marketing/MarketingFundingPage';
 import { MarketingFundingLoadingShell } from '~/features/marketing/MarketingDeferredLoadingShells';
@@ -26,11 +27,11 @@ import {
 } from '~/lib/marketing-pages.server';
 
 const DEFAULT_PER_PAGE = 100;
-/** Upper bound of `listFunding` / `listFundingRequests` (`limit` zod-capped at 100).
- * Used when the unified table fetches transfers + requests in one shot for an
- * `entryType=all` view — we over-fetch a single page and merge client-side.
- * Anything above 100 is silently rejected by the API validator. */
+/** Least rows fetched per side when the unified table merges transfers + requests
+ * for an `entryType=all` view: we fetch the top of each list and merge client-side.
+ * The bundle accepts up to 1000 (`LIST_PAGE_LIMIT_MAX`). */
 const MERGED_FETCH_LIMIT = 100;
+const MERGED_FETCH_LIMIT_MAX = 1000;
 const LEDGER_STATUSES = ['SENT', 'COMPLETED', 'DISPUTED'] as const;
 const REQUEST_STATUSES = ['PENDING', 'APPROVED', 'REJECTED'] as const;
 
@@ -89,8 +90,13 @@ export async function loader({ request }: LoaderFunctionArgs) {
     entryTypeParam === 'transfer' || entryTypeParam === 'request' ? entryTypeParam : 'all';
 
   const page = Math.max(1, parseInt(url.searchParams.get('page') || '1', 10));
-  const perPageRaw = parseInt(url.searchParams.get('perPage') || '', 10);
-  const PER_PAGE = Number.isFinite(perPageRaw) && perPageRaw > 0 ? Math.min(perPageRaw, 1000) : DEFAULT_PER_PAGE;
+  const { perPage: PER_PAGE } = parsePerPage(url.searchParams, {
+    defaultPerPage: DEFAULT_PER_PAGE,
+    allowed: MARKETING_FUNDING_PAGE_SIZE_OPTIONS,
+  });
+  // Merged view slices page N out of the top rows of each side, so fetch enough
+  // rows to cover it (capped at the bundle's ceiling).
+  const mergedFetchLimit = Math.min(MERGED_FETCH_LIMIT_MAX, Math.max(MERGED_FETCH_LIMIT, page * PER_PAGE));
 
   const statusParam = url.searchParams.get('status') ?? undefined;
   const statusFilter =
@@ -140,7 +146,7 @@ export async function loader({ request }: LoaderFunctionArgs) {
       entryType: entryTypeFilter,
       page: activeSection === 'peer' ? 1 : page,
       limit: PER_PAGE,
-      mergedFetchLimit: MERGED_FETCH_LIMIT,
+      mergedFetchLimit,
       ...(startDate && { startDate }),
       ...(endDate && { endDate }),
       ...(transferStatusFilter && { status: transferStatusFilter }),
