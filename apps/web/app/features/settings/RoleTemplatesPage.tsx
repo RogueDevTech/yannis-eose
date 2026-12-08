@@ -14,6 +14,8 @@ import { Button } from '~/components/ui/button';
 import { TextInput } from '~/components/ui/text-input';
 import { Modal } from '~/components/ui/modal';
 import { CompactTable, CompactTableActionButton, type CompactTableColumn } from '~/components/ui/compact-table';
+import { RoleBadge, formatRoleLabel } from '~/components/ui/role-badge';
+import { StatusBadge } from '~/components/ui/status-badge';
 import type { RoleTemplateOption } from '~/features/users/types';
 import { PermissionCheckboxPicker } from '~/features/settings/PermissionCheckboxPicker';
 import { PermissionCodeDetailPanel } from '~/features/users/PermissionCodeDetailPanel';
@@ -56,6 +58,22 @@ function codesFromSelection(selected: Set<string>): string[] {
   return [...selected].sort((a, b) => a.localeCompare(b));
 }
 
+
+
+/** Built-in templates show the role's current name; custom ones their own. */
+function templateDisplayName(t: { kind: string; mappedRole?: string | null; name: string }): string {
+  return t.kind === 'SYSTEM' && t.mappedRole ? formatRoleLabel(t.mappedRole) : t.name;
+}
+
+/** A template key from its name: 'Team Lead (CS)' -> 'team_lead_cs'. */
+function slugifyTemplateKey(name: string): string {
+  return name
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '_')
+    .replace(/^_+|_+$/g, '')
+    .slice(0, 64);
+}
+
 export function RoleTemplatesPage({
   templates,
   permissions,
@@ -71,6 +89,7 @@ export function RoleTemplatesPage({
   const [viewOpen, setViewOpen] = useState(false);
   const [active, setActive] = useState<RoleTemplateOption | null>(null);
   const [draftKey, setDraftKey] = useState('');
+  const [draftKeyTouched, setDraftKeyTouched] = useState(false);
   const [draftName, setDraftName] = useState('');
   const [draftDesc, setDraftDesc] = useState('');
   const [createSelectedCodes, setCreateSelectedCodes] = useState<Set<string>>(() => new Set());
@@ -122,6 +141,7 @@ export function RoleTemplatesPage({
 
   const openCreate = () => {
     setDraftKey('');
+    setDraftKeyTouched(false);
     setDraftName('');
     setDraftDesc('');
     setCreateSelectedCodes(new Set());
@@ -177,12 +197,14 @@ export function RoleTemplatesPage({
     () =>
       [...optimisticTemplates, ...templates].map((t) => ({
         id: t.id,
-        name: t.name,
+        // Built-in templates show the role's current name (the stored name can be
+        // older, e.g. "CS Closer" for the role now called Sales Closer).
+        name: templateDisplayName(t),
         key: t.key,
         kind: t.kind,
         mappedRole: t.mappedRole ?? '—',
         __tpl: t,
-      })),
+      })).sort((a, b) => a.name.localeCompare(b.name)),
     [templates, optimisticTemplates],
   );
 
@@ -201,9 +223,20 @@ export function RoleTemplatesPage({
           r.name
         ),
     },
-    { key: 'key', header: 'Key', render: (r) => <span className="font-mono text-xs">{r.key}</span> },
-    { key: 'kind', header: 'Kind', render: (r) => r.kind },
-    { key: 'mappedRole', header: 'Mapped role', render: (r) => r.mappedRole },
+    // Internal key: hidden by default (Columns can show it), like other code columns.
+    { key: 'key', header: 'Key', defaultVisible: false, render: (r) => <span className="font-mono text-xs">{r.key}</span> },
+    {
+      key: 'kind',
+      header: 'Kind',
+      render: (r) => (
+        <StatusBadge status={r.kind === 'SYSTEM' ? 'Built-in' : 'Custom'} variant={r.kind === 'SYSTEM' ? 'neutral' : 'info'} />
+      ),
+    },
+    {
+      key: 'mappedRole',
+      header: 'Mapped role',
+      render: (r) => (r.mappedRole && r.mappedRole !== '—' ? <RoleBadge role={r.mappedRole} size="sm" /> : <span className="text-app-fg-muted">-</span>),
+    },
     {
       key: 'actions',
       header: '',
@@ -261,7 +294,7 @@ export function RoleTemplatesPage({
   return (
     <div className="space-y-6">
       <PageHeader
-        title="Role Templates"
+        title="Role templates"
         mobileInlineActions
         description="Create and manage permission presets for staff roles."
         actions={
@@ -342,12 +375,8 @@ export function RoleTemplatesPage({
                     ) : null}
                   </p>
                   <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
-                    <span className="font-mono text-xs text-app-fg-muted">{r.kind}</span>
-                    {r.mappedRole && r.mappedRole !== '—' ? (
-                      <span className="text-xs text-app-fg-muted">{r.mappedRole}</span>
-                    ) : null}
+                    <span className="text-xs text-app-fg-muted">{r.kind === 'SYSTEM' ? 'Built-in' : 'Custom'}</span>
                   </div>
-                  <p className="font-mono text-2xs text-app-fg-muted truncate">{r.key}</p>
                 </div>
               )}
             />
@@ -358,8 +387,7 @@ export function RoleTemplatesPage({
       {mainTab === 'catalog' && (
         <div className="space-y-3">
           <p className="text-sm text-app-fg-muted">
-            {permCodesSorted.length} codes. Use these strings in templates. The API rejects unknown
-            codes.
+            Every permission in the app: {permCodesSorted.length}. Open one to see what it allows.
           </p>
           <Card>
             <CardBody className="p-0">
@@ -385,15 +413,23 @@ export function RoleTemplatesPage({
         <ModalFetcherInlineError message={roleTplSurface.errorMatchingIntent('createTemplate')} />
         <div className="min-h-0 flex-1 space-y-4 overflow-y-auto">
           <TextInput
-            label="Key"
-            value={draftKey}
-            onChange={(e) => setDraftKey(e.target.value)}
-            hint="Immutable identifier (slug)."
-          />
-          <TextInput
             label="Name"
             value={draftName}
-            onChange={(e) => setDraftName(e.target.value)}
+            onChange={(e) => {
+              const name = e.target.value;
+              setDraftName(name);
+              // The key follows the name until someone edits it by hand.
+              if (!draftKeyTouched) setDraftKey(slugifyTemplateKey(name));
+            }}
+          />
+          <TextInput
+            label="Key"
+            value={draftKey}
+            onChange={(e) => {
+              setDraftKeyTouched(true);
+              setDraftKey(e.target.value);
+            }}
+            hint="Filled from the name. It cannot be changed later."
           />
           <TextInput
             label="Description"
@@ -404,8 +440,7 @@ export function RoleTemplatesPage({
             <div>
               <p className="text-sm font-medium text-app-fg">Initial permissions (optional)</p>
               <p className="mt-0.5 text-xs text-app-fg-muted">
-                Select from the catalog. Unchecked permissions are not included, same as the API{' '}
-                <span className="font-mono">permissionCodes</span> list.
+                Tick what this template allows. You can change it later.
               </p>
             </div>
             <div className="flex flex-wrap gap-2">
@@ -482,7 +517,7 @@ export function RoleTemplatesPage({
         contentClassName="flex max-h-[90vh] flex-col gap-4 bg-app-elevated p-6"
       >
         <h3 className="text-lg font-semibold text-app-fg">
-          {active ? `Edit permissions: ${active.name}` : 'Edit permissions'}
+          {active ? `Edit permissions: ${templateDisplayName(active)}` : 'Edit permissions'}
         </h3>
         <ModalFetcherInlineError message={roleTplSurface.errorMatchingIntent('setTemplatePermissions')} />
         <div className="min-h-0 flex-1 space-y-4 overflow-y-auto">
@@ -588,11 +623,8 @@ export function RoleTemplatesPage({
       >
         <div className="space-y-1">
           <h3 className="text-lg font-semibold text-app-fg">
-            {active ? `Permissions: ${active.name}` : 'Permissions'}
+            {active ? `Permissions: ${templateDisplayName(active)}` : 'Permissions'}
           </h3>
-          {active ? (
-            <p className="font-mono text-xs text-app-fg-muted break-all">{active.key}</p>
-          ) : null}
         </div>
         <ModalFetcherInlineError message={roleTplSurface.errorMatchingIntent('getTemplate')} />
         <div className="min-h-0 flex-1 overflow-y-auto border-t border-app-border pt-4">

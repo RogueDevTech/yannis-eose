@@ -115,7 +115,7 @@ export function JournalEntriesPage({
     {
       key: 'postingDate',
       header: 'Date',
-      render: (r) => <DateTimeText at={r.createdAt} dateOnly={r.postingDate} />,
+      render: (r) => <DateTimeText dateOnly={r.postingDate} />,
     },
     {
       key: 'description',
@@ -279,7 +279,7 @@ export function JournalEntriesPage({
                 </div>
                 <p className="text-sm font-medium text-app-fg truncate">{r.description}</p>
                 <div className="flex items-center justify-between gap-2 text-xs">
-                  <DateTimeText at={r.createdAt} dateOnly={r.postingDate} />
+                  <DateTimeText dateOnly={r.postingDate} />
                   <NairaPrice amount={r.totalDebit} className="font-medium text-app-fg" />
                 </div>
               </button>

@@ -61,9 +61,13 @@ export function PayrollPayRoleViewPage({
   const employeeCount = payRole.employeeCount ?? assignedStaff.length;
   const contractorCount = payRole.contractorCount ?? assignedContractors.length;
   const staffCount = payRole.staffCount ?? employeeCount + contractorCount;
-  const assignHref = `/hr/payroll/config/roles/${payRole.id}/assign?assignStatus=assigned_this${
-    contractorCount > 0 && employeeCount === 0 ? '&people=contractors' : ''
-  }`;
+  // Nobody on the role yet: open the full list to pick from, not an empty "assigned" filter.
+  const assignHref =
+    employeeCount + contractorCount === 0
+      ? `/hr/payroll/config/roles/${payRole.id}/assign`
+      : `/hr/payroll/config/roles/${payRole.id}/assign?assignStatus=assigned_this${
+          contractorCount > 0 && employeeCount === 0 ? '&people=contractors' : ''
+        }`;
   const effectiveLabel = (() => {
     if (!plan) return null;
     const from = new Date(plan.effectiveFrom).toLocaleDateString('en-NG', {

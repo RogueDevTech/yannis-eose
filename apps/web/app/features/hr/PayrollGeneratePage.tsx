@@ -303,9 +303,12 @@ export function PayrollGeneratePage({ branches, viewer, unassignedStaffCount = 0
   // no branchIds, their branch is implicit server-side). Include the "no branch"
   // option too so unassigned org-wide staff are always swept in — checking it when
   // no such staff exist is a harmless no-op server-side.
+  // Seed once: re-seeding whenever the selection is empty made "Clear all" select everything again.
+  const branchSeeded = useRef(false);
   useEffect(() => {
-    if (isBranchScoped) return;
+    if (isBranchScoped || branchSeeded.current) return;
     if (branchSel.length === 0 && generatableBranches.length > 0) {
+      branchSeeded.current = true;
       const seed = generatableBranches.map((b) => b.id);
       seed.push(NO_BRANCH_SENTINEL);
       setBranchSel(seed);
@@ -313,8 +316,11 @@ export function PayrollGeneratePage({ branches, viewer, unassignedStaffCount = 0
   }, [isBranchScoped, branchSel.length, generatableBranches]);
 
   // Default: all real departments checked (never the Contractors / All pseudo-options).
+  const deptSeeded = useRef(false);
   useEffect(() => {
+    if (deptSeeded.current) return;
     if (deptSel.length === 0 && generatableDepartments.length > 0) {
+      deptSeeded.current = true;
       setDeptSel([...generatableDepartments]);
     }
   }, [deptSel.length, generatableDepartments]);

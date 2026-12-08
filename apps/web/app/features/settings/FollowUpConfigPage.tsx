@@ -331,7 +331,7 @@ export function FollowUpConfigPage({ rules, branches, groups, syncLogs, followUp
   return (
     <div className="space-y-4">
       <PageHeader
-        title="Follow Up Order Config"
+        title="Follow-up orders"
         description="Auto-pull stale orders for CS follow-up."
         backTo="/admin/settings"
         actions={
@@ -343,9 +343,9 @@ export function FollowUpConfigPage({ rules, branches, groups, syncLogs, followUp
             desktop={null}
             sheet={
               <>
-                <Button size="sm" variant="secondary" className="w-full" onClick={handleSyncPreview} disabled={isSyncing || syncPreviewLoading || isSyncRunning} loading={syncPreviewLoading} loadingText="Checking...">Sync Now</Button>
-                <Button size="sm" variant="secondary" className="w-full mt-2" onClick={openCreate}>Add Rule</Button>
-                <Button size="sm" className="w-full mt-2" onClick={() => setCreateGroupOpen(true)}>Add Group</Button>
+                <Button size="sm" variant="secondary" className="w-full" onClick={handleSyncPreview} disabled={isSyncing || syncPreviewLoading || isSyncRunning} loading={syncPreviewLoading} loadingText="Checking...">Sync now</Button>
+                <Button size="sm" variant="secondary" className="w-full mt-2" onClick={openCreate}>Add rule</Button>
+                <Button size="sm" className="w-full mt-2" onClick={() => setCreateGroupOpen(true)}>Add group</Button>
               </>
             }
           />
@@ -360,8 +360,8 @@ export function FollowUpConfigPage({ rules, branches, groups, syncLogs, followUp
         onChange={setTab}
         tabs={[
           { value: 'rules', label: 'Rules' },
-          { value: 'groups', label: 'Groups & Branches' },
-          { value: 'history', label: 'Sync History' },
+          { value: 'groups', label: 'Groups and branches' },
+          { value: 'history', label: 'Sync history' },
         ]}
       />
 
@@ -372,7 +372,7 @@ export function FollowUpConfigPage({ rules, branches, groups, syncLogs, followUp
             <EmptyState
               title="No rules configured"
               description="Add a rule to start auto-pulling stale orders."
-              action={<Button size="sm" onClick={openCreate}>Add Rule</Button>}
+              action={<Button size="sm" onClick={openCreate}>Add rule</Button>}
             />
           ) : (
             <>
@@ -891,7 +891,7 @@ export function FollowUpConfigPage({ rules, branches, groups, syncLogs, followUp
       {syncPreview && (
         <Modal open onClose={() => setSyncPreview(null)} maxWidth="max-w-md" contentClassName="p-0 flex flex-col overflow-hidden min-h-0 max-h-[80dvh]">
           <div className="px-4 pt-4 pb-3 border-b border-app-border shrink-0">
-            <h3 className="text-base font-semibold text-app-fg">Sync Preview</h3>
+            <h3 className="text-base font-semibold text-app-fg">Sync preview</h3>
             <p className="text-xs text-app-fg-muted mt-0.5">
               {syncPreview.reduce((s, r) => s + r.eligible, 0)} eligible order{syncPreview.reduce((s, r) => s + r.eligible, 0) !== 1 ? 's' : ''} found across {syncPreview.length} rule{syncPreview.length !== 1 ? 's' : ''}
             </p>
@@ -937,7 +937,7 @@ export function FollowUpConfigPage({ rules, branches, groups, syncLogs, followUp
               </svg>
             </div>
             <div className="min-w-0 flex-1">
-              <h3 className="text-base font-semibold text-app-fg">Sync Error</h3>
+              <h3 className="text-base font-semibold text-app-fg">Sync error</h3>
               <p className="mt-1 text-sm text-app-fg-muted">The sync encountered an error during processing. Orders pulled before the error are still saved.</p>
             </div>
           </div>
@@ -954,7 +954,7 @@ export function FollowUpConfigPage({ rules, branches, groups, syncLogs, followUp
         <Modal open onClose={() => setBreakdownLog(null)} maxWidth="max-w-md" contentClassName="p-0 flex flex-col overflow-hidden min-h-0 max-h-[80dvh]">
           <div className="flex items-center justify-between px-4 pt-4 pb-3 border-b border-app-border shrink-0">
             <div>
-              <h3 className="text-base font-semibold text-app-fg">Sync Breakdown</h3>
+              <h3 className="text-base font-semibold text-app-fg">Sync breakdown</h3>
               <p className="text-xs text-app-fg-muted mt-0.5">
                 {breakdownLog.startedAt
                   ? new Date(breakdownLog.startedAt).toLocaleString('en-NG', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })

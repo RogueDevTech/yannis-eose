@@ -203,7 +203,7 @@ export function UsersImportColumnsReference({ branches }: { branches: BranchInfo
             {detailColumn.referenceGuide && detailColumn.referenceGuide.length > 0 ? (
               <div className="space-y-2">
                 <p className="text-mini font-semibold uppercase tracking-wider text-app-fg-muted">
-                  Full list — spreadsheet cell may use either column
+                  Full list: a cell may use either column
                 </p>
                 <ul className="flex flex-col gap-2">
                   {detailColumn.referenceGuide.map((row) => (
@@ -229,7 +229,7 @@ export function UsersImportColumnsReference({ branches }: { branches: BranchInfo
                     detailColumn.header === 'additional_branches') &&
                   branches.length > 0 ? (
                     <span className="ml-1.5 text-micro font-normal normal-case tracking-normal text-app-fg-muted">
-                      — pulled from your branches
+                      from your branches
                     </span>
                   ) : null}
                 </p>

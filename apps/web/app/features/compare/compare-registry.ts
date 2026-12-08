@@ -25,7 +25,8 @@ export interface ComparePeriod {
 }
 
 /** How a metric value is rendered + how its change is expressed. */
-export type CompareMetricKind = 'count' | 'percent' | 'ms';
+/** money = whole naira with ₦; ratio = two decimals with x (ROAS). */
+export type CompareMetricKind = 'count' | 'percent' | 'ms' | 'money' | 'ratio';
 
 export interface CompareMetricDef<V> {
   /** Stable key — used in the metric picker + the ?metrics= URL param. */
@@ -146,10 +147,10 @@ const marketingOrdersSource: CompareSource<MarketingMetricsPayload> = {
     { key: 'deliveredOrders', label: 'Delivered', kind: 'count', funnel: true, value: (d) => d.deliveredOrders },
     { key: 'confirmationRate', label: 'Confirmation rate', kind: 'percent', value: (d) => d.confirmationRate / 100 },
     { key: 'deliveryRate', label: 'Delivery rate', kind: 'percent', value: (d) => d.deliveryRate / 100 },
-    { key: 'cpa', label: 'CPA', kind: 'count', value: (d) => d.cpa },
-    { key: 'trueRoas', label: 'True ROAS', kind: 'count', value: (d) => d.trueRoas },
-    { key: 'deliveredRevenue', label: 'Delivered revenue', kind: 'count', value: (d) => d.deliveredRevenue },
-    { key: 'totalSpend', label: 'Ad spend', kind: 'count', value: (d) => d.totalSpend },
+    { key: 'cpa', label: 'CPA', kind: 'money', value: (d) => d.cpa },
+    { key: 'trueRoas', label: 'True ROAS', kind: 'ratio', value: (d) => d.trueRoas },
+    { key: 'deliveredRevenue', label: 'Delivered revenue', kind: 'money', value: (d) => d.deliveredRevenue },
+    { key: 'totalSpend', label: 'Ad spend', kind: 'money', value: (d) => d.totalSpend },
   ],
 };
 
@@ -733,15 +734,15 @@ interface CeoOverview {
 
 /** Metric rows shared by the CEO + SuperAdmin overview sources. */
 const CEO_OVERVIEW_METRICS: CompareMetricDef<CeoOverview>[] = [
-  { key: 'revenue', label: 'Revenue', kind: 'count', funnel: true, value: (d) => num(d.overview.revenue) },
-  { key: 'trueProfit', label: 'True profit', kind: 'count', funnel: true, value: (d) => num(d.overview.trueProfit) },
+  { key: 'revenue', label: 'Revenue', kind: 'money', value: (d) => num(d.overview.revenue) },
+  { key: 'trueProfit', label: 'True profit', kind: 'money', value: (d) => num(d.overview.trueProfit) },
   { key: 'margin', label: 'Margin', kind: 'percent', value: (d) => num(d.overview.margin) / 100 },
-  { key: 'totalOrders', label: 'Total orders', kind: 'count', funnel: true, value: (d) => num(d.overview.orderPipeline.total) },
-  { key: 'adSpend', label: 'Ad spend', kind: 'count', value: (d) => num(d.overview.costBreakdown.adSpend) },
-  { key: 'landedCost', label: 'Landed cost', kind: 'count', value: (d) => num(d.overview.costBreakdown.landedCost) },
-  { key: 'deliveryFee', label: 'Delivery fees', kind: 'count', value: (d) => num(d.overview.costBreakdown.deliveryFee) },
-  { key: 'cpa', label: 'CPA', kind: 'count', value: (d) => num(d.overview.marketing.cpa) },
-  { key: 'roas', label: 'True ROAS', kind: 'count', value: (d) => num(d.overview.marketing.roas) },
+  { key: 'totalOrders', label: 'Total orders', kind: 'count', value: (d) => num(d.overview.orderPipeline.total) },
+  { key: 'adSpend', label: 'Ad spend', kind: 'money', value: (d) => num(d.overview.costBreakdown.adSpend) },
+  { key: 'landedCost', label: 'Landed cost', kind: 'money', value: (d) => num(d.overview.costBreakdown.landedCost) },
+  { key: 'deliveryFee', label: 'Delivery fees', kind: 'money', value: (d) => num(d.overview.costBreakdown.deliveryFee) },
+  { key: 'cpa', label: 'CPA', kind: 'money', value: (d) => num(d.overview.marketing.cpa) },
+  { key: 'roas', label: 'True ROAS', kind: 'ratio', value: (d) => num(d.overview.marketing.roas) },
   { key: 'confirmationRate', label: 'Confirmation rate', kind: 'percent', value: (d) => num(d.overview.marketing.confirmationRate) / 100 },
   { key: 'deliveryRate', label: 'Delivery rate', kind: 'percent', value: (d) => num(d.overview.marketing.deliveryRate) / 100 },
   { key: 'activeStaff', label: 'Active staff', kind: 'count', value: (d) => num(d.overview.activeStaffCount) },
@@ -762,8 +763,11 @@ const adminOverviewSource: CompareSource<CeoOverview> = {
   label: 'Dashboard overview',
   backTo: '/admin',
   guard: { roles: ['SUPER_ADMIN', 'ADMIN', 'SUPPORT'], permission: 'ceo.overview' },
-  fetchPeriod: (period, cookie) =>
-    fetchDated<CeoOverview>('dashboard.ceoOverview', period, cookie),
+  // dashboard.ceoOverview returns the overview itself (the bundle wraps it in `overview`).
+  fetchPeriod: async (period, cookie) => {
+    const overview = await fetchDated<CeoOverview['overview']>('dashboard.ceoOverview', period, cookie);
+    return overview == null ? null : { overview };
+  },
   metrics: CEO_OVERVIEW_METRICS,
 };
 
@@ -855,6 +859,8 @@ export function resolveComparePeriod(
 /** Render a metric value per its kind. Kept framework-free so both server + client can use it. */
 export function formatCompareValue(value: number, kind: CompareMetricKind): string {
   if (kind === 'percent') return `${(value * 100).toFixed(1)}%`;
+  if (kind === 'money') return `₦${Math.round(value).toLocaleString('en-NG')}`;
+  if (kind === 'ratio') return `${value.toFixed(2)}x`;
   if (kind === 'ms') {
     if (value < 1000) return `${Math.round(value)}ms`;
     const s = value / 1000;
@@ -863,6 +869,24 @@ export function formatCompareValue(value: number, kind: CompareMetricKind): stri
     return `${m}m ${Math.round(s % 60)}s`;
   }
   return value.toLocaleString();
+}
+
+/**
+ * Is a rise good, bad or neither? Costs and problems going up are bad (red); spend and
+ * funding going up are neither (grey): more spend is a choice, not a result. Everything
+ * else going up is good (green). Keyed by metric key, shared by every compare source.
+ */
+const LOWER_IS_BETTER = new Set([
+  'cpa', 'landedCost', 'deliveryFee', 'deliveryFees', 'otherExpenses', 'abandonedCarts',
+  'unprocessed', 'pending', 'pendingCount', 'pendingRemittance', 'disputedCount',
+  'fundingDisputed', 'totalDisputed', 'resubmissions',
+]);
+const NEUTRAL = new Set(['adSpend', 'totalSpend', 'approvedSpend', 'pendingSpend', 'fundingSent', 'totalSent', 'sentCount']);
+
+export function compareTone(key: string, direction: 'up' | 'down' | 'flat'): 'good' | 'bad' | 'flat' {
+  if (direction === 'flat' || NEUTRAL.has(key)) return 'flat';
+  const rose = direction === 'up';
+  return rose !== LOWER_IS_BETTER.has(key) ? 'good' : 'bad';
 }
 
 /** Change label + direction between two values for a metric kind. */

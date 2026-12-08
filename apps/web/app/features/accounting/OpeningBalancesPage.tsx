@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { getLagosCalendarYmd } from '~/lib/order-delivery-today';
 import { Link, useFetcher, useNavigate } from '@remix-run/react';
 import { PageHeader } from '~/components/ui/page-header';
 import { PageHeaderMobileTools } from '~/components/ui/page-header-mobile-tools';
@@ -51,7 +52,8 @@ export function OpeningBalancesPage({
   const fetcher = useFetcher<{ success?: boolean; error?: string }>();
   useFetcherToast(fetcher.data);
 
-  const today = new Date().toISOString().slice(0, 10);
+  // Nigeria's calendar day: UTC was the day before until 1 am.
+  const today = getLagosCalendarYmd();
   const [postingDate, setPostingDate] = useState(postedDate ?? today);
   const [search, setSearch] = useState('');
   const [rootTypeFilter, setRootTypeFilter] = useState('');
@@ -362,7 +364,7 @@ export function OpeningBalancesPage({
           <ul className="list-disc pl-4 space-y-1 text-sm">
             <li>Debit <NairaPrice amount={totalDebitMinor / 100} /> · Credit <NairaPrice amount={totalCreditMinor / 100} /></li>
             {residualMinor !== 0 ? (
-              <li>Residual of {(Math.abs(residualMinor) / 100).toLocaleString('en-US')} posts to Opening Balance Equity</li>
+              <li>Residual of <NairaPrice amount={Math.abs(residualMinor) / 100} /> posts to Opening Balance Equity</li>
             ) : (
               <li>Entry is balanced</li>
             )}

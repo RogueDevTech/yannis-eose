@@ -522,7 +522,7 @@ export async function runMarketingFundingAction(cookie: string, formData: FormDa
     if (!res.ok) {
       return json({ error: extractApiErrorMessage(res.data, 'Failed to create funding') }, { status: safeStatus(res.status) });
     }
-    return json({ success: true });
+    return json({ success: true, message: 'Funding sent' });
   }
 
   if (intent === 'verifyFunding') {
@@ -541,7 +541,7 @@ export async function runMarketingFundingAction(cookie: string, formData: FormDa
     if (!res.ok) {
       return json({ error: extractApiErrorMessage(res.data, 'Failed to verify funding') }, { status: safeStatus(res.status) });
     }
-    return json({ success: true });
+    return json({ success: true, message: verifyAction === 'DISPUTED' ? 'Funding disputed' : 'Marked as received' });
   }
 
   if (intent === 'requestFunding') {
@@ -565,7 +565,7 @@ export async function runMarketingFundingAction(cookie: string, formData: FormDa
     if (!res.ok) {
       return json({ error: extractApiErrorMessage(res.data, 'Failed to submit funding request') }, { status: safeStatus(res.status) });
     }
-    return json({ success: true });
+    return json({ success: true, message: 'Request sent' });
   }
 
   if (intent === 'approveFundingRequest') {
@@ -587,7 +587,7 @@ export async function runMarketingFundingAction(cookie: string, formData: FormDa
     if (!res.ok) {
       return json({ error: extractApiErrorMessage(res.data, 'Failed to approve funding request') }, { status: safeStatus(res.status) });
     }
-    return json({ success: true });
+    return json({ success: true, message: 'Request approved. They have been notified' });
   }
 
   if (intent === 'rejectFundingRequest') {
@@ -606,7 +606,7 @@ export async function runMarketingFundingAction(cookie: string, formData: FormDa
     if (!res.ok) {
       return json({ error: extractApiErrorMessage(res.data, 'Failed to reject funding request') }, { status: safeStatus(res.status) });
     }
-    return json({ success: true });
+    return json({ success: true, message: 'Request rejected' });
   }
 
   // Peer MB fund transfers (Funding → Peer transfers tab)

@@ -52,7 +52,7 @@ export function CartOrderRoutingPage({ rules, branches, teams = [] }: Props) {
   return (
     <div>
       <PageHeader
-        title="Cart Order Routing"
+        title="Cart order routing"
         description="Configure which branch receives cart orders pulled from abandoned carts."
         backTo="/admin/settings"
         mobileInlineActions
@@ -174,7 +174,7 @@ function RulesTab({
         <CompactTable
           rowKey={(r: RoutingRule) => r.id}
           columns={[
-            { key: 'priority', header: '#', render: (r: RoutingRule) => <span className="text-xs text-gray-500">{r.priority}</span>, className: 'w-12 text-center' },
+            { key: 'priority', header: '#', render: (r: RoutingRule) => <span className="text-xs text-app-fg-muted">{r.priority}</span>, className: 'w-12 text-center' },
             { key: 'name', header: 'Rule Name', render: (r: RoutingRule) => <span className="font-medium text-sm">{r.name}</span> },
             { key: 'source', header: 'Source', render: (r: RoutingRule) => r.sourceBranchName ?? 'All branches' },
             { key: 'target', header: 'Target', render: (r: RoutingRule) => r.targetBranchName ?? 'Form branch' },
@@ -286,7 +286,7 @@ function RuleFormModal({
           onChange={(v) => setSourceBranchId(v || null)}
           clearable
         />
-        <p className="text-xs text-gray-500 dark:text-gray-400 -mt-2">
+        <p className="text-xs text-app-fg-muted -mt-2">
           Only route carts from campaigns in this branch. Leave empty to match all.
         </p>
 
@@ -298,7 +298,7 @@ function RuleFormModal({
           onChange={(v) => setTargetBranchId(v || null)}
           clearable
         />
-        <p className="text-xs text-gray-500 dark:text-gray-400 -mt-2">
+        <p className="text-xs text-app-fg-muted -mt-2">
           Route matching cart orders to this branch. Leave empty to keep them on the form's branch.
         </p>
 
@@ -310,7 +310,7 @@ function RuleFormModal({
               onChange={(e) => setCurrencyCode(e.target.value)}
               options={currencyOptions}
             />
-            <p className="text-xs text-gray-500 dark:text-gray-400 -mt-2">
+            <p className="text-xs text-app-fg-muted -mt-2">
               Only route carts of this country's currency. A country-specific rule wins over an Any country rule.
             </p>
           </>
@@ -328,7 +328,7 @@ function RuleFormModal({
               onChange={(v) => setTeamId(v || null)}
               clearable
             />
-            <p className="text-xs text-gray-500 dark:text-gray-400 -mt-2">
+            <p className="text-xs text-app-fg-muted -mt-2">
               Auto-assign only to closers in this team. Leave empty for any closer in the branch.
             </p>
           </>
@@ -341,7 +341,7 @@ function RuleFormModal({
           onChange={(e) => setPriority(e.target.value)}
           placeholder="0"
         />
-        <p className="text-xs text-gray-500 dark:text-gray-400 -mt-2">
+        <p className="text-xs text-app-fg-muted -mt-2">
           Higher number = evaluated first. First matching rule wins.
         </p>
 

@@ -1,4 +1,5 @@
 import type { PayrollFormula } from '@yannis/shared';
+import { ROLE_LABELS } from '~/features/settings/types';
 
 export interface UserBranchMembership {
   branchId: string;
@@ -76,7 +77,11 @@ export const ROLE_OPTIONS = [
   'AUDITOR',
 ];
 
+/** Display label for a role enum: the app's own labels (CS_CLOSER = "Sales Closer",
+ *  TPL_MANAGER = "3PL Manager"); anything else is title-cased. */
 export function formatRole(role: string): string {
+  const known = ROLE_LABELS[role];
+  if (known) return known;
   return role
     .split('_')
     .map((w) => w.charAt(0) + w.slice(1).toLowerCase())

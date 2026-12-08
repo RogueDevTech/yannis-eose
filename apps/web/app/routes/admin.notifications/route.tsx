@@ -145,10 +145,10 @@ export async function loader({ request }: LoaderFunctionArgs) {
 
   const rulesPromise: Promise<AutomationRule[]> =
     tab === 'automations'
-      ? apiRequest<{ result?: { data?: AutomationRule[] } }>(
+      ? apiRequest<{ result?: { data?: ApiAutomationRule[] } }>(
           '/trpc/notifications.getAutomationRules',
           { method: 'GET', cookie },
-        ).then((rulesRes) => (rulesRes.ok ? (rulesRes.data?.result?.data ?? []) : []))
+        ).then((rulesRes) => (rulesRes.ok ? (rulesRes.data?.result?.data ?? []).map(fromApiRule) : []))
       : Promise.resolve([]);
 
   const logBundlePromise: Promise<{ logs: DeliveryLogEntry[]; logPagination: DeliveryLogPagination }> =
@@ -325,16 +325,40 @@ function buildAutomationPayloadFromForm(formData: FormData) {
         : buildCronFromPreset(schedulePreset, scheduleTime);
   }
 
+  // The API's names (createAutomationRuleSchema): CRON/EVENT, cronExpr, eventKey, and
+  // optional fields left out rather than null. The form's SCHEDULED/EVENT_BASED,
+  // cronExpression and eventTrigger were rejected with a 400, so no rule could be saved.
+  const targetType = formData.get('targetType')?.toString();
+  const targetRole = formData.get('targetRole')?.toString() || undefined;
+  const targetUserId = formData.get('targetUserId')?.toString() || undefined;
   return {
     name: formData.get('name')?.toString(),
-    triggerType,
-    cronExpression,
-    eventTrigger: triggerType === 'EVENT_BASED' ? formData.get('eventTrigger')?.toString() : null,
-    targetType: formData.get('targetType')?.toString(),
-    targetRole: formData.get('targetRole')?.toString() || null,
-    targetUserId: formData.get('targetUserId')?.toString() || null,
+    triggerType: triggerType === 'EVENT_BASED' ? ('EVENT' as const) : ('CRON' as const),
+    cronExpr: cronExpression ?? undefined,
+    eventKey: triggerType === 'EVENT_BASED' ? formData.get('eventTrigger')?.toString() || undefined : undefined,
+    targetType,
+    targetRole: targetType === 'ROLE' ? targetRole : undefined,
+    targetUserId: targetType === 'USER' ? targetUserId : undefined,
     titleTemplate: formData.get('titleTemplate')?.toString(),
     bodyTemplate: formData.get('bodyTemplate')?.toString(),
+  };
+}
+
+/** A rule as the API returns it (push_automation_rules). */
+type ApiAutomationRule = Omit<AutomationRule, 'triggerType' | 'cronExpression' | 'eventTrigger'> & {
+  triggerType: 'CRON' | 'EVENT';
+  cronExpr?: string | null;
+  eventKey?: string | null;
+};
+
+/** API rule -> the panel's shape. */
+function fromApiRule(r: ApiAutomationRule): AutomationRule {
+  const { cronExpr, eventKey, triggerType, ...rest } = r;
+  return {
+    ...rest,
+    triggerType: triggerType === 'EVENT' ? 'EVENT_BASED' : 'SCHEDULED',
+    cronExpression: cronExpr ?? null,
+    eventTrigger: eventKey ?? null,
   };
 }
 

@@ -275,8 +275,11 @@ export function SuperAdminDashboard({ data, userName, filters }: SuperAdminDashb
                 <FunnelInfoIcon onClick={() => setBreakdownModal('heroRoas')} />
               </span>
             ),
-            value: `${marketingSafe.roas.toFixed(2)}x`,
-            valueClassName: marketingSafe.roas >= 2
+            // No approved spend: ROAS has nothing to divide by, so show '-' (not a red 0.00x).
+            value: marketingSafe.approvedSpend > 0 ? `${marketingSafe.roas.toFixed(2)}x` : '-',
+            valueClassName: !(marketingSafe.approvedSpend > 0)
+              ? 'text-app-fg-muted'
+              : marketingSafe.roas >= 2
               ? 'text-success-600 dark:text-success-400'
               : marketingSafe.roas >= 1
                 ? 'text-warning-600 dark:text-warning-400'
@@ -291,6 +294,7 @@ export function SuperAdminDashboard({ data, userName, filters }: SuperAdminDashb
             ),
             value: (
               <ConvertedRevenue
+                stacked
                 amount={marketingSafe.deliveredRevenue}
                 byCurrency={marketingSafe.deliveredRevenueByCurrency}
                 unconverted={marketingSafe.unconvertedRevenueByCurrency}
@@ -306,7 +310,7 @@ export function SuperAdminDashboard({ data, userName, filters }: SuperAdminDashb
               </span>
             ),
             value: fmt(marketingSafe.approvedSpend),
-            valueClassName: 'text-danger-600 dark:text-danger-400',
+            valueClassName: marketingSafe.approvedSpend > 0 ? 'text-danger-600 dark:text-danger-400' : 'text-app-fg',
           },
           {
             label: 'Deep analysis',
@@ -324,17 +328,17 @@ export function SuperAdminDashboard({ data, userName, filters }: SuperAdminDashb
         lines={[
           { label: 'Delivered revenue', value: fmt(marketingSafe.deliveredRevenue) },
           { label: 'Approved ad spend', value: fmt(marketingSafe.approvedSpend) },
-          { label: 'ROAS', value: `${marketingSafe.roas.toFixed(2)}x`, bold: true },
+          { label: 'ROAS', value: marketingSafe.approvedSpend > 0 ? `${marketingSafe.roas.toFixed(2)}x` : '- (no approved ad spend)', bold: true },
         ]}
       />
       <FunnelBreakdownModal
         open={breakdownModal === 'heroRevenue'}
         onClose={() => setBreakdownModal(null)}
         title="Delivered revenue: Breakdown"
-        description="DELIVERED + REMITTED order value, by created date in the selected period. Includes marketing funnel (edge-form/import) and cart graduated only."
+        description="Value of Delivered and Remitted orders created in these dates. Form and imported orders, plus cart orders that were delivered."
         lines={[
-          { label: 'Funnel (edge-form / import)', value: fmt(marketingSafe.funnelRevenue) },
-          { label: 'Cart graduated', value: fmt(marketingSafe.cartRevenue) },
+          { label: 'Form and imported orders', value: fmt(marketingSafe.funnelRevenue) },
+          { label: 'Cart orders (delivered)', value: fmt(marketingSafe.cartRevenue) },
           { label: 'Total', value: fmt(marketingSafe.deliveredRevenue), bold: true },
         ]}
       />
@@ -342,7 +346,7 @@ export function SuperAdminDashboard({ data, userName, filters }: SuperAdminDashb
         open={breakdownModal === 'heroAdSpend'}
         onClose={() => setBreakdownModal(null)}
         title="Ad spend: Breakdown"
-        description="The hero tile shows approved AD_SPEND only. That approved amount is the denominator for ROAS."
+        description="Only approved ad spend counts here. ROAS divides delivered revenue by this amount."
         lines={[
           { label: 'Approved (ROAS basis)', value: fmt(marketingSafe.approvedSpend) },
           { label: 'Pending (unapproved)', value: fmt(marketingSafe.pendingSpend), muted: true },
@@ -580,7 +584,7 @@ export function SuperAdminDashboard({ data, userName, filters }: SuperAdminDashb
                 title="Marketing Total: Breakdown"
                 description="Funnel orders from marketing forms only. Excludes offline, follow-up, and cart orders."
                 lines={[
-                  { label: 'Form orders (edge-form)', value: ordersTotal },
+                  { label: 'Form orders', value: ordersTotal },
                 ]}
               />
             </div>
@@ -667,7 +671,7 @@ export function SuperAdminDashboard({ data, userName, filters }: SuperAdminDashb
                       {
                         label: 'Unassigned',
                         value: offUnassigned,
-                        valueClassName: offUnassigned > 0 ? 'text-warning-600 dark:text-warning-400' : 'text-app-fg',
+                        valueClassName: 'text-warning-600 dark:text-warning-400',
                         to: offlineLink({ status: 'UNPROCESSED' }),
                       },
                       {
@@ -868,7 +872,7 @@ export function SuperAdminDashboard({ data, userName, filters }: SuperAdminDashb
             {
               label: 'Ad Spend',
               value: fmt(marketingSafe.approvedSpend),
-              valueClassName: 'text-danger-600 dark:text-danger-400',
+              valueClassName: marketingSafe.approvedSpend > 0 ? 'text-danger-600 dark:text-danger-400' : 'text-app-fg',
               title:
                 marketingSafe.pendingSpend > 0
                   ? `Approved ad spend (basis for CPA/ROAS). Pending unapproved: ${fmt(marketingSafe.pendingSpend)}`
@@ -893,8 +897,9 @@ export function SuperAdminDashboard({ data, userName, filters }: SuperAdminDashb
             },
             {
               label: 'Cost Per Acquisition',
-              value: fmt(marketingSafe.cpa),
-              valueClassName: cpaColorClass(marketingSafe.cpa),
+              // No approved spend: there is no cost per order to show.
+              value: marketingSafe.approvedSpend > 0 ? fmt(marketingSafe.cpa) : '-',
+              valueClassName: marketingSafe.approvedSpend > 0 ? cpaColorClass(marketingSafe.cpa) : 'text-app-fg-muted',
               title: 'Ad spend ÷ total orders',
               to: '/admin/marketing/expenses',
             },

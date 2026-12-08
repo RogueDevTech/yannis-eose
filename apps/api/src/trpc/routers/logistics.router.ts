@@ -27,6 +27,7 @@ import { TRPCError } from '@trpc/server';
 import { z } from 'zod';
 import { router, authedProcedure, permissionProcedure, middleware } from '../trpc';
 import { LogisticsService } from '../../logistics/logistics.service';
+import { invalidateAllOrderDetailCache } from './orders.router';
 import { isAdminLevel } from '../../common/authz';
 import { CacheService } from '../../common/cache/cache.service';
 
@@ -325,13 +326,19 @@ export const logisticsRouter = router({
   createDeliveryRemittance: authedProcedure
     .input(createDeliveryRemittanceSchema)
     .mutation(async ({ input, ctx }) => {
-      return getLogisticsService().createDeliveryRemittance(input, ctx.user, ctx.effectiveBranchIds);
+      const result = await getLogisticsService().createDeliveryRemittance(input, ctx.user, ctx.effectiveBranchIds);
+      // Order status moves (DELIVERED <-> REMITTED): drop the 60s order-detail cache.
+      await invalidateAllOrderDetailCache();
+      return result;
     }),
 
   updateDeliveryRemittance: authedProcedure
     .input(updateDeliveryRemittanceSchema)
     .mutation(async ({ input, ctx }) => {
-      return getLogisticsService().updateDeliveryRemittance(input, ctx.user, ctx.effectiveBranchIds);
+      const result = await getLogisticsService().updateDeliveryRemittance(input, ctx.user, ctx.effectiveBranchIds);
+      // Order status moves (DELIVERED <-> REMITTED): drop the 60s order-detail cache.
+      await invalidateAllOrderDetailCache();
+      return result;
     }),
 
   listDeliveryRemittances: authedProcedure
@@ -482,7 +489,10 @@ export const logisticsRouter = router({
   markDeliveryRemittanceReceived: permissionProcedure('finance.approve', 'finance.cashRemittance.markReceived')
     .input(markDeliveryRemittanceReceivedSchema)
     .mutation(async ({ input, ctx }) => {
-      return getLogisticsService().markDeliveryRemittanceReceived(input, ctx.user, ctx.effectiveBranchIds);
+      const result = await getLogisticsService().markDeliveryRemittanceReceived(input, ctx.user, ctx.effectiveBranchIds);
+      // Order status moves (DELIVERED <-> REMITTED): drop the 60s order-detail cache.
+      await invalidateAllOrderDetailCache();
+      return result;
     }),
 
   getDeliveryRemittance: authedProcedure
@@ -494,7 +504,10 @@ export const logisticsRouter = router({
   disputeDeliveryRemittance: permissionProcedure('finance.approve')
     .input(disputeDeliveryRemittanceSchema)
     .mutation(async ({ input, ctx }) => {
-      return getLogisticsService().disputeDeliveryRemittance(input, ctx.user, ctx.effectiveBranchIds);
+      const result = await getLogisticsService().disputeDeliveryRemittance(input, ctx.user, ctx.effectiveBranchIds);
+      // Order status moves (DELIVERED <-> REMITTED): drop the 60s order-detail cache.
+      await invalidateAllOrderDetailCache();
+      return result;
     }),
 
   // Delivery confirmation requests (rider/3PL submit → HOL approve/reject)

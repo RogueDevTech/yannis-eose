@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { PageHeader } from '~/components/ui/page-header';
 import { DateFilterBar } from '~/components/ui/date-filter-bar';
 import { Button } from '~/components/ui/button';
@@ -91,6 +91,13 @@ export function ReportShell({
     () => new Set(defaultColumns.length ? defaultColumns : columns.map((c) => c.key)),
   );
   const [pickerOpen, setPickerOpen] = useState(false);
+  // Escape closes the column picker, like every other menu.
+  useEffect(() => {
+    if (!pickerOpen) return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setPickerOpen(false); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [pickerOpen]);
   const [exportOpen, setExportOpen] = useState(false);
   const [sortKey, setSortKey] = useState<string | null>(null);
   const [sortDir, setSortDir] = useState<SortDir>('desc');
@@ -204,10 +211,10 @@ export function ReportShell({
                   <button
                     type="button"
                     aria-hidden
-                    className="fixed inset-0 z-10 cursor-default"
+                    className="fixed inset-0 z-40 cursor-default"
                     onClick={() => setPickerOpen(false)}
                   />
-                  <div className="absolute right-0 z-20 mt-1 w-56 max-h-80 overflow-y-auto rounded-lg border border-app-border bg-app-elevated p-2 shadow-lg">
+                  <div className="absolute right-0 z-50 mt-1 w-56 max-h-80 overflow-y-auto rounded-lg border border-app-border bg-app-elevated p-2 shadow-lg">
                     {columns.map((c) => (
                       <label
                         key={c.key}

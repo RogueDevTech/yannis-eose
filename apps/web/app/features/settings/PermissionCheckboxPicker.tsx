@@ -113,7 +113,7 @@ export function PermissionCheckboxPicker({
         <SearchInput
           value={query}
           onChange={setQuery}
-          placeholder="Search permissions (code, resource, action)..."
+          placeholder="Search permissions"
           debounceMs={120}
           withSubmitButton
         />

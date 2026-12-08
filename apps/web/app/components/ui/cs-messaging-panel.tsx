@@ -38,6 +38,13 @@ interface CSMessagingPanelProps {
   deliveryAddress?: string | null;
   productName?: string | null;
   estimatedDate?: string | null;
+  /** Order number as staff and customers see it (e.g. YNS-12001), for {{order_id}}. */
+  orderNumberLabel?: string | null;
+  /** First line's quantity, for {{quantity}}. */
+  quantity?: number | null;
+  /** Order total already formatted in the order's currency, for {{total_amount}}. */
+  totalAmountLabel?: string | null;
+  paymentStatus?: string | null;
   /** Children rendered in the "Call" tab (existing VOIP/manual-call UI) */
   callContent?: React.ReactNode;
   /** Whether the call tab should be shown (VOIP or manual mode) */
@@ -77,6 +84,10 @@ export function CSMessagingPanel({
   deliveryAddress,
   productName,
   estimatedDate,
+  orderNumberLabel,
+  quantity,
+  totalAmountLabel,
+  paymentStatus,
   callContent,
   showCallTab = true,
 }: CSMessagingPanelProps) {
@@ -306,10 +317,14 @@ export function CSMessagingPanel({
   const renderTemplateWithOrderData = (templateBody: string): string => {
     return templateBody
       .replace(/\{\{\s*customer_name\s*\}\}/g, customerName ?? '')
-      .replace(/\{\{\s*order_id\s*\}\}/g, orderId.slice(0, 8).toUpperCase())
+      .replace(/\{\{\s*order_id\s*\}\}/g, orderNumberLabel ?? orderId.slice(0, 8).toUpperCase())
       .replace(/\{\{\s*product_name\s*\}\}/g, productName ?? '')
       .replace(/\{\{\s*delivery_address\s*\}\}/g, deliveryAddress ?? '')
-      .replace(/\{\{\s*estimated_date\s*\}\}/g, estimatedDate ?? '');
+      .replace(/\{\{\s*estimated_date\s*\}\}/g, estimatedDate ?? '')
+      // The editor offers these too; left out, customers received the raw {{...}} text.
+      .replace(/\{\{\s*quantity\s*\}\}/g, quantity != null ? String(quantity) : '')
+      .replace(/\{\{\s*total_amount\s*\}\}/g, totalAmountLabel ?? '')
+      .replace(/\{\{\s*payment_status\s*\}\}/g, paymentStatus ?? '');
   };
 
   const handleSend = () => {
@@ -563,7 +578,7 @@ export function CSMessagingPanel({
                 />
               )}
               {selectedTemplate && (
-                <div className="p-2.5 rounded-lg bg-app-hover/60 text-xs text-app-fg-muted font-mono whitespace-pre-wrap border border-app-border">
+                <div className="p-2.5 rounded-lg bg-app-hover/60 text-xs text-app-fg-muted whitespace-pre-wrap border border-app-border">
                   {renderTemplateWithOrderData(selectedTemplate.body)}
                 </div>
               )}

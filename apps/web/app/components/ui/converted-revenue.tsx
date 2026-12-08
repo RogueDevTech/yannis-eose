@@ -16,6 +16,8 @@ interface Props {
    */
   currencyCode?: string | null;
   className?: string;
+  /** Put each unconverted currency on its own line under the ₦ amount (narrow stat tiles). */
+  stacked?: boolean;
 }
 
 /**
@@ -24,7 +26,7 @@ interface Props {
  * A currency with no FX rate is never folded in 1:1: it is listed separately,
  * with a "Set FX rate" link for users who can edit rates.
  */
-export function ConvertedRevenue({ amount, byCurrency, unconverted, currencyCode, className }: Props) {
+export function ConvertedRevenue({ amount, byCurrency, unconverted, currencyCode, className, stacked = false }: Props) {
   const currencies = useCurrenciesCatalog();
   const adminData = useRouteLoaderData('routes/admin') as
     | { user?: { role: string; permissions?: string[] | null } | null }
@@ -42,10 +44,13 @@ export function ConvertedRevenue({ amount, byCurrency, unconverted, currencyCode
   const missing = Object.entries(unconverted ?? {}).filter(([, v]) => v);
 
   return (
-    <span className={className} title={title}>
+    <span
+      className={[className, stacked && missing.length ? 'inline-flex flex-col items-end leading-tight' : ''].filter(Boolean).join(' ')}
+      title={title}
+    >
       {fmt(amount, NGN.code)}
       {missing.map(([code, v]) => (
-        <span key={code} className="ml-2 whitespace-nowrap text-xs text-app-fg-muted">
+        <span key={code} className={`${stacked ? '' : 'ml-2 '}whitespace-nowrap text-xs text-app-fg-muted`}>
           + {fmt(v, code)}{' '}
           {canSetRate ? (
             <Link to="/admin/settings/currencies" className="text-brand-500 hover:text-brand-600 underline">

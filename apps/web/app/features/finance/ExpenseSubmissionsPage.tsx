@@ -12,6 +12,8 @@ import { Button } from '~/components/ui/button';
 import { StatusBadge } from '~/components/ui/status-badge';
 import { TextInput } from '~/components/ui/text-input';
 import { AmountInput } from '~/components/ui/amount-input';
+import { FileUpload, type FileUploadUploadState } from '~/components/ui/file-upload';
+import { ASSET_FOLDERS } from '~/lib/object-storage';
 import { NairaPrice } from '~/components/ui/naira-price';
 import { SearchableSelect, type SearchableSelectOption } from '~/components/ui/searchable-select';
 import { FormSelect } from '~/components/ui/form-select';
@@ -82,6 +84,7 @@ export function ExpenseSubmissionsPage({
 
   // Modal state
   const [showSubmitModal, setShowSubmitModal] = useState(false);
+  const [receiptUploadState, setReceiptUploadState] = useState<FileUploadUploadState>('idle');
   const [viewTarget, setViewTarget] = useState<ExpenseRow | null>(null);
   const [approveTarget, setApproveTarget] = useState<ExpenseRow | null>(null);
   const [rejectTarget, setRejectTarget] = useState<ExpenseRow | null>(null);
@@ -109,11 +112,14 @@ export function ExpenseSubmissionsPage({
     });
   };
 
-  useFetcherToast(submitFetcher.data);
-  useFetcherToast(approveFetcher.data);
-  useFetcherToast(rejectFetcher.data);
+  useFetcherToast(submitFetcher.data, { successMessage: 'Expense submitted for approval' });
+  useFetcherToast(approveFetcher.data, { successMessage: 'Expense approved' });
+  useFetcherToast(rejectFetcher.data, { successMessage: 'Expense rejected' });
 
-  useCloseOnFetcherSuccess(submitFetcher, () => setShowSubmitModal(false));
+  useCloseOnFetcherSuccess(submitFetcher, () => {
+    setShowSubmitModal(false);
+    setReceiptUploadState('idle');
+  });
   useCloseOnFetcherSuccess(approveFetcher, () => {
     setApproveTarget(null);
     setSelectedGlAccountId('');
@@ -487,7 +493,7 @@ export function ExpenseSubmissionsPage({
 
       {/* ── Submit Expense Modal ─────────────────────────────────────── */}
       {showSubmitModal && (
-        <Modal open onClose={() => setShowSubmitModal(false)} maxWidth="max-w-lg">
+        <Modal open onClose={() => { setShowSubmitModal(false); setReceiptUploadState('idle'); }} maxWidth="max-w-lg">
           <div className="p-6 space-y-4">
             <h2 className="text-lg font-semibold text-app-fg">Submit Expense</h2>
             <submitFetcher.Form method="post" className="space-y-3" onSubmit={handleSubmitExpense}>
@@ -499,14 +505,22 @@ export function ExpenseSubmissionsPage({
                 <label className="block text-sm font-medium text-app-fg">Amount</label>
                 <AmountInput name="amount" prefix="₦" required />
               </div>
-              <TextInput label="Receipt URL" name="receiptUrl" placeholder="https://..." />
+              {/* Upload the receipt (photo or PDF); its stored URL is posted as receiptUrl. */}
+              <FileUpload
+                folder={ASSET_FOLDERS.RECEIPTS}
+                name="receiptUrl"
+                label="Receipt (optional)"
+                onUpload={() => undefined}
+                onUploadStateChange={setReceiptUploadState}
+              />
 
               <div className="flex justify-end gap-2 pt-2">
-                <Button type="button" variant="secondary" onClick={() => setShowSubmitModal(false)}>
+                <Button type="button" variant="secondary" onClick={() => { setShowSubmitModal(false); setReceiptUploadState('idle'); }}>
                   Cancel
                 </Button>
                 <Button
                   type="submit"
+                  disabled={receiptUploadState === 'uploading'}
                   loading={submitFetcher.state !== 'idle'}
                   loadingText="Submitting..."
                 >

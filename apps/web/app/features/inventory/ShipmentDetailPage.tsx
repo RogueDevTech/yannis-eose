@@ -65,6 +65,9 @@ function isStatusReached(current: ShipmentStatus, target: ShipmentStatus): boole
 
 export function ShipmentDetailPage({ data, actionUrl }: ShipmentDetailPageProps) {
   const { shipment, lines, summary, stockDistribution, allowedTransitions } = data;
+  // The API strips cost fields (factoryCost, landed cost) for users without finance access.
+  // Then hide the cost columns instead of showing a withheld cost as ₦0.
+  const costsHidden = lines.length > 0 && lines.every((l) => !('factoryCost' in l) || l.factoryCost == null);
   // The shipment's own currency symbol (Tanzania → TSh, Ghana → GH₵, …). Every
   // money value on this page is denominated in the shipment's country, not the
   // viewer's — so drive the symbol off shipment.currencyCode, never a ₦ literal.
@@ -324,6 +327,10 @@ export function ShipmentDetailPage({ data, actionUrl }: ShipmentDetailPageProps)
     ],
     [shipment.destinationLocationId, shipment.destinationLocationName, currencySymbol],
   );
+  const visibleLineColumns = useMemo(
+    () => (costsHidden ? lineColumns.filter((c) => c.key !== 'factory' && c.key !== 'landing') : lineColumns),
+    [lineColumns, costsHidden],
+  );
 
   return (
     <div className="space-y-4">
@@ -502,7 +509,7 @@ export function ShipmentDetailPage({ data, actionUrl }: ShipmentDetailPageProps)
       <section className="md:rounded-xl md:border md:border-app-border md:bg-app-elevated md:p-4 md:shadow-card">
         <CardHeader title={`Line items (${lines.length})`} className="mb-2 md:mb-4" />
         <CompactTable
-          columns={lineColumns}
+          columns={visibleLineColumns}
           rows={lines}
           rowKey={(l) => l.id}
           emptyTitle="No line items on this shipment"
@@ -635,12 +642,18 @@ export function ShipmentDetailPage({ data, actionUrl }: ShipmentDetailPageProps)
                       {line.productName ?? line.productId.slice(0, 8)}
                     </p>
                     <p className="text-xs text-app-fg-muted">
-                      Expected: <span className="tabular-nums">{line.expectedQuantity}</span> · Factory{' '}
-                      {formatMoney(line.factoryCost, currencySymbol)}
+                      Expected: <span className="tabular-nums">{line.expectedQuantity}</span>
+                      {!costsHidden && (
+                        <>
+                          {' '}· Factory {formatMoney(line.factoryCost, currencySymbol)}
+                        </>
+                      )}
                     </p>
-                    <p className="text-xs text-app-fg-muted">
-                      Allocated landing: <span className="tabular-nums">{formatMoney(livePreview.get(line.id), currencySymbol)}</span>
-                    </p>
+                    {!costsHidden && (
+                      <p className="text-xs text-app-fg-muted">
+                        Allocated landing: <span className="tabular-nums">{formatMoney(livePreview.get(line.id), currencySymbol)}</span>
+                      </p>
+                    )}
                   </div>
                   <div className="sm:col-span-3">
                     <FormField label="Received qty">

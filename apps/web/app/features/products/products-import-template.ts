@@ -57,9 +57,9 @@ export function downloadProductsImportTemplate(categories: CategoryInfo[]): void
       'Category',
       categories.length > 0
         ? 'Pick one of the values listed below (case-insensitive). Leave blank for no category.'
-        : 'Optional. Match a name from Admin → Categories — none configured yet.',
+        : 'Optional. Match a name from Admin → Categories (none set up yet).',
     ],
-    ['Description', 'Free text — short blurb.'],
+    ['Description', 'Free text: a short blurb.'],
     ['Gallery URLs', 'Public http(s) URLs, comma- or semicolon-separated.'],
     ['', ''],
     [

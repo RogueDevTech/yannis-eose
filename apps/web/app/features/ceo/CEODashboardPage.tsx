@@ -405,6 +405,7 @@ export function CEODashboardPage({
         <OrdersChartViewShellSkeleton />
       ) : (
       <TableLoadingOverlay show={isLoaderRefetchBusy} minHeightClassName="min-h-[24rem]">
+      <div className="space-y-6">
       <div>
         <h2 className="text-xs font-semibold text-app-fg-muted uppercase tracking-wider mb-3">
           Revenue & orders over time
@@ -480,6 +481,7 @@ export function CEODashboardPage({
           )}
         </div>
       </div>
+      </div>
       </TableLoadingOverlay>
       )}
       </>
@@ -488,7 +490,7 @@ export function CEODashboardPage({
       {/* ── Data view: KPIs, lists, grids (no charts) ─────────────────────── */}
       {!showChartView && (
         <TableLoadingOverlay show={isLoaderRefetchBusy} minHeightClassName="min-h-[20rem]">
-        <>
+        <div className="space-y-6">
       {/* ── HERO: ROAS on Ad Spend (CEO priority #1) ────────── */}
       <div className="card">
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
@@ -926,14 +928,14 @@ export function CEODashboardPage({
         </div>
       </div>
 
-      </>
+      </div>
         </TableLoadingOverlay>
       )}
 
       {/* ── Chart view only: content by topic (Orders / Media buyers / CS) ───────────────── */}
       {showChartView && !isChartLoading && (
       <TableLoadingOverlay show={isLoaderRefetchBusy} minHeightClassName="min-h-[16rem]">
-      <>
+      <div className="space-y-6">
         {/* Topic filter: only visible in chart section */}
         <div className="flex items-center gap-3 flex-wrap">
           <label htmlFor="chart-topic" className="text-sm font-medium text-app-fg-muted">Chart topic</label>
@@ -1207,7 +1209,7 @@ export function CEODashboardPage({
           )}
         </div>
         )}
-      </>
+      </div>
       </TableLoadingOverlay>
       )}
 

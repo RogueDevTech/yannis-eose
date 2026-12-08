@@ -17,7 +17,7 @@ import { useFetcherToast } from '~/components/ui/toast';
 import { useCloseOnFetcherSuccess } from '~/hooks/useCloseOnFetcherSuccess';
 import { ModalFetcherInlineError, useFetcherActionSurface } from '~/hooks/use-fetcher-action-surface';
 
-export const meta: MetaFunction = () => [{ title: 'Company Groups — Yannis EOSE' }];
+export const meta: MetaFunction = () => [{ title: 'Company groups — Yannis EOSE' }];
 
 interface BranchGroup {
   id: string;
@@ -81,7 +81,7 @@ export default function CompanyGroupsPage() {
   return (
     <div className="space-y-6">
       <PageHeader
-        title="Company Groups"
+        title="Company groups"
         backTo="/admin/settings?tab=system"
         mobileInlineActions
         description="Group branches into companies for data isolation."

@@ -1,4 +1,4 @@
-import { Link, useFetcher } from '@remix-run/react';
+import { useFetcher } from '@remix-run/react';
 import { useState } from 'react';
 import {
   CompactTable,
@@ -10,6 +10,7 @@ import { ModalFetcherInlineError, useFetcherActionSurface } from '~/hooks/use-fe
 import { useCloseOnFetcherSuccess } from '~/hooks/useCloseOnFetcherSuccess';
 import { FormSelect } from '~/components/ui/form-select';
 import { TextInput } from '~/components/ui/text-input';
+import { UserPicker, type UserResult } from './PushUserPicker';
 import { Textarea } from '~/components/ui/textarea';
 
 export interface AutomationRule {
@@ -94,19 +95,35 @@ function buildCron(preset: RuleFormState['schedulePreset'], time: string): strin
   }
 }
 
+/** Read a saved cron back into the form's preset + time (the reverse of buildCron). */
+export function parseCron(cron: string | null | undefined): { preset: RuleFormState['schedulePreset']; time: string } {
+  const m = /^(\d{1,2}) (\d{1,2}) \* \* (\*|1|1-5)$/.exec((cron ?? '').trim());
+  if (!m) return { preset: 'custom', time: '09:00' };
+  const time = `${(m[2] ?? '9').padStart(2, '0')}:${(m[1] ?? '0').padStart(2, '0')}`;
+  const preset = m[3] === '*' ? 'daily' : m[3] === '1' ? 'monday' : 'weekday';
+  return { preset, time };
+}
+
+const PRESET_WORDS: Record<Exclude<RuleFormState['schedulePreset'], 'custom'>, string> = {
+  daily: 'Every day',
+  monday: 'Every Monday',
+  weekday: 'Every weekday',
+};
+
 function describeCron(rule: AutomationRule): string {
   if (rule.triggerType === 'EVENT_BASED') {
-    return EVENT_OPTIONS.find((e) => e.value === rule.eventTrigger)?.label ?? rule.eventTrigger ?? '—';
+    return EVENT_OPTIONS.find((e) => e.value === rule.eventTrigger)?.label ?? rule.eventTrigger ?? '-';
   }
-  if (!rule.cronExpression) return '—';
-  return `cron: ${rule.cronExpression}`;
+  if (!rule.cronExpression) return '-';
+  const { preset, time } = parseCron(rule.cronExpression);
+  return preset === 'custom' ? `Custom: ${rule.cronExpression}` : `${PRESET_WORDS[preset]} at ${time}`;
 }
 
 function describeTarget(rule: AutomationRule): string {
   if (rule.targetType === 'ALL') return 'Everyone';
   if (rule.targetType === 'ROLE')
-    return ALL_ROLES.find((r) => r.value === rule.targetRole)?.label ?? rule.targetRole ?? '—';
-  return `User: ${rule.targetUserId ?? '—'}`;
+    return ALL_ROLES.find((r) => r.value === rule.targetRole)?.label ?? rule.targetRole ?? '-';
+  return 'One user';
 }
 
 function relativeTime(iso: string | null | undefined): string {
@@ -135,6 +152,7 @@ export function NotificationsAutomationsPanel({ rules }: NotificationsAutomation
   const [modalOpen, setModalOpen] = useState(false);
   const [editingRule, setEditingRule] = useState<AutomationRule | null>(null);
   const [form, setForm] = useState<RuleFormState>(EMPTY_FORM);
+  const [pickedUser, setPickedUser] = useState<UserResult | null>(null);
 
   function openCreate() {
     setEditingRule(null);
@@ -147,8 +165,10 @@ export function NotificationsAutomationsPanel({ rules }: NotificationsAutomation
     setForm({
       name: rule.name,
       triggerType: rule.triggerType,
-      schedulePreset: 'daily',
-      scheduleTime: '09:00',
+      // Open on the rule's real schedule (it used to always show "Every day at 09:00",
+      // and saving would overwrite the schedule).
+      schedulePreset: parseCron(rule.cronExpression).preset,
+      scheduleTime: parseCron(rule.cronExpression).time,
       customCron: rule.cronExpression ?? '0 9 * * *',
       eventTrigger: rule.eventTrigger ?? 'agent_inactive_2h',
       targetType: rule.targetType,
@@ -271,15 +291,18 @@ export function NotificationsAutomationsPanel({ rules }: NotificationsAutomation
           <h2 className="text-xl font-semibold text-app-fg">Push automation rules</h2>
           <p className="mt-0.5 text-sm text-app-fg-muted">Scheduled and event-driven push notifications.</p>
         </div>
-        <Link
-          to="/admin/notifications/automations/new"
+        {/* One form for new and edited rules (the dialog below). The old separate
+            /automations/new page asked for a raw user ID; it now redirects here. */}
+        <button
+          type="button"
+          onClick={openCreate}
           className="shrink-0 flex items-center gap-1.5 rounded-lg bg-brand-600 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-brand-700 dark:bg-brand-500 dark:hover:bg-brand-600"
         >
           <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor">
             <path strokeLinecap="round" strokeLinejoin="round" d="M12 4.5v15m7.5-7.5h-15" />
           </svg>
           New rule
-        </Link>
+        </button>
       </div>
 
       <div className="list-panel">
@@ -375,7 +398,7 @@ export function NotificationsAutomationsPanel({ rules }: NotificationsAutomation
                       { value: 'daily', label: 'Every day at…' },
                       { value: 'monday', label: 'Every Monday at…' },
                       { value: 'weekday', label: 'Every weekday at…' },
-                      { value: 'custom', label: 'Custom cron expression' },
+                      { value: 'custom', label: 'Custom schedule (cron)' },
                     ] as { value: RuleFormState['schedulePreset']; label: string }[]
                   ).map(({ value, label }) => (
                     <div key={value} className="flex items-center gap-3">
@@ -442,7 +465,7 @@ export function NotificationsAutomationsPanel({ rules }: NotificationsAutomation
                         onChange={() => setField('targetType', t)}
                         className="sr-only"
                       />
-                      {t === 'ALL' ? 'Everyone' : t === 'ROLE' ? 'By role' : 'Specific user'}
+                      {t === 'ALL' ? 'Everyone' : t === 'ROLE' ? 'By role' : 'One user'}
                     </label>
                   ))}
                 </div>
@@ -457,14 +480,22 @@ export function NotificationsAutomationsPanel({ rules }: NotificationsAutomation
                   />
                 )}
                 {form.targetType === 'USER' && (
-                  <TextInput
-                    type="text"
-                    name="targetUserId"
-                    value={form.targetUserId}
-                    onChange={(e) => setField('targetUserId', e.target.value)}
-                    placeholder="User ID"
-                    wrapperClassName="mt-2"
-                  />
+                  <div className="mt-2">
+                    <input type="hidden" name="targetUserId" value={form.targetUserId} />
+                    <UserPicker
+                      value={
+                        pickedUser && pickedUser.id === form.targetUserId
+                          ? pickedUser
+                          : form.targetUserId
+                            ? { id: form.targetUserId, name: 'Current person', email: '', role: '', hasPushSubscription: true }
+                            : null
+                      }
+                      onChange={(u) => {
+                        setPickedUser(u);
+                        setField('targetUserId', u?.id ?? '');
+                      }}
+                    />
+                  </div>
                 )}
               </div>
 
@@ -504,7 +535,6 @@ export function NotificationsAutomationsPanel({ rules }: NotificationsAutomation
                   maxLength={BODY_MAX}
                   rows={3}
                   placeholder="e.g. You have {{order_count}} orders pending today."
-                  showCount
                   className="resize-none"
                 />
                 <PlaceholderChips onInsert={(chip) => setField('bodyTemplate', form.bodyTemplate + chip)} />

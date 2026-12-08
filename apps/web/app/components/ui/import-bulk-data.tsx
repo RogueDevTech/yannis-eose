@@ -510,7 +510,7 @@ export function ImportBulkData<
             <p className="text-mini font-semibold uppercase tracking-wider text-app-fg-muted">
               Expected columns
               <span className="ml-1.5 font-normal normal-case tracking-normal text-micro text-app-fg-muted">
-                — tap one for details · <span className="text-danger-500">*</span> required
+                Tap one for details. <span className="text-danger-500">*</span> required
               </span>
             </p>
             {referenceContent}
@@ -567,7 +567,7 @@ export function ImportBulkData<
           {/* ── Desktop: horizontal table ─────────────────────────────── */}
           {/* No `overflow-x-auto`: it would pin the sticky header to this box
               instead of the page. */}
-          <div className="hidden sm:block">
+          <div className="hidden sm:block overflow-x-auto [--table-sticky-top:0px]">
             <table className="w-full text-xs">
               <thead className="text-app-fg-muted">
                 <tr>

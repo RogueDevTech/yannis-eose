@@ -17,6 +17,7 @@
  */
 
 import type { CSSProperties } from 'react';
+import { ROLE_LABELS } from '~/features/settings/types';
 
 export type RoleColor = 'red' | 'blue' | 'amber' | 'green' | 'indigo' | 'purple' | 'slate';
 
@@ -114,6 +115,9 @@ const ROLE_WORD_OVERRIDES: Record<string, string> = {
 
 /** Turn a role enum (`HEAD_OF_CS`) into a display label (`Head of CS`). */
 export function formatRoleLabel(role: string): string {
+  // The app's own names first (CS_CLOSER = "Sales Closer", TPL_MANAGER = "3PL Manager").
+  const known = ROLE_LABELS[role];
+  if (known) return known;
   return role
     .split('_')
     .map((word) => {

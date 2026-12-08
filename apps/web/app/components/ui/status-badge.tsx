@@ -105,11 +105,15 @@ interface StatusBadgeProps {
   className?: string;
 }
 
+// Acronyms stay upper case: PENDING_HR reads "Pending HR", not "Pending Hr".
+const STATUS_ACRONYMS = new Set(['hr', 'cs', 'paye', 'vat']);
+
 function formatStatusLabel(status: string): string {
   return status
     .toLowerCase()
-    .replace(/_/g, ' ')
-    .replace(/\b\w/g, (c) => c.toUpperCase());
+    .split('_')
+    .map((w) => (STATUS_ACRONYMS.has(w) ? w.toUpperCase() : w.charAt(0).toUpperCase() + w.slice(1)))
+    .join(' ');
 }
 
 const textColorClasses: Record<BadgeVariant, string> = {

@@ -1260,7 +1260,7 @@ export function SettingsPage({
                     </svg>
                   </div>
                   <div>
-                    <h3 className="text-lg font-semibold text-app-fg">Follow up order config</h3>
+                    <h3 className="text-lg font-semibold text-app-fg">Follow-up orders</h3>
                     <p className="text-sm text-app-fg-muted">
                       Auto-pull stale orders into follow-up for CS to rework.
                     </p>
@@ -1300,7 +1300,7 @@ export function SettingsPage({
                     </svg>
                   </div>
                   <div>
-                    <h3 className="text-lg font-semibold text-app-fg">Cart order config</h3>
+                    <h3 className="text-lg font-semibold text-app-fg">Cart order routing</h3>
                     <p className="text-sm text-app-fg-muted">
                       Configure which branch receives cart orders from abandoned carts.
                     </p>
@@ -1526,7 +1526,7 @@ export function SettingsPage({
                     </svg>
                   </div>
                   <div>
-                    <h3 className="text-lg font-semibold text-app-fg">Multi Country</h3>
+                    <h3 className="text-lg font-semibold text-app-fg">Countries and currencies</h3>
                     <p className="text-sm text-app-fg-muted">
                       Add currencies and set FX rates for multi-currency operations.
                     </p>

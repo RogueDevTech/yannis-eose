@@ -104,11 +104,10 @@ export function GeneralLedgerPage({
         render: (e) => {
           const d = new Date(e.eventDate);
           return (
+            // A posting date, not a moment: no time (it read 1:00 am on every line). Also keeps
+            // the table inside the page (with the time it overflowed by ~130px at 1440 wide).
             <span className="text-xs text-app-fg-muted">
-              {d.toLocaleDateString('en-NG', { day: 'numeric', month: 'short', year: 'numeric' })}
-              <span className="ml-1 text-app-fg-muted/60">
-                {d.toLocaleTimeString('en-NG', { hour: '2-digit', minute: '2-digit', hour12: true })}
-              </span>
+              {d.toLocaleDateString('en-NG', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' })}
             </span>
           );
         },
@@ -132,7 +131,7 @@ export function GeneralLedgerPage({
         render: (e) => {
           return (
             <span
-              className="text-sm text-app-fg truncate block max-w-[8rem] sm:max-w-[14rem] lg:max-w-[20rem]"
+              className="text-sm text-app-fg truncate block max-w-[8rem] sm:max-w-[14rem] lg:max-w-[16rem]"
               title={e.description}
             >
               {e.description}

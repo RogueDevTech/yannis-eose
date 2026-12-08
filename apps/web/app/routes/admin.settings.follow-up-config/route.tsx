@@ -6,7 +6,7 @@ import { apiRequest, getSessionCookie, requirePermission, safeStatus } from '~/l
 import { extractApiErrorMessage } from '~/lib/api-error';
 import { FollowUpConfigPage } from '~/features/settings/FollowUpConfigPage';
 
-export const meta: MetaFunction = () => [{ title: 'Follow-up config — Yannis EOSE' }];
+export const meta: MetaFunction = () => [{ title: 'Follow-up orders — Yannis EOSE' }];
 
 export const shouldRevalidate: ShouldRevalidateFunction = ({
   defaultShouldRevalidate,

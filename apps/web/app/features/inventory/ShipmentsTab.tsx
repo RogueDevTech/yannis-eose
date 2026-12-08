@@ -147,7 +147,7 @@ export function ShipmentsTab({
           title="No shipments yet"
           description={
             canIntake
-              ? 'Track incoming stock from suppliers — record planned shipments or log goods that already arrived.'
+              ? 'Track incoming stock from suppliers. Record planned shipments, or log goods that already arrived.'
               : 'No inbound shipments have been recorded for your branch yet.'
           }
           action={
