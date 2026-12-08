@@ -114,7 +114,7 @@ export function ProductsImportPage({ categories }: ProductsImportPageProps) {
             controlSize="sm"
             wrapperClassName="w-full"
             triggerClassName={importSelectClass(errored)}
-            placeholder="— None —"
+            placeholder="None"
             searchPlaceholder="Search categories..."
             options={categories.map((c) => ({ value: c.id, label: c.name }))}
           />

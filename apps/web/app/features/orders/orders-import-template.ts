@@ -70,7 +70,7 @@ export function downloadOrdersImportTemplate(): void {
   const referenceRows: string[][] = [
     ['Column', 'Rule'],
     ['Order ID', 'Required. A unique ID from your source (the idempotency key). Re-importing the same ID OVERWRITES that order instead of creating a duplicate.'],
-    ['Date', 'Order date. Accepts "4/29/2026", "5/2/2026 9:05:30", or ISO format. Optional — defaults to today.'],
+    ['Date', 'Order date. Accepts "4/29/2026", "5/2/2026 9:05:30", or ISO format. Optional: defaults to today.'],
     ['Name', 'Customer name. Required, min 2 characters.'],
     ['Phone Number', 'Customer phone. Required. Accepts any format (spaces, dashes tolerated).'],
     ['WhatsApp Number', 'Optional. Stored as reference in custom fields.'],
@@ -94,8 +94,8 @@ export function downloadOrdersImportTemplate(): void {
     ['Comment 1–3', 'Optional. Combined and stored in custom fields.'],
     ['', ''],
     ['Valid statuses', ''],
-    ['Pending', 'Imported as CS_ASSIGNED — assigned to the selected CS agent, ready to work.'],
-    ['Delivered and Cash Remitted', 'Imported as REMITTED — historical completed order.'],
+    ['Pending', 'Imported as Assigned: given to the closer in CS ID, ready to work.'],
+    ['Delivered and Cash Remitted', 'Imported as Cash Remitted: a finished past order.'],
   ];
   const refWs = XLSX.utils.aoa_to_sheet(referenceRows);
   refWs['!cols'] = [{ wch: 28 }, { wch: 70 }];
