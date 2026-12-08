@@ -56,8 +56,15 @@ while IFS= read -r -d '' f; do
   name="$(basename "$f")"
   n=$((n + 1))
   id="$(awk -F'\t' -v n="$name" '$1==n {print $2; exit}' "$existing")"
-  newer=""
-  if [ -n "$id" ]; then
+  newer=""; rename=""
+  if [ -z "$id" ]; then
+    # Renamed video (same number and version, new title): reuse that Drive file, so its
+    # id and the Tutorials link stay. Key = "NN" + " - Desktop.mp4" / " - Mobile.mp4".
+    key="${name:0:2}|${name##* - }"
+    match="$(awk -F'\t' -v k="$key" '{ n=$1; sub(/.* - /, "", n); if (substr($1,1,2) "|" n == k) { print $2; exit } }' "$existing")"
+    [ -n "$match" ] && { id="$match"; rename=1; newer=1; }
+  fi
+  if [ -n "$id" ] && [ -z "$rename" ]; then
     remote="$(awk -F'\t' -v n="$name" '$1==n {print $3; exit}' "$existing")"
     newer="$(python3 -c 'import sys,os,datetime as d; r=d.datetime.fromisoformat(sys.argv[2].replace("Z","+00:00")).timestamp(); print("1" if os.path.getmtime(sys.argv[1]) > r else "")' "$f" "$remote" 2>/dev/null || true)"
   fi
@@ -65,7 +72,9 @@ while IFS= read -r -d '' f; do
     old="$id"
     if [ -n "$old" ]; then
       # Replace the contents of the existing file: same id, so the catalog links still work.
-      meta='{}'; method=PATCH; url="https://www.googleapis.com/upload/drive/v3/files/$old?uploadType=resumable&supportsAllDrives=true"
+      meta='{}'
+      [ -n "$rename" ] && meta="$(python3 -c 'import json,sys; print(json.dumps({"name": sys.argv[1]}))' "$name")"
+      method=PATCH; url="https://www.googleapis.com/upload/drive/v3/files/$old?uploadType=resumable&supportsAllDrives=true"
     else
       meta="$(python3 -c 'import json,sys; print(json.dumps({"name": sys.argv[1], "parents": [sys.argv[2]]}))' "$name" "$FOLDER")"
       method=POST; url="https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&supportsAllDrives=true"
