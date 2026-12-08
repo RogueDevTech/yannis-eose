@@ -61,7 +61,7 @@ export default {
   audience: 'HR and Finance',
   signedInAs: 'HR Manager (demo account)',
   endText: 'Add each contractor once. Their fee is paid in a Contractors payroll batch every month.',
-  next: '57 The 10-minute app tour',
+  next: '57 The app tour',
 
   parts: [
     {

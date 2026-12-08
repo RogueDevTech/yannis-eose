@@ -42,7 +42,7 @@ export default {
   audience: 'Heads of Marketing',
   signedInAs: 'Head of Marketing (demo account)',
   endText: 'Move budget to the buyers with the best true ROAS. A cheap CPA means little if those orders are never delivered.',
-  next: '30 Automation',
+  next: '31 Products and stock levels',
 
   parts: [
     {

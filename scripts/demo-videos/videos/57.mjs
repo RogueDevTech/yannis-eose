@@ -1,4 +1,4 @@
-// 57: The 10-minute app tour (leadership demo).
+// 57: The app tour (leadership demo).
 // One order from the sales form to the cash, team by team, then what the CEO sees.
 // Part 1: Media Buyer: the forms that bring orders, and the new order in My Orders.
 // Part 2: Head of CS assigns it; the Closer calls and confirms.
@@ -70,7 +70,7 @@ async function openRemittances(s) {
 export default {
   id: '57',
   series: 'Leadership and admin',
-  title: 'The 10-minute app tour',
+  title: 'The app tour',
   subtitle: 'One order from the ad to the cash, and every team that touches it.',
   audience: 'Leadership and new managers',
   signedInAs: 'Media Buyer, Head of CS, Closer, Head of Logistics, Finance and CEO (demo accounts)',
