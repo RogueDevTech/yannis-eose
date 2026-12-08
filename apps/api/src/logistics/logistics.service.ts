@@ -1,5 +1,6 @@
 import { Injectable, Inject, forwardRef, Logger, OnModuleInit } from '@nestjs/common';
 import { TRPCError } from '@trpc/server';
+import { PAID_ONLINE } from '../payments/online-payment';
 import {
   eq,
   and,
@@ -226,6 +227,14 @@ export async function syncRemittedToSourceTables(
  * delivered). Cart and follow-up orders come from their own legs.
  */
 const LOGISTICS_FUNNEL_LEG = sql` AND pipeline = 'funnel' AND (is_follow_up = false OR status IN ('DELIVERED', 'REMITTED'))`;
+
+/**
+ * Cash the delivery agent owes: an order Paystack has confirmed as paid online
+ * owes no cash, so it is never on a cash remittance and never "awaiting"
+ * (owner 2026-12-08). Finance marks it Remitted on the order page once Paystack
+ * has paid out. Only PAID counts: a Pay online order that was not paid is cash.
+ */
+const NOT_PAID_ONLINE = sql`${schema.orders.paymentStatus} IS DISTINCT FROM ${PAID_ONLINE}`;
 
 @Injectable()
 export class LogisticsService implements OnModuleInit {
@@ -2152,6 +2161,7 @@ export class LogisticsService implements OnModuleInit {
           totalAmount: schema.orders.totalAmount,
           deliveryFee: schema.orders.deliveryFee,
           currencyCode: schema.orders.currencyCode,
+          paymentStatus: schema.orders.paymentStatus,
         })
         .from(schema.orders)
         .where(
@@ -2195,6 +2205,19 @@ export class LogisticsService implements OnModuleInit {
             message: `Order ${row.id} is not DELIVERED. Only delivered orders can be included.`,
           });
         }
+      }
+
+      // Paid online: the customer paid through Paystack, the agent collected no
+      // cash. A cash remittance would book that money a second time.
+      const paidOnline = orderRows.filter((r) => r.paymentStatus === PAID_ONLINE);
+      if (paidOnline.length > 0) {
+        throw new TRPCError({
+          code: 'BAD_REQUEST',
+          message:
+            `${paidOnline.length} order(s) were paid online, so no cash was collected: ` +
+            `${paidOnline.map((r) => r.orderNumber ?? r.id).join(', ')}. Remove them from this remittance; ` +
+            `finance marks them Remitted on the order page once Paystack has paid out.`,
+        });
       }
 
       // Resolve the remittance's logistics location. TPL caller: must own all
@@ -3048,6 +3071,7 @@ export class LogisticsService implements OnModuleInit {
     const awaitingConditions: SQL[] = [
       eq(schema.orders.status, 'DELIVERED'),
       isNull(schema.orders.deletedAt),
+      NOT_PAID_ONLINE,
       notExists(
         this.db
           .select({ one: sql`1` })
@@ -4112,7 +4136,7 @@ export class LogisticsService implements OnModuleInit {
       });
     }
 
-    const conditions = [eq(schema.orders.status, 'DELIVERED')];
+    const conditions = [eq(schema.orders.status, 'DELIVERED'), NOT_PAID_ONLINE];
 
     // Currency scope — only surface awaiting orders in the selected currency, so a
     // batch built from this list can never mix currencies (matches the totals).

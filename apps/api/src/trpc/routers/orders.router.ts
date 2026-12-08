@@ -663,9 +663,9 @@ export const ordersRouter = router({
     }),
 
   /**
-   * Prepare Paystack payment (payment-first): do NOT create order.
-   * Stores payload in Redis, returns Paystack authorization URL. Order is created only after payment in completePaymentByReference.
-   * Public procedure — Edge Worker calls without auth when user selects Pay online.
+   * Pay online from an older edge worker. Creates the order first (same as
+   * orders.create), then returns the Paystack link. Kept so a form served by an
+   * edge worker deployed before 2026-12-08 keeps working during a deploy.
    */
   preparePaystackOrder: publicProcedure
     .input(createOrderSchema)
@@ -673,10 +673,12 @@ export const ordersRouter = router({
       const actorId =
         ctx.user?.id ??
         (input.source === 'edge-form' ? EDGE_FORM_ACTOR_ID : null);
-      return getOrdersService().preparePaystackOrder(
+      const res = await getOrdersService().preparePaystackOrder(
         { ...input, cartId: input.cartId },
         actorId,
       );
+      await invalidateOrdersAggregatesCache();
+      return res;
     }),
 
   /**
@@ -2717,6 +2719,18 @@ export const ordersRouter = router({
       const res = await getOrdersService().addCsOrderComment(rest.orderId, ctx.user, {
         comment: rest.comment,
       });
+      await invalidateOrderDetailCache(input.orderId);
+      return res;
+    }),
+
+  /**
+   * Finance refunds an online (Paystack) payment in full. Gate in the service.
+   */
+  refundOnlinePayment: authedProcedure
+    .input(z.object({ orderId: z.string().uuid() }))
+    .mutation(async ({ input, ctx }) => {
+      await getOrdersService().assertOrderInCompanyScope(input.orderId, ctx.effectiveBranchIds);
+      const res = await getOrdersService().refundOnlinePayment(input.orderId, ctx.user);
       await invalidateOrderDetailCache(input.orderId);
       return res;
     }),

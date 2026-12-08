@@ -539,41 +539,6 @@ async function forwardToApi(
   }
 }
 
-// ── Prepare Paystack (payment-first: no order until paid) ───────
-
-async function forwardPreparePaystackToApi(
-  payload: OrderCreatePayload,
-  env: Env,
-): Promise<{ ok: boolean; status: number; data: unknown }> {
-  const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), getApiTimeoutMs(env.API_URL));
-
-  try {
-    const response = await fetch(`${env.API_URL}/trpc/orders.preparePaystackOrder`, {
-      method: 'POST',
-      headers: apiForwardHeaders(env),
-      body: JSON.stringify(payload),
-      signal: controller.signal,
-    });
-
-    clearTimeout(timeoutId);
-
-    const data = await response.json().catch(() => ({}));
-    if (!response.ok) {
-      console.error('[edge] orders.preparePaystackOrder failed', response.status, JSON.stringify(data));
-    }
-    return { ok: response.ok, status: response.status, data };
-  } catch (err) {
-    clearTimeout(timeoutId);
-    const isTimeout = err instanceof Error && err.name === 'AbortError';
-    console.error(
-      isTimeout ? '[edge] orders.preparePaystackOrder timed out' : '[edge] orders.preparePaystackOrder unreachable:',
-      err,
-    );
-    return { ok: false, status: 503, data: { error: 'API unreachable' } };
-  }
-}
-
 // ── QStash Failover ────────────────────────────────────────────
 
 // Worker paths QStash calls when a buffered message exhausts all retries. The
@@ -1469,6 +1434,25 @@ function getFormScript(
       }
       ensureBackupFormOffer();
 
+      // Pay online is naira only (owner 2026-12-08): outside NGN the option is
+      // hidden and a chosen Pay online goes back to Pay on delivery.
+      function enforcePayOnlineCurrency() {
+        var pm = form && form.querySelector('#paymentMethod');
+        if (!pm) return;
+        var yd = pm.closest ? pm.closest('[data-yd]') : null;
+        var onlineOpt = yd ? yd.querySelector('.yd-opt[data-value="PAY_ONLINE"]') : null;
+        var allowed = currentCurrency === 'NGN';
+        if (onlineOpt) onlineOpt.style.display = allowed ? '' : 'none';
+        if (!allowed && pm.value === 'PAY_ONLINE') {
+          pm.value = 'PAY_ON_DELIVERY';
+          var pmLabel = yd ? yd.querySelector('.yd-label') : null;
+          if (pmLabel) pmLabel.textContent = 'Pay on delivery';
+          var pmEvt = document.createEvent('HTMLEvents');
+          pmEvt.initEvent('change', true, false);
+          pm.dispatchEvent(pmEvt);
+        }
+      }
+
       // Currency switcher — re-price the visible offers on change. Additive: only
       // present when the API supplied 2+ currencies and the MB enabled it.
       var currencySwitcherEl = document.getElementById('currencySwitcher');
@@ -1477,6 +1461,7 @@ function getFormScript(
         currencySwitcherEl.addEventListener('change', function() {
           currentCurrency = currencySwitcherEl.value || currentCurrency;
           rerenderCurrencyPrices();
+          enforcePayOnlineCurrency();
         });
       }
       // Initial paint in the starting currency (no-op for base/single-currency).
@@ -1558,6 +1543,7 @@ function getFormScript(
             currencySwitcherEl.value = code;
             currentCurrency = code;
             rerenderCurrencyPrices();
+            if (typeof enforcePayOnlineCurrency === 'function') enforcePayOnlineCurrency();
           }
         });
       }
@@ -2168,16 +2154,9 @@ function getFormScript(
         }
 
         var fd = new FormData(form);
-        var showPaymentMethod = form.dataset.showPaymentMethod === 'true';
         var paymentMethod = (fd.get('paymentMethod') || '').toString().trim();
-        if (showPaymentMethod && !paymentMethod) {
-          msg.className = 'msg msg-error';
-          msg.textContent = 'Please select a payment method.';
-          btn.disabled = false;
-          btn.textContent = form.dataset.btnText || 'Submit Order';
-          return;
-        }
-        if (!paymentMethod) paymentMethod = 'PAY_ON_DELIVERY';
+        // Never blocks: no choice = Pay on delivery. Pay online is naira only.
+        if (!paymentMethod || (paymentMethod === 'PAY_ONLINE' && currentCurrency !== 'NGN')) paymentMethod = 'PAY_ON_DELIVERY';
         var customerEmail = (fd.get('customerEmail') || '').toString().trim();
         if (paymentMethod === 'PAY_ONLINE' && (!customerEmail || customerEmail.length < 5)) {
           msg.className = 'msg msg-error';
@@ -2769,6 +2748,8 @@ function getFormInnerHTML(config: CampaignConfig): string {
           fc,
           showStandaloneEmail,
           standardLabel('customerEmail'),
+          // Pay online is naira only (Paystack settles in NGN, owner 2026-12-08).
+          initialCurrency === 'NGN',
         );
       }
       if (token.startsWith('custom.')) {
@@ -2818,19 +2799,21 @@ function renderCustomDropdown(
   name: string,
   placeholder: string,
   options: Array<{ value: string; label: string }>,
-  opts: { required?: boolean; searchable?: boolean; cfAttr?: string; cfType?: string } = {},
+  opts: { required?: boolean; searchable?: boolean; cfAttr?: string; cfType?: string; defaultValue?: string } = {},
 ): string {
+  // defaultValue: the option chosen when the form opens (the customer can change it).
+  const chosen = opts.defaultValue ? options.find((o) => o.value === opts.defaultValue) : undefined;
   const optionsHtml = options
-    .map((o) => `<div class="yd-opt" role="option" data-value="${escapeHtml(o.value)}">${escapeHtml(o.label)}</div>`)
+    .map((o) => `<div class="yd-opt${chosen && o.value === chosen.value ? ' active' : ''}" role="option" data-value="${escapeHtml(o.value)}">${escapeHtml(o.label)}</div>`)
     .join('');
   const searchHtml = opts.searchable
     ? `<input type="text" class="yd-search" placeholder="Type to filter…" autocomplete="off">`
     : '';
   const cfAttrs = opts.cfAttr ? ` data-yannis-cf="${escapeHtml(opts.cfAttr)}" data-yannis-cf-type="${escapeHtml(opts.cfType || 'dropdown')}"` : '';
   return `<div class="yd" data-yd>
-    <input type="hidden" id="${id}" name="${name}"${opts.required ? ' required' : ''}${cfAttrs}>
-    <button type="button" class="yd-trigger placeholder" aria-haspopup="listbox" aria-expanded="false">
-      <span class="yd-label">${escapeHtml(placeholder)}</span>
+    <input type="hidden" id="${id}" name="${name}"${chosen ? ` value="${escapeHtml(chosen.value)}"` : ''}${opts.required ? ' required' : ''}${cfAttrs}>
+    <button type="button" class="yd-trigger${chosen ? '' : ' placeholder'}" aria-haspopup="listbox" aria-expanded="false">
+      <span class="yd-label">${escapeHtml(chosen ? chosen.label : placeholder)}</span>
       <span class="yd-arrow"></span>
     </button>
     <div class="yd-panel" role="listbox">
@@ -2859,6 +2842,7 @@ function renderStandardField(
   fc: NonNullable<CampaignConfig['formConfig']>,
   showStandaloneEmail: boolean,
   emailLabel: string,
+  payOnlineAllowed: boolean,
 ): string {
   if (!field) return '';
   switch (field.key) {
@@ -2899,12 +2883,14 @@ function renderStandardField(
       return `<label for="customerEmail">${escapeHtml(field.label)}${requiredField('customerEmail') ? ' <span class="required">*</span>' : ''}</label>
       <input id="customerEmail" name="customerEmail" type="text" inputmode="email" autocomplete="email" autocapitalize="off" spellcheck="false" placeholder="your@email.com"${requiredField('customerEmail') ? ' required' : ''}>`;
     case 'paymentMethod': {
+      // Starts on Pay on delivery, so the field can never block a submit
+      // ("Please select a payment method." stopped 19 customers, Nov to Dec 2026).
       const pmOpts = [
         { value: 'PAY_ON_DELIVERY', label: 'Pay on delivery' },
-        { value: 'PAY_ONLINE', label: 'Pay online (card / bank)' },
+        ...(payOnlineAllowed ? [{ value: 'PAY_ONLINE', label: 'Pay online (card / bank)' }] : []),
       ];
       return `<label for="paymentMethod">${escapeHtml(field.label)}${requiredField('paymentMethod') ? ' <span class="required">*</span>' : ''}</label>
-      ${renderCustomDropdown('paymentMethod', 'paymentMethod', 'Select payment method...', pmOpts, { required: requiredField('paymentMethod') })}
+      ${renderCustomDropdown('paymentMethod', 'paymentMethod', 'Select payment method...', pmOpts, { required: requiredField('paymentMethod'), defaultValue: 'PAY_ON_DELIVERY' })}
       ${showStandaloneEmail ? '' : `<div id="customerEmailWrap" class="hidden">
         <label for="customerEmail">${escapeHtml(emailLabel)} (for payment receipt) <span class="required">*</span></label>
         <input id="customerEmail" name="customerEmail" type="text" inputmode="email" autocomplete="email" autocapitalize="off" spellcheck="false" placeholder="your@email.com">
@@ -3794,11 +3780,13 @@ async function handleSubmission(request: Request, env: Env): Promise<Response> {
     sessionId: data.sessionId,
   };
 
-  // 8. Forward to API: PAY_ONLINE → prepare Paystack (no order yet); else → orders.create
+  // 8. Forward to API: every order, Pay online included, goes to orders.create.
+  //    Order first, payment after (owner 2026-12-08): the API creates the order
+  //    and, for Pay online, returns a Paystack link. A customer who does not
+  //    finish paying still has an order, and Pay online orders get the same
+  //    QStash / Redis failover as every other order.
   const isPayOnline = data.paymentMethod === 'PAY_ONLINE';
-  const apiResult = isPayOnline
-    ? await forwardPreparePaystackToApi(orderPayload, env)
-    : await forwardToApi(orderPayload, env);
+  const apiResult = await forwardToApi(orderPayload, env);
 
   if (apiResult.ok) {
     const resultData = apiResult.data as {
@@ -3855,17 +3843,12 @@ async function handleSubmission(request: Request, env: Env): Promise<Response> {
   const isInfraFailure =
     apiResult.status >= 500 || apiResult.status === 503 || isEdgeAuthRejection(apiResult);
 
-  // PAY_ONLINE + infra failure: no QStash (order created only after payment) —
-  // ask the user to retry.
-  if (isPayOnline && isInfraFailure) {
-    const errorMessage = (apiResult.data as { error?: { message?: string } })?.error?.message
-      ?? 'Payment service is temporarily unavailable. Please try again in a moment.';
-    return corsResponse({ error: errorMessage }, 503);
-  }
-
-  // 9. API failed — try QStash failover (Pay on delivery only)
+  // 9. API failed: QStash failover. A buffered Pay online order is created
+  //    later without a customer to pay, so it is taken as Pay on delivery.
   if (isInfraFailure) {
-    const buffered = await bufferToQStash(orderPayload, env);
+    // Created later with no customer at the screen to pay: Pay on delivery.
+    const bufferedPayload = isPayOnline ? { ...orderPayload, paymentMethod: 'PAY_ON_DELIVERY' } : orderPayload;
+    const buffered = await bufferToQStash(bufferedPayload, env);
 
     if (buffered) {
       return corsResponse({
@@ -3876,7 +3859,7 @@ async function handleSubmission(request: Request, env: Env): Promise<Response> {
     }
 
     // 9b. QStash also failed — last-ditch Redis buffer (drained by healer cron).
-    const redisBuffered = await bufferToRedis(orderPayload, env);
+    const redisBuffered = await bufferToRedis(bufferedPayload, env);
     if (redisBuffered) {
       return corsResponse({
         success: true,

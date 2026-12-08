@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback, useRef, useMemo, lazy, Suspense } from 'react';
+import { paymentLabel } from '~/lib/payment-label';
 import { Link, useFetcher, useNavigate, useRevalidator, useSearchParams } from '@remix-run/react';
 import { useCloseOnFetcherSuccess } from '~/hooks/useCloseOnFetcherSuccess';
 import { invalidateCachedLoader } from '~/lib/loader-cache';
@@ -332,17 +333,14 @@ const ORDER_DETAIL_FIELDS: DetailFieldConfig[] = [
     label: 'Payment',
     alwaysShow: true,
     getValue: (o) => o.paymentMethod,
-    format: (_, o) =>
-      o.paymentMethod === 'PAY_ONLINE'
-        ? `Pay online${o.paymentStatus ? `: ${o.paymentStatus}` : ''}${o.paymentReference ? ` (ref: ${o.paymentReference})` : ''}`
-        : 'Pay on delivery',
+    format: (_, o) => {
+      const { text } = paymentLabel(o.paymentMethod, o.paymentStatus);
+      return o.paymentMethod === 'PAY_ONLINE' && o.paymentReference ? `${text} (ref: ${o.paymentReference})` : text;
+    },
     ddClassName: (_, o) => {
-      if (o.paymentMethod === 'PAY_ON_DELIVERY') return 'font-medium text-success-600 dark:text-success-400';
-      const s = (o.paymentStatus ?? '').toUpperCase();
-      if (s === 'PAID') return 'font-medium text-success-600 dark:text-success-400';
-      if (s === 'PENDING') return 'font-medium text-warning-600 dark:text-warning-400';
-      if (s === 'FAILED') return 'font-medium text-danger-600 dark:text-danger-400';
-      return 'font-medium text-app-fg-muted';
+      const { tone } = paymentLabel(o.paymentMethod, o.paymentStatus);
+      if (tone === 'warning') return 'font-medium text-warning-600 dark:text-warning-400';
+      return 'font-medium text-success-600 dark:text-success-400';
     },
     rowAccent: 'border-l-4 border-l-surface-200 dark:border-l-surface-700',
   },
@@ -1991,6 +1989,12 @@ export function OrderDetailPage({
       )}
 
       {order.offerCheck && <OfferCheckBanner order={order} canClear={canEditOrder} />}
+      {order.paymentMethod === 'PAY_ONLINE' && (order.paymentStatus ?? '').toUpperCase() === 'PAID' && (
+        <PaidOnlineBanner
+          order={order}
+          canRefund={hasFinanceAccess({ role: userRole, permissions }) || isAdminLevel({ role: userRole })}
+        />
+      )}
       {order.cartOrderCheck && <CartOrderCheckBanner order={order} canClear={canEditOrder} />}
 
       {canEditOrder && order.pendingOrderLinePriceRequestId && (
@@ -5206,6 +5210,58 @@ function CartOrderCheckBanner({
               </Button>
               <Button type="submit" disabled={saving || note.trim().length === 0}>
                 Save
+              </Button>
+            </div>
+          </fetcher.Form>
+        </Modal>
+      )}
+    </div>
+  );
+}
+
+/**
+ * Paid online (Paystack confirmed): nobody collects cash for this order, and
+ * finance can refund the payment in full (owner 2026-12-08).
+ */
+function PaidOnlineBanner({ order, canRefund }: { order: { id: string; branchId?: string | null }; canRefund: boolean }) {
+  const fetcher = useFetcher<{ success?: boolean; error?: string; message?: string }>();
+  const [open, setOpen] = useState(false);
+  const { errorMatchingIntent } = useFetcherActionSurface(fetcher);
+  useFetcherToast(fetcher.data, { skipErrorToast: open });
+  useCloseOnFetcherSuccess(fetcher, () => setOpen(false));
+  const saving = fetcher.state !== 'idle';
+  return (
+    <div className="rounded-lg border border-success-300 dark:border-success-700/60 bg-success-50 dark:bg-success-900/20 px-4 py-3">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="text-sm text-success-900 dark:text-success-100">
+          <p className="font-semibold">Paid online</p>
+          <p className="mt-0.5 text-success-800 dark:text-success-200/90">
+            The customer paid through Paystack. Do not collect cash on delivery.
+          </p>
+        </div>
+        {canRefund && (
+          <Button type="button" variant="secondary" size="sm" className="shrink-0" onClick={() => setOpen(true)}>
+            Refund payment
+          </Button>
+        )}
+      </div>
+      {open && (
+        <Modal open onClose={() => setOpen(false)} maxWidth="max-w-md" contentClassName="p-0">
+          <fetcher.Form method="post" className="p-6 space-y-4">
+            <input type="hidden" name="intent" value="refundOnlinePayment" />
+            {order.branchId ? <input type="hidden" name="branchId" value={order.branchId} /> : null}
+            <h2 className="text-lg font-semibold text-app-fg">Refund the online payment?</h2>
+            <p className="text-sm text-app-fg-muted">
+              Paystack returns the full amount to the customer. The order then counts as unpaid, so cash is collected
+              if it is still delivered. This cannot be undone.
+            </p>
+            <ModalFetcherInlineError message={errorMatchingIntent('refundOnlinePayment')} />
+            <div className="flex justify-end gap-2">
+              <Button type="button" variant="ghost" onClick={() => setOpen(false)} disabled={saving}>
+                Cancel
+              </Button>
+              <Button type="submit" variant="danger" disabled={saving}>
+                Refund in full
               </Button>
             </div>
           </fetcher.Form>

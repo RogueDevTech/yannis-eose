@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
+import { paymentLabel } from '~/lib/payment-label';
 import { Link, useFetcher } from '@remix-run/react';
 import { Button } from '~/components/ui/button';
 import { OrderStatusBadge } from '~/components/ui/order-status-badge';
@@ -913,15 +914,11 @@ export function LogisticsOrderDetailPage({
               )}
               {order.paymentMethod && (
                 <InfoRow icon={<BanknotesIcon />} label="Payment" value={
-                  order.paymentMethod === 'PAY_ONLINE'
-                    ? `Online${order.paymentStatus ? `: ${order.paymentStatus}` : ''}`
-                    : 'Pay on Delivery'
+                  paymentLabel(order.paymentMethod, order.paymentStatus).text
                 } valueClass={
-                  order.paymentMethod === 'PAY_ON_DELIVERY'
-                    ? 'font-medium text-emerald-600 dark:text-emerald-400'
-                    : order.paymentStatus === 'PAID'
-                      ? 'font-medium text-emerald-600 dark:text-emerald-400'
-                      : 'font-medium text-amber-600 dark:text-amber-400'
+                  paymentLabel(order.paymentMethod, order.paymentStatus).tone === 'warning'
+                    ? 'font-medium text-amber-600 dark:text-amber-400'
+                    : 'font-medium text-emerald-600 dark:text-emerald-400'
                 } />
               )}
               <InfoRow

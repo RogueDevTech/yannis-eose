@@ -789,6 +789,7 @@ export async function action({ request, params }: ActionFunctionArgs) {
     'requestOrderRetrack',
     'transition', // Finance retrack uses direct transition — backend enforces hasFinanceAccess
     'retrackOrder', // Multi-hop retrack for standard orders — backend enforces auth per hop
+    'refundOnlinePayment', // Paystack refund: the API allows Finance / admin only
   ]);
   if (intent && !FINANCE_SELF_AUTHORIZED_INTENTS.has(intent) && !canManageOrderDetail(user)) {
     return json(
@@ -1564,6 +1565,18 @@ export async function action({ request, params }: ActionFunctionArgs) {
       return json({ error: err }, { status: safeStatus(res.status) });
     }
     return json({ success: true });
+  }
+
+  if (intent === 'refundOnlinePayment') {
+    const res = await apiRequest<{ result?: { data?: { message?: string } } }>('/trpc/orders.refundOnlinePayment', {
+      method: 'POST',
+      cookie,
+      body: { orderId },
+    });
+    if (!res.ok) {
+      return json({ error: extractApiErrorMessage(res.data, 'Could not refund the payment') }, { status: safeStatus(res.status) });
+    }
+    return json({ success: true, message: res.data?.result?.data?.message ?? 'Refund sent to Paystack' });
   }
 
   if (intent === 'clearOfferCheck') {
