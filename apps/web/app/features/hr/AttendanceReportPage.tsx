@@ -276,7 +276,7 @@ export function AttendanceReportPage({ grid, mode, date, startDate, endDate, mon
                         <p className="text-xs text-app-fg-muted">{total} staff</p>
                       </div>
                       <div className="text-right">
-                        <div className="text-lg font-semibold tabular-nums text-app-fg">{pct}%</div>
+                        <div className="text-lg font-semibold tabular-nums text-app-fg">{marked === 0 ? '-' : `${pct}%`}</div>
                         <div className="text-[0.65rem] uppercase tracking-wide text-app-fg-muted">attendance</div>
                       </div>
                     </div>
