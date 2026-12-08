@@ -33,7 +33,7 @@ export interface CompareRow {
   /** Raw values + relative magnitude — used to rank the highlights strip. */
   a: number;
   b: number;
-  kind: 'count' | 'percent' | 'ms';
+  kind: 'count' | 'percent' | 'ms' | 'money' | 'ratio';
   changeMagnitude: number;
 }
 
