@@ -14,7 +14,6 @@
  */
 
 import { Link } from '@remix-run/react';
-import { TutorialHint } from './tutorial-hint';
 
 interface PageHeaderProps {
   /** Page title. Usually a string; accepts a node so loading shells can pass a
@@ -86,7 +85,6 @@ export function PageHeader({
               </Link>
             )}
             <h1 className="min-w-0 text-xl font-bold text-app-fg md:truncate">{title}</h1>
-            <TutorialHint />
           </div>
           {description && (
             // CEO directive 2026-05-19: hide page-description on mobile across
