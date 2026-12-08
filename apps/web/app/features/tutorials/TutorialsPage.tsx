@@ -5,6 +5,7 @@ import { SearchInput } from '~/components/ui/search-input';
 import { EmptyState } from '~/components/ui/empty-state';
 import { Modal } from '~/components/ui/modal';
 import { Tabs } from '~/components/ui/tabs';
+import { Collapsible } from '~/components/ui/collapsible';
 import {
   TUTORIALS,
   TUTORIALS_DRIVE_FOLDER_URL,
@@ -36,40 +37,134 @@ function lengthLine(t: Tutorial): string {
   return bits.join(' · ');
 }
 
+const PlayIcon = ({ className = '' }: { className?: string }) => (
+  <svg className={className} viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+    <path d="M8 5.14v13.72a1 1 0 001.5.86l11-6.86a1 1 0 000-1.72l-11-6.86A1 1 0 008 5.14z" />
+  </svg>
+);
+
+function Meta({ t, watched }: { t: Tutorial; watched: boolean }) {
+  const published = isPublished(t);
+  return (
+    <span className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-app-fg-muted">
+      {published ? <span>{lengthLine(t)}</span> : <span className="italic">Coming soon</span>}
+      {watched && published ? (
+        <span className="inline-flex items-center gap-1 text-success-600 dark:text-success-400">
+          <svg className="h-3.5 w-3.5" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
+            <path fillRule="evenodd" d="M16.7 5.3a1 1 0 010 1.4l-8 8a1 1 0 01-1.4 0l-4-4a1 1 0 111.4-1.4L8 12.58l7.3-7.3a1 1 0 011.4 0z" clipRule="evenodd" />
+          </svg>
+          Watched
+        </span>
+      ) : null}
+    </span>
+  );
+}
+
+function NumberTile({ t }: { t: Tutorial }) {
+  const published = isPublished(t);
+  return (
+    <span
+      className={[
+        'flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-xs font-semibold',
+        published
+          ? 'bg-brand-50 text-brand-600 dark:bg-brand-900/30 dark:text-brand-300'
+          : 'bg-app-hover text-app-fg-muted',
+      ].join(' ')}
+      aria-hidden="true"
+    >
+      {t.id}
+    </span>
+  );
+}
+
+/** Suggested and search results: a card. Every video opens, even before it is uploaded. */
 function TutorialCard({ t, watched, onOpen }: { t: Tutorial; watched: boolean; onOpen: (t: Tutorial) => void }) {
   const published = isPublished(t);
   return (
     <button
       type="button"
-      disabled={!published}
       onClick={() => onOpen(t)}
-      className="group flex w-full items-start gap-3 rounded-lg border border-app-border bg-app-elevated p-3 text-left transition-colors hover:border-brand-400 hover:bg-app-hover disabled:cursor-default disabled:opacity-60 disabled:hover:border-app-border disabled:hover:bg-app-elevated md:p-4"
+      className="group flex w-full items-start gap-3 rounded-lg border border-app-border bg-app-elevated p-3 text-left transition-colors hover:border-brand-400 hover:bg-app-hover md:p-4"
     >
-      <span
-        className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-brand-50 text-sm font-semibold text-brand-600 dark:bg-brand-900/30 dark:text-brand-300"
-        aria-hidden="true"
-      >
-        {t.id}
-      </span>
-      <span className="min-w-0 flex-1">
+      <NumberTile t={t} />
+      <span className="min-w-0 flex-1 space-y-1">
         <span className="block font-medium text-app-fg">{t.title}</span>
-        <span className="mt-0.5 block text-sm text-app-fg-muted line-clamp-2">{t.summary}</span>
-        <span className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-app-fg-muted">
-          {published ? <span>{lengthLine(t)}</span> : <span>Coming soon</span>}
-          {watched && published ? <span className="text-success-600 dark:text-success-400">Watched</span> : null}
-        </span>
+        <span className="block text-sm text-app-fg-muted line-clamp-2">{t.summary}</span>
+        <Meta t={t} watched={watched} />
       </span>
-      {published ? (
-        <svg
-          className="mt-2 h-5 w-5 shrink-0 text-app-fg-muted group-hover:text-brand-500"
-          viewBox="0 0 24 24"
-          fill="currentColor"
-          aria-hidden="true"
-        >
-          <path d="M8 5.14v13.72a1 1 0 001.5.86l11-6.86a1 1 0 000-1.72l-11-6.86A1 1 0 008 5.14z" />
-        </svg>
-      ) : null}
+      {published ? <PlayIcon className="mt-2 h-5 w-5 shrink-0 text-app-fg-muted group-hover:text-brand-500" /> : null}
     </button>
+  );
+}
+
+/** Inside a series: a dense row. */
+function TutorialRow({ t, watched, onOpen }: { t: Tutorial; watched: boolean; onOpen: (t: Tutorial) => void }) {
+  const published = isPublished(t);
+  return (
+    <button
+      type="button"
+      onClick={() => onOpen(t)}
+      className="group flex w-full items-center gap-3 px-1 py-2.5 text-left transition-colors hover:bg-app-hover md:rounded-lg md:px-3"
+    >
+      <NumberTile t={t} />
+      <span className="min-w-0 flex-1">
+        <span className="block truncate font-medium text-app-fg">{t.title}</span>
+        <span className="hidden text-sm text-app-fg-muted md:line-clamp-1">{t.summary}</span>
+        <Meta t={t} watched={watched} />
+      </span>
+      <PlayIcon
+        className={[
+          'h-5 w-5 shrink-0',
+          published ? 'text-app-fg-muted group-hover:text-brand-500' : 'text-app-fg-muted/30',
+        ].join(' ')}
+      />
+    </button>
+  );
+}
+
+function SeriesSection({
+  series,
+  list,
+  watched,
+  defaultOpen,
+  onOpen,
+}: {
+  series: string;
+  list: Tutorial[];
+  watched: Set<string>;
+  defaultOpen: boolean;
+  onOpen: (t: Tutorial) => void;
+}) {
+  const ready = list.filter(isPublished).length;
+  const seen = list.filter((t) => isPublished(t) && watched.has(t.id)).length;
+  return (
+    <div className="card !p-3 md:!p-4">
+      <Collapsible
+        defaultOpen={defaultOpen}
+        contentClassName="mt-3 border-t border-app-border pt-2"
+        trigger={
+          <div className="flex items-center gap-3">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-brand-50 dark:bg-brand-700/20">
+              <PlayIcon className="h-5 w-5 text-brand-600 dark:text-brand-400" />
+            </div>
+            <div className="min-w-0">
+              <h2 className="text-base font-semibold text-app-fg">{series}</h2>
+              <p className="text-xs text-app-fg-muted">
+                {list.length} {list.length === 1 ? 'video' : 'videos'}
+                {ready < list.length ? ` · ${ready} ready` : ''}
+                {seen > 0 ? ` · ${seen} watched` : ''}
+              </p>
+            </div>
+          </div>
+        }
+      >
+        <div className="divide-y divide-app-border md:grid md:grid-cols-2 md:gap-x-4 md:divide-y-0">
+          {list.map((t) => (
+            <TutorialRow key={t.id} t={t} watched={watched.has(t.id)} onOpen={onOpen} />
+          ))}
+        </div>
+      </Collapsible>
+    </div>
   );
 }
 
@@ -105,9 +200,11 @@ function TutorialPlayer({ t, onClose }: { t: Tutorial; onClose: () => void }) {
           </svg>
         </button>
       </div>
-      <div className="px-4 md:px-6">
-        <Tabs value={version} onChange={(v) => setVersion(v as 'desktop' | 'mobile')} tabs={tabs} />
-      </div>
+      {tabs.length > 1 ? (
+        <div className="px-4 md:px-6">
+          <Tabs value={version} onChange={(v) => setVersion(v as 'desktop' | 'mobile')} tabs={tabs} />
+        </div>
+      ) : null}
       <div className="flex-1 min-h-0 overflow-y-auto px-4 pb-4 pt-3 md:px-6 md:pb-6 space-y-4">
         {file ? (
           <div
@@ -126,7 +223,13 @@ function TutorialPlayer({ t, onClose }: { t: Tutorial; onClose: () => void }) {
               allowFullScreen
             />
           </div>
-        ) : null}
+        ) : (
+          <div className="flex h-36 w-full flex-col items-center justify-center gap-2 rounded-lg border border-dashed border-app-border bg-app-hover/40 text-center">
+            <PlayIcon className="h-8 w-8 text-app-fg-muted/50" />
+            <p className="text-sm font-medium text-app-fg">Video coming soon</p>
+            <p className="px-6 text-xs text-app-fg-muted">Here is what it will cover.</p>
+          </div>
+        )}
         <div>
           <p className="text-sm text-app-fg">{t.summary}</p>
           <p className="mt-1 text-xs text-app-fg-muted">For: {t.audience}</p>
@@ -158,13 +261,13 @@ export function TutorialsPage({ role }: { role: string | null }) {
   const [searchParams, setSearchParams] = useSearchParams();
   const query = searchParams.get('q') ?? '';
   const openId = searchParams.get('video');
-  const open = openId ? TUTORIALS.find((t) => t.id === openId && isPublished(t)) ?? null : null;
+  const open = openId ? TUTORIALS.find((t) => t.id === openId) ?? null : null;
 
   // localStorage only exists in the browser: read after mount so SSR and hydration agree.
   const [watched, setWatched] = useState<Set<string>>(new Set());
   useEffect(() => setWatched(readWatched()), []);
   useEffect(() => {
-    if (!open || watched.has(open.id)) return;
+    if (!open || !isPublished(open) || watched.has(open.id)) return;
     const next = new Set(watched).add(open.id);
     setWatched(next);
     try {
@@ -197,7 +300,28 @@ export function TutorialsPage({ role }: { role: string | null }) {
 
   return (
     <div className="space-y-4">
-      <PageHeader title="Tutorials" description="Short videos that show how to do things in Yannis." />
+      <PageHeader
+        title="Tutorials"
+        description="Short videos that show how to do things in Yannis."
+        mobileInlineActions
+        actions={
+          TUTORIALS_DRIVE_FOLDER_URL ? (
+            <a
+              href={TUTORIALS_DRIVE_FOLDER_URL}
+              target="_blank"
+              rel="noreferrer"
+              className="btn-secondary inline-flex items-center gap-1.5 text-sm"
+            >
+              <svg className="h-4 w-4" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
+                <path d="M11 3a1 1 0 100 2h2.59l-6.3 6.3a1 1 0 101.42 1.4L15 6.42V9a1 1 0 102 0V4a1 1 0 00-1-1h-5z" />
+                <path d="M5 5a2 2 0 00-2 2v8a2 2 0 002 2h8a2 2 0 002-2v-3a1 1 0 10-2 0v3H5V7h3a1 1 0 000-2H5z" />
+              </svg>
+              <span className="hidden sm:inline">All videos in Drive</span>
+              <span className="sm:hidden">Drive</span>
+            </a>
+          ) : null
+        }
+      />
 
       <SearchInput
         defaultValue={query}
@@ -232,33 +356,30 @@ export function TutorialsPage({ role }: { role: string | null }) {
           {suggested.length > 0 ? (
             <section className="space-y-2">
               <h2 className="text-sm font-semibold text-app-fg">Suggested for you</h2>
-              <div className="grid gap-2 md:grid-cols-3">
+              <div className="card !p-2 divide-y divide-app-border md:hidden">
+                {suggested.map((t) => (
+                  <TutorialRow key={t.id} t={t} watched={watched.has(t.id)} onOpen={onOpen} />
+                ))}
+              </div>
+              <div className="hidden gap-2 md:grid md:grid-cols-3">
                 {suggested.map((t) => (
                   <TutorialCard key={t.id} t={t} watched={watched.has(t.id)} onOpen={onOpen} />
                 ))}
               </div>
             </section>
           ) : null}
-          {bySeries.map(([series, list]) => (
-            <section key={series} className="space-y-2">
-              <h2 className="text-sm font-semibold text-app-fg">{series}</h2>
-              <div className="grid gap-2 md:grid-cols-2">
-                {list.map((t) => (
-                  <TutorialCard key={t.id} t={t} watched={watched.has(t.id)} onOpen={onOpen} />
-                ))}
-              </div>
-            </section>
-          ))}
-          {TUTORIALS_DRIVE_FOLDER_URL ? (
-            <a
-              href={TUTORIALS_DRIVE_FOLDER_URL}
-              target="_blank"
-              rel="noreferrer"
-              className="inline-block text-sm text-brand-500 hover:text-brand-600 hover:underline"
-            >
-              All videos in Google Drive
-            </a>
-          ) : null}
+          <div className="space-y-3">
+            {bySeries.map(([series, list], i) => (
+              <SeriesSection
+                key={series}
+                series={series}
+                list={list}
+                watched={watched}
+                defaultOpen={i === 0}
+                onOpen={onOpen}
+              />
+            ))}
+          </div>
         </>
       )}
 
