@@ -12,6 +12,7 @@ import { shouldLogHttpRequests } from '../common/http-request-timing';
 import { wrapPostgresClientForDbTiming } from './postgres-db-timing-proxy';
 import { resolveDatabaseUrl } from './database-url';
 import { JobLockService } from '../common/jobs/job-lock.service';
+import { DataRetentionService } from './data-retention.service';
 
 export { DRIZZLE, PG_CLIENT, PG_CLIENT_RAW, REDIS } from './database.tokens';
 
@@ -146,6 +147,9 @@ let _rawPgClient: ReturnType<typeof postgres> | null = null;
     // Cluster-wide single-runner lock for scheduled jobs (@Exclusive / runExclusive).
     // Own lazy single connection, outside the main pool. See job-lock.service.ts.
     JobLockService,
+    // Daily 30-day clean-up of log tables (campaign_views, push_delivery_log,
+    // expired auth_sessions). See data-retention.service.ts.
+    DataRetentionService,
   ],
   exports: [DRIZZLE, PG_CLIENT, PG_CLIENT_RAW, REDIS, RedisHealthService],
 })

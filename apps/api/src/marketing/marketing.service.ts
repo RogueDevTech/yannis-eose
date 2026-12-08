@@ -9337,6 +9337,25 @@ export class MarketingService {
     if (periodEnd) viewConditions.push(lte(schema.campaignViews.viewedAt, periodEnd));
     const viewWhere = viewConditions.length ? and(...viewConditions) : undefined;
 
+    // Days older than 30 days live in campaign_view_daily (one row per form per
+    // Lagos day, 0373) instead of raw campaign_views. A day is in one or the
+    // other, never both, so every figure below = raw part + daily part.
+    const daily = schema.campaignViewDaily;
+    const dailyConditions: Parameters<typeof and>[0][] = [];
+    if (mediaBuyerId) {
+      dailyConditions.push(eq(daily.mediaBuyerId, mediaBuyerId));
+    } else if (supervisorScope?.mediaBuyerIds?.length) {
+      dailyConditions.push(inArray(daily.mediaBuyerId, supervisorScope.mediaBuyerIds));
+    } else {
+      const bCond = branchScopeCondition(daily.branchId, branchId, effectiveBranchIds);
+      if (bCond) dailyConditions.push(bCond);
+    }
+    if (campaignId) dailyConditions.push(eq(daily.campaignId, campaignId));
+    if (startDate) dailyConditions.push(gte(daily.day, startDate));
+    if (endDate) dailyConditions.push(lte(daily.day, endDate));
+    const dailyWhere = dailyConditions.length ? and(...dailyConditions) : undefined;
+    const dailyBucket = sql<string>`to_char(${daily.day}::timestamp, 'YYYY-MM-DD"T"HH24:MI:SS')`;
+
     // Orders scope (marketing branch column — Form Analytics is a marketing surface).
     const orderConditions: Parameters<typeof and>[0][] = [sql`${schema.orders.status} != 'DELETED'`];
     if (mediaBuyerId) {
@@ -9391,19 +9410,22 @@ export class MarketingService {
       landingRow,
       funnelStartedRow,
       funnelOrderedRow,
-      trendRows,
-      topFormRows,
+      rawTrendRows,
       matchedOrdersRow,
       totalOrdersRow,
-      formRows,
+      rawFormRows,
       perCampaignMatchedRows,
+      dailyTotalsRow,
+      dailyTrendRows,
+      dailyFormRows,
     ] = await Promise.all([
       // Landings + dwell.
       this.db
         .select({
           rawLandings: count(),
           uniqueLandings: sql<number>`COUNT(DISTINCT ${schema.campaignViews.sessionId})`,
-          avgDwellMs: sql<number | null>`AVG(${schema.campaignViews.dwellMs}) FILTER (WHERE ${schema.campaignViews.dwellMs} IS NOT NULL)`,
+          dwellSumMs: sql<number>`COALESCE(SUM(${schema.campaignViews.dwellMs}), 0)`,
+          dwellCount: sql<number>`COUNT(${schema.campaignViews.dwellMs})`,
         })
         .from(schema.campaignViews)
         .where(viewWhere),
@@ -9441,25 +9463,6 @@ export class MarketingService {
         .where(viewWhere)
         .groupBy(trendTrunc)
         .orderBy(trendTrunc),
-      // Top forms by unique landings. Group by campaignId ONLY (it already determines
-      // the name) and take MAX(name) so a renamed campaign can't split into two bars and
-      // a deleted campaign (NULL-joined name) can't create a phantom sibling grouping.
-      this.db
-        .select({
-          campaignId: schema.campaignViews.campaignId,
-          name: sql<string | null>`MAX(${schema.campaigns.name})`,
-          // Owning media buyer's name (for HoM / supervisor views — see the
-          // `showMediaBuyer` gate below). MAX() to survive the group-by.
-          mediaBuyerName: sql<string | null>`MAX(${schema.users.name})`,
-          landings: sql<number>`COUNT(DISTINCT ${schema.campaignViews.sessionId})`,
-        })
-        .from(schema.campaignViews)
-        .leftJoin(schema.campaigns, eq(schema.campaigns.id, schema.campaignViews.campaignId))
-        .leftJoin(schema.users, eq(schema.users.id, schema.campaigns.mediaBuyerId))
-        .where(viewWhere)
-        .groupBy(schema.campaignViews.campaignId)
-        .orderBy(sql`COUNT(DISTINCT ${schema.campaignViews.sessionId}) DESC`)
-        .limit(25),
       // Attribution coverage numerator: orders whose session_id matches a view IN THE
       // SAME SCOPE. The matched set is restricted to session_ids from the scoped view
       // query (viewWhere) — never all campaign_views globally — so an order can't be
@@ -9491,7 +9494,8 @@ export class MarketingService {
           mediaBuyerName: sql<string | null>`MAX(${schema.users.name})`,
           views: sql<number>`COUNT(DISTINCT ${schema.campaignViews.sessionId})`,
           rawViews: count(),
-          avgDwellMs: sql<number | null>`AVG(${schema.campaignViews.dwellMs}) FILTER (WHERE ${schema.campaignViews.dwellMs} IS NOT NULL)`,
+          dwellSumMs: sql<number>`COALESCE(SUM(${schema.campaignViews.dwellMs}), 0)`,
+          dwellCount: sql<number>`COUNT(${schema.campaignViews.dwellMs})`,
         })
         .from(schema.campaignViews)
         .leftJoin(schema.campaigns, eq(schema.campaigns.id, schema.campaignViews.campaignId))
@@ -9521,7 +9525,80 @@ export class MarketingService {
           ),
         )
         .groupBy(schema.orders.campaignId),
+      // Daily summaries (days older than 30 days): totals, trend, per form.
+      this.db
+        .select({
+          views: sql<number>`COALESCE(SUM(${daily.views}), 0)`,
+          visitors: sql<number>`COALESCE(SUM(${daily.visitors}), 0)`,
+          dwellSumMs: sql<number>`COALESCE(SUM(${daily.dwellSumMs}), 0)`,
+          dwellCount: sql<number>`COALESCE(SUM(${daily.dwellCount}), 0)`,
+          startedCart: sql<number>`COALESCE(SUM(${daily.startedCart}), 0)`,
+          ordered: sql<number>`COALESCE(SUM(${daily.ordered}), 0)`,
+          confirmed: sql<number>`COALESCE(SUM(${daily.confirmed}), 0)`,
+          delivered: sql<number>`COALESCE(SUM(${daily.delivered}), 0)`,
+        })
+        .from(daily)
+        .where(dailyWhere),
+      this.db
+        .select({
+          day: dailyBucket,
+          viewsRaw: sql<number>`SUM(${daily.views})`,
+          viewsUnique: sql<number>`SUM(${daily.visitors})`,
+          startedCart: sql<number>`SUM(${daily.startedCart})`,
+          ordered: sql<number>`SUM(${daily.ordered})`,
+        })
+        .from(daily)
+        .where(dailyWhere)
+        .groupBy(daily.day),
+      this.db
+        .select({
+          campaignId: daily.campaignId,
+          name: sql<string | null>`MAX(${schema.campaigns.name})`,
+          mediaBuyerName: sql<string | null>`MAX(${schema.users.name})`,
+          views: sql<number>`SUM(${daily.visitors})`,
+          rawViews: sql<number>`SUM(${daily.views})`,
+          dwellSumMs: sql<number>`SUM(${daily.dwellSumMs})`,
+          dwellCount: sql<number>`SUM(${daily.dwellCount})`,
+          ordered: sql<number>`SUM(${daily.ordered})`,
+        })
+        .from(daily)
+        .leftJoin(schema.campaigns, eq(schema.campaigns.id, daily.campaignId))
+        .leftJoin(schema.users, eq(schema.users.id, schema.campaigns.mediaBuyerId))
+        .where(dailyWhere)
+        .groupBy(daily.campaignId),
     ]);
+
+    // ── Merge raw + daily summaries ──
+    const dailyTotals = dailyTotalsRow[0];
+    const trendMap = new Map<string, { day: string; viewsRaw: number; viewsUnique: number }>();
+    for (const r of [...rawTrendRows, ...dailyTrendRows]) {
+      const cur = trendMap.get(r.day) ?? { day: r.day, viewsRaw: 0, viewsUnique: 0 };
+      cur.viewsRaw += Number(r.viewsRaw);
+      cur.viewsUnique += Number(r.viewsUnique);
+      trendMap.set(r.day, cur);
+    }
+    const trendRows = [...trendMap.values()];
+    const formMap = new Map<
+      string,
+      { campaignId: string; name: string | null; mediaBuyerName: string | null; views: number; rawViews: number; dwellSumMs: number; dwellCount: number }
+    >();
+    for (const r of [...rawFormRows, ...dailyFormRows]) {
+      const cur = formMap.get(r.campaignId) ?? {
+        campaignId: r.campaignId, name: r.name, mediaBuyerName: r.mediaBuyerName,
+        views: 0, rawViews: 0, dwellSumMs: 0, dwellCount: 0,
+      };
+      cur.name = cur.name ?? r.name;
+      cur.mediaBuyerName = cur.mediaBuyerName ?? r.mediaBuyerName;
+      cur.views += Number(r.views);
+      cur.rawViews += Number(r.rawViews);
+      cur.dwellSumMs += Number(r.dwellSumMs);
+      cur.dwellCount += Number(r.dwellCount);
+      formMap.set(r.campaignId, cur);
+    }
+    const formRows = [...formMap.values()]
+      .map((r) => ({ ...r, avgDwellMs: r.dwellCount > 0 ? r.dwellSumMs / r.dwellCount : null }))
+      .sort((x, y) => y.views - x.views);
+    const topFormRows = formRows.slice(0, 25).map((r) => ({ ...r, landings: r.views }));
 
     // Per-form detail extras: carts + orders per trend bucket (same attributed
     // definitions as the funnel, so the buckets add up to the funnel bars), and
@@ -9549,6 +9626,12 @@ export class MarketingService {
       : [[], [], null] as const;
     const cartsByBucket = new Map(cartTrendRows.map((r) => [r.day, Number(r.n)]));
     const ordersByBucket = new Map(orderTrendRows.map((r) => [r.day, Number(r.n)]));
+    if (campaignId) {
+      for (const r of dailyTrendRows) {
+        if (Number(r.startedCart)) cartsByBucket.set(r.day, (cartsByBucket.get(r.day) ?? 0) + Number(r.startedCart));
+        if (Number(r.ordered)) ordersByBucket.set(r.day, (ordersByBucket.get(r.day) ?? 0) + Number(r.ordered));
+      }
+    }
     // A bucket with carts/orders but no view (e.g. an order a minute past the last
     // view's hour) still needs a point on the chart.
     const extraBuckets = [...new Set([...cartsByBucket.keys(), ...ordersByBucket.keys()])]
@@ -9556,14 +9639,16 @@ export class MarketingService {
       .map((day) => ({ day, viewsRaw: 0, viewsUnique: 0 }));
     const trendAll = [...trendRows, ...extraBuckets].sort((x, y) => (x.day < y.day ? -1 : x.day > y.day ? 1 : 0));
 
-    const rawLandings = Number(landingRow[0]?.rawLandings ?? 0);
-    const uniqueLandings = Number(landingRow[0]?.uniqueLandings ?? 0);
-    const avgDwellMs = landingRow[0]?.avgDwellMs != null ? Math.round(Number(landingRow[0].avgDwellMs)) : null;
-    const startedCart = Number(funnelStartedRow[0]?.startedCart ?? 0);
-    const ordered = Number(funnelOrderedRow[0]?.ordered ?? 0);
-    const confirmed = Number(funnelOrderedRow[0]?.confirmed ?? 0);
-    const delivered = Number(funnelOrderedRow[0]?.delivered ?? 0);
-    const matchedOrders = Number(matchedOrdersRow[0]?.matched ?? 0);
+    const rawLandings = Number(landingRow[0]?.rawLandings ?? 0) + Number(dailyTotals?.views ?? 0);
+    const uniqueLandings = Number(landingRow[0]?.uniqueLandings ?? 0) + Number(dailyTotals?.visitors ?? 0);
+    const dwellCount = Number(landingRow[0]?.dwellCount ?? 0) + Number(dailyTotals?.dwellCount ?? 0);
+    const dwellSumMs = Number(landingRow[0]?.dwellSumMs ?? 0) + Number(dailyTotals?.dwellSumMs ?? 0);
+    const avgDwellMs = dwellCount > 0 ? Math.round(dwellSumMs / dwellCount) : null;
+    const startedCart = Number(funnelStartedRow[0]?.startedCart ?? 0) + Number(dailyTotals?.startedCart ?? 0);
+    const ordered = Number(funnelOrderedRow[0]?.ordered ?? 0) + Number(dailyTotals?.ordered ?? 0);
+    const confirmed = Number(funnelOrderedRow[0]?.confirmed ?? 0) + Number(dailyTotals?.confirmed ?? 0);
+    const delivered = Number(funnelOrderedRow[0]?.delivered ?? 0) + Number(dailyTotals?.delivered ?? 0);
+    const matchedOrders = Number(matchedOrdersRow[0]?.matched ?? 0) + Number(dailyTotals?.ordered ?? 0);
     const totalOrders = Number(totalOrdersRow[0]?.total ?? 0);
 
     // `ordered` is now attributed (a subset of tracked-view sessions), so this is a
@@ -9618,6 +9703,9 @@ export class MarketingService {
         const matchedByCampaign = new Map<string, number>();
         for (const r of perCampaignMatchedRows) {
           if (r.campaignId) matchedByCampaign.set(r.campaignId, Number(r.matched));
+        }
+        for (const r of dailyFormRows) {
+          matchedByCampaign.set(r.campaignId, (matchedByCampaign.get(r.campaignId) ?? 0) + Number(r.ordered));
         }
         return formRows.map((r) => {
           const views = Number(r.views);
