@@ -1,7 +1,7 @@
 import { Injectable, Inject, Logger } from '@nestjs/common';
 import { TRPCError } from '@trpc/server';
 import { Cron } from '@nestjs/schedule';
-import { eq, and, desc, count, inArray, or, gte, lte, lt, sql } from 'drizzle-orm';
+import { eq, and, desc, count, inArray, isNull, or, gte, lte, lt, sql } from 'drizzle-orm';
 import type { SQL } from 'drizzle-orm';
 import type { PostgresJsDatabase } from 'drizzle-orm/postgres-js';
 import sgMail from '@sendgrid/mail';
@@ -1511,11 +1511,19 @@ export class NotificationsService {
     const TTL = 300; // seconds
     return this.cache.getOrSet(cacheKey, TTL, async () => {
       // Company-group isolation: when effectiveBranchIds is set, scope to those branches
+      // Org-wide rules (branch_id NULL, made by Super Admin / Admin) apply to every company,
+      // so they are listed too. Without this a Super Admin with a company selected never
+      // saw the rules they had just created.
       if (!branchId && effectiveBranchIds && effectiveBranchIds.length > 0) {
         return this.db
           .select()
           .from(schema.pushAutomationRules)
-          .where(inArray(schema.pushAutomationRules.branchId, effectiveBranchIds))
+          .where(
+            or(
+              inArray(schema.pushAutomationRules.branchId, effectiveBranchIds),
+              isNull(schema.pushAutomationRules.branchId),
+            ),
+          )
           .orderBy(desc(schema.pushAutomationRules.validFrom));
       }
 

@@ -257,7 +257,6 @@ export function NotificationsBroadcastPanel({ actorRole }: NotificationsBroadcas
                     maxLength={BODY_MAX}
                     rows={4}
                     placeholder="Supporting text…"
-                    showCount
                     className="min-h-[100px] resize-y"
                   />
                 </div>
