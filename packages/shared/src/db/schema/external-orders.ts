@@ -1,0 +1,50 @@
+import { uuid, pgTable, text, boolean, timestamp, integer, index, unique } from 'drizzle-orm/pg-core';
+import { sql } from 'drizzle-orm';
+import { uuidv7Pk } from './helpers';
+import { users } from './users';
+import { branches } from './branches';
+
+/**
+ * External order form intake (migration 0376, owner 2026-12-08).
+ * One key per integration (the Google Sheet script). Only the sha256 of the key
+ * is stored. `defaultBranchId` NULL = every company; set = that company only.
+ */
+export const externalApiKeys = pgTable('external_api_keys', {
+  id: uuidv7Pk(),
+  name: text('name').notNull(),
+  keyHash: text('key_hash').notNull().unique(),
+  defaultBranchId: uuid('default_branch_id').references(() => branches.id),
+  active: boolean('active').notNull().default(true),
+  lastUsedAt: timestamp('last_used_at', { withTimezone: true }),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+});
+
+/**
+ * One row per Sheet row received, keyed by the Sheet's rowid: a resend returns
+ * the same order instead of creating a second one. `orderId` is the order or
+ * cart order created (both live in all_orders). Non-temporal log, no history.
+ */
+export const externalOrderRows = pgTable(
+  'external_order_rows',
+  {
+    id: uuidv7Pk(),
+    apiKeyId: uuid('api_key_id')
+      .notNull()
+      .references(() => externalApiKeys.id),
+    rowId: text('row_id').notNull(),
+    /** ORDER = customer submitted; CART = filled the form but did not submit. */
+    kind: text('kind').notNull(),
+    /** PROCESSING while being created; CREATED; DUPLICATE (matched a live order). */
+    result: text('result').notNull().default('PROCESSING'),
+    orderId: uuid('order_id'),
+    orderNumber: integer('order_number'),
+    mediaBuyerId: uuid('media_buyer_id').references(() => users.id),
+    flags: text('flags').array().notNull().default(sql`'{}'::text[]`),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => ({
+    keyRowUidx: unique('external_order_rows_key_row_uidx').on(t.apiKeyId, t.rowId),
+    orderIdx: index('external_order_rows_order_idx').on(t.orderId),
+    createdIdx: index('external_order_rows_created_idx').on(t.createdAt),
+  }),
+);
