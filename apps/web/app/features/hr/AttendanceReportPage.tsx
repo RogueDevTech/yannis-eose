@@ -265,7 +265,8 @@ export function AttendanceReportPage({ grid, mode, date, startDate, endDate, mon
             <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
               {branches.map((b) => {
                 const marked = b.counts.present + b.counts.absent + b.counts.offDuty + b.counts.sick;
-                const pct = marked === 0 ? 0 : Math.round((b.counts.present / marked) * 100);
+                // Same measure as the Attendance total and the table below (sick and off duty count).
+                const pct = pctOf(b.counts);
                 const total = marked + b.counts.notMarked;
                 return (
                   <div key={b.name} className="card p-4">
@@ -276,7 +277,7 @@ export function AttendanceReportPage({ grid, mode, date, startDate, endDate, mon
                       </div>
                       <div className="text-right">
                         <div className="text-lg font-semibold tabular-nums text-app-fg">{pct}%</div>
-                        <div className="text-[0.65rem] uppercase tracking-wide text-app-fg-muted">present</div>
+                        <div className="text-[0.65rem] uppercase tracking-wide text-app-fg-muted">attendance</div>
                       </div>
                     </div>
                     <div className="mt-3 grid grid-cols-5 gap-1 text-center">
