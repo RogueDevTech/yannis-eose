@@ -5,7 +5,7 @@ import { requirePermission } from '~/lib/api.server';
 import { CurrenciesSettingsPage } from '~/features/settings/CurrenciesSettingsPage';
 import { loadCurrenciesPageData, handleCurrenciesForm } from '~/lib/currencies.server';
 
-export const meta: MetaFunction = () => [{ title: 'Country & Currency — Yannis EOSE' }];
+export const meta: MetaFunction = () => [{ title: 'Countries and currencies — Yannis EOSE' }];
 
 export async function loader({ request }: LoaderFunctionArgs) {
   await requirePermission(request, 'settings.currencies.view');

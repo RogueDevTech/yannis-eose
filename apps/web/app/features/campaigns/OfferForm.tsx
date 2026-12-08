@@ -178,7 +178,7 @@ export function OfferForm({
           ) : (
             <div className="overflow-x-auto">
               <table className="w-full min-w-[640px] text-sm">
-                <thead className="bg-app-elevated text-left text-xs uppercase tracking-wide text-app-muted-fg">
+                <thead className="bg-app-elevated text-left text-xs uppercase tracking-wide text-app-fg-muted">
                   <tr>
                     <th className="px-3 py-2 font-medium">Label</th>
                     <th className="w-20 px-3 py-2 font-medium">Qty</th>
@@ -255,7 +255,7 @@ export function OfferForm({
                           type="button"
                           onClick={() => setLines((p) => p.filter((_, i) => i !== idx))}
                           disabled={lines.length <= 1}
-                          className="rounded-md p-1.5 text-app-muted-fg hover:bg-app-hover hover:text-red-500 disabled:cursor-not-allowed disabled:opacity-40"
+                          className="rounded-md p-1.5 text-app-fg-muted hover:bg-app-hover hover:text-red-500 disabled:cursor-not-allowed disabled:opacity-40"
                           title="Remove line"
                           aria-label="Remove line"
                         >
@@ -272,13 +272,13 @@ export function OfferForm({
           )}
 
           {editableCurrencyCodes != null && (
-            <p className="border-t border-app-border px-4 py-2 text-xs text-app-muted-fg">
+            <p className="border-t border-app-border px-4 py-2 text-xs text-app-fg-muted">
               You can edit prices for your assigned countries only. Locked
               currencies are managed by an all-countries admin.
             </p>
           )}
           {extraCurrencies.length > 0 && (
-            <p className="border-t border-app-border px-4 py-2 text-xs text-app-muted-fg">
+            <p className="border-t border-app-border px-4 py-2 text-xs text-app-fg-muted">
               Leave a currency price blank to hide that line in that currency.
             </p>
           )}

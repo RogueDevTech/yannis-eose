@@ -64,7 +64,8 @@ export function CurrenciesSettingsPage({ currencies }: Props) {
   return (
     <div className="space-y-4">
       <PageHeader
-        title="Multi Country"
+        title="Countries and currencies"
+        description="Each country has its own currency. Set an FX rate so totals can show in naira."
         backTo="/admin/settings"
         mobileInlineActions
         actions={<Button onClick={() => setAddOpen(true)}>Add currency</Button>}
@@ -103,7 +104,7 @@ export function CurrenciesSettingsPage({ currencies }: Props) {
             render: (c) => {
               const flag = flagForCountry(c.countryName);
               return (
-                <span className="text-app-muted-fg">
+                <span className="text-app-fg-muted">
                   {flag && <span className="mr-1.5" aria-hidden>{flag}</span>}
                   {c.countryName}
                 </span>
@@ -114,7 +115,7 @@ export function CurrenciesSettingsPage({ currencies }: Props) {
             key: 'fx',
             header: 'FX to base',
             hideOnMobile: true,
-            render: (c) => <span className="text-app-muted-fg">{fxLabel(c, base)}</span>,
+            render: (c) => <span className="text-app-fg-muted">{fxLabel(c, base)}</span>,
           },
           {
             key: 'status',
@@ -134,7 +135,7 @@ export function CurrenciesSettingsPage({ currencies }: Props) {
               // The default (base) currency is locked: it can't be edited,
               // deactivated, re-based, or given an FX rate. Show a muted note.
               c.isDefault ? (
-                <span className="text-xs text-app-muted-fg">Base currency (locked)</span>
+                <span className="text-xs text-app-fg-muted">Base currency (locked)</span>
               ) : (
                 <div className="flex flex-wrap items-center justify-end gap-1.5">
                   <Button variant="ghost" size="sm" onClick={() => setEditing(c)}>
@@ -340,7 +341,7 @@ function CurrencyForm({
       <label className="block text-sm">
         <span className="mb-1 block font-medium text-app-fg">
           FX to base: value of 1 {code || 'unit'} in {baseSymbol}{' '}
-          <span className="font-normal text-app-muted-fg">{isEdit ? '(optional)' : '(required)'}</span>
+          <span className="font-normal text-app-fg-muted">{isEdit ? '(optional)' : '(required)'}</span>
         </span>
         <TextInput
           name="fxRate"
@@ -353,7 +354,7 @@ function CurrencyForm({
           onChange={(e) => setFxRate(e.target.value)}
           leftAddon={baseSymbol}
         />
-        <span className="mt-1 block text-xs text-app-muted-fg">
+        <span className="mt-1 block text-xs text-app-fg-muted">
           {!code
             ? 'Pick a currency first.'
             : fxValid
@@ -368,7 +369,7 @@ function CurrencyForm({
       <input type="hidden" name="color" value={color} />
       <div className="block text-sm">
         <span className="mb-1 block font-medium text-app-fg">
-          Accent colour <span className="font-normal text-app-muted-fg">(optional)</span>
+          Accent colour <span className="font-normal text-app-fg-muted">(optional)</span>
         </span>
         <div className="flex flex-wrap items-center gap-2">
           {CURRENCY_COLOR_PRESETS.map((preset) => {
@@ -392,13 +393,13 @@ function CurrencyForm({
             <button
               type="button"
               onClick={() => setColor('')}
-              className="ml-1 text-xs text-app-muted-fg underline hover:text-app-fg"
+              className="ml-1 text-xs text-app-fg-muted underline hover:text-app-fg"
             >
               Clear
             </button>
           )}
         </div>
-        <span className="mt-1 block text-xs text-app-muted-fg">
+        <span className="mt-1 block text-xs text-app-fg-muted">
           {color
             ? 'This currency’s order number and amount are tinted this colour.'
             : 'No colour: order number and amount render in the default text colour.'}
