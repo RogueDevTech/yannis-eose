@@ -21,7 +21,7 @@ describe('Pay online: precheck never rejects, only downgrades', () => {
   });
 
   it('no or invalid email becomes Pay on delivery instead of an error', () => {
-    for (const e of [undefined, null, '', 'ada', 'ada@', 'a b@c.d']) {
+    for (const e of [undefined, null, '', 'ada', 'ada@', 'a b@c.de', 'john@gmail', 'johngmail.com', 'x@y.c', 'x@y.12']) {
       expect(onlinePaymentPrecheck({ ...ok, customerEmail: e })).toEqual({ paymentMethod: 'PAY_ON_DELIVERY', skipReason: 'NO_VALID_EMAIL' });
     }
   });

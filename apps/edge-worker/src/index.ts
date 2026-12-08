@@ -1434,6 +1434,11 @@ function getFormScript(
       }
       ensureBackupFormOffer();
 
+      // Email good enough for Paystack: something@domain.tld, a 2+ letter ending.
+      function isValidPayEmail(v) {
+        return /^[^\\s@]+@[^\\s@]+\\.[A-Za-z]{2,}$/.test(v || '');
+      }
+
       // Pay online is naira only (owner 2026-12-08): outside NGN the option is
       // hidden and a chosen Pay online goes back to Pay on delivery.
       function enforcePayOnlineCurrency() {
@@ -2136,6 +2141,16 @@ function getFormScript(
         }
         pmSelect.addEventListener('change', togglePaymentEmail);
         togglePaymentEmail();
+        // Clear the email error as soon as the customer fixes it.
+        if (emailInput) {
+          emailInput.addEventListener('input', function() {
+            if (isValidPayEmail((emailInput.value || '').trim())) {
+              emailInput.classList.remove('input-error');
+              var e2 = emailInput.parentNode && emailInput.parentNode.querySelector('.field-error[data-for="customerEmail"]');
+              if (e2) e2.remove();
+            }
+          });
+        }
       }
 
       form.addEventListener('submit', function(e) {
@@ -2164,9 +2179,37 @@ function getFormScript(
         // Never blocks: no choice = Pay on delivery. Pay online is naira only.
         if (!paymentMethod || (paymentMethod === 'PAY_ONLINE' && currentCurrency !== 'NGN')) paymentMethod = 'PAY_ON_DELIVERY';
         var customerEmail = (fd.get('customerEmail') || '').toString().trim();
-        // Pay online without a usable email never blocks: the order goes through
-        // as Pay on delivery (the API records why). Owner 2026-12-08.
-        if (paymentMethod === 'PAY_ONLINE' && !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(customerEmail)) paymentMethod = 'PAY_ON_DELIVERY';
+        // Pay online needs a real email (Paystack sends the receipt there and
+        // refuses a malformed one). Owner 2026-12-08: check it here so the
+        // customer can fix it and pay, instead of finding out after submit. The
+        // message is tracked as FORM_BLOCKED; the server still never rejects
+        // (it takes a bad email as Pay on delivery).
+        if (paymentMethod === 'PAY_ONLINE' && !isValidPayEmail(customerEmail)) {
+          var emailEl = form.querySelector('#customerEmail');
+          var emailMsg = customerEmail
+            ? 'Please check your email address (for example name@gmail.com), or choose Pay on delivery.'
+            : 'Enter your email address to pay online, or choose Pay on delivery.';
+          msg.className = 'msg msg-error';
+          msg.textContent = emailMsg;
+          if (emailEl) {
+            emailEl.classList.add('input-error');
+            var oldEmailErr = emailEl.parentNode && emailEl.parentNode.querySelector('.field-error[data-for="customerEmail"]');
+            if (oldEmailErr) oldEmailErr.remove();
+            if (emailEl.parentNode) {
+              var emailErr = document.createElement('p');
+              emailErr.className = 'field-error';
+              emailErr.setAttribute('data-for', 'customerEmail');
+              emailErr.style.cssText = 'color:#dc2626;font-size:0.875rem;margin:0.25rem 0 0;';
+              emailErr.textContent = emailMsg;
+              emailEl.parentNode.insertBefore(emailErr, emailEl.nextSibling);
+            }
+            emailEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            try { emailEl.focus(); } catch (fe) {}
+          }
+          btn.disabled = false;
+          btn.textContent = form.dataset.btnText || 'Submit Order';
+          return;
+        }
         // ── Custom fields (form builder) ───────────────────────────────────────
         // Walk every element with [data-yannis-cf] and fold into a single object keyed
         // by field id. Multi-select types (checkbox_group) collect into arrays.
@@ -2894,7 +2937,7 @@ function renderStandardField(
       return `<label for="paymentMethod">${escapeHtml(field.label)}${requiredField('paymentMethod') ? ' <span class="required">*</span>' : ''}</label>
       ${renderCustomDropdown('paymentMethod', 'paymentMethod', 'Select payment method...', pmOpts, { required: requiredField('paymentMethod'), defaultValue: 'PAY_ON_DELIVERY' })}
       ${showStandaloneEmail ? '' : `<div id="customerEmailWrap" class="hidden">
-        <label for="customerEmail">${escapeHtml(emailLabel)} (needed to pay online)</label>
+        <label for="customerEmail">${escapeHtml(emailLabel)} (to pay online) <span class="required">*</span></label>
         <input id="customerEmail" name="customerEmail" type="text" inputmode="email" autocomplete="email" autocapitalize="off" spellcheck="false" placeholder="your@email.com">
       </div>`}`;
     }

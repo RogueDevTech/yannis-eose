@@ -118,7 +118,7 @@ export function validateSubmission(body: unknown): { valid: true; data: Submissi
   // LOCKED; owner 2026-12-08): it goes through as Pay on delivery. The API
   // applies the same rule and records why on the order's timeline.
   const paymentMethod =
-    requestedPayment === 'PAY_ONLINE' && !(customerEmail && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(customerEmail))
+    requestedPayment === 'PAY_ONLINE' && !(customerEmail && /^[^\s@]+@[^\s@]+\.[A-Za-z]{2,}$/.test(customerEmail))
       ? 'PAY_ON_DELIVERY'
       : requestedPayment;
 

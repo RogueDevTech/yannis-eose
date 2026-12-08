@@ -35,7 +35,8 @@ export const ONLINE_PAYMENT_SKIP_TEXT: Record<OnlinePaymentSkipReason, string> =
   PAYSTACK_REFUSED: 'Paystack could not start the payment',
 };
 
-const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+/** Same rule as the order form and the edge worker: name@domain.tld, 2+ letter ending. */
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[A-Za-z]{2,}$/;
 
 export function isValidPaymentEmail(email: string | null | undefined): boolean {
   return typeof email === 'string' && EMAIL_RE.test(email.trim());
