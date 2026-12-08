@@ -567,7 +567,7 @@ export function ImportBulkData<
           {/* ── Desktop: horizontal table ─────────────────────────────── */}
           {/* No `overflow-x-auto`: it would pin the sticky header to this box
               instead of the page. */}
-          <div className="hidden sm:block overflow-x-auto">
+          <div className="hidden sm:block overflow-x-auto [--table-sticky-top:0px]">
             <table className="w-full text-xs">
               <thead className="text-app-fg-muted">
                 <tr>
