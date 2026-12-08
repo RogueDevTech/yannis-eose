@@ -40,6 +40,7 @@ import {
   getAuditDescriptionPieces,
   type AuditDescriptionPiece,
 } from './audit-entry-summary';
+import { useBranchNames } from './use-branch-names';
 
 // ── Polling config ───────────────────────────────────────────────
 const POLL_INTERVAL_MS = 20_000;  // 20 seconds
@@ -305,6 +306,7 @@ function formatValue(
   actorNames: ActorMap,
   asOf: string,
   permissionNames: PermissionNameMap,
+  branchNames: Record<string, string> = {},
 ): string {
   if (val === null || val === undefined) return '-';
   if (typeof val === 'boolean') return val ? 'Yes' : 'No';
@@ -321,6 +323,11 @@ function formatValue(
 
   if (isUUID(val) && (key === 'permission_id' || key === 'permissionId')) {
     return permissionNames[strVal] ?? `${strVal.slice(0, 8)}...`;
+  }
+
+  // Branch references show the branch name, not a cut-off id.
+  if (isUUID(val) && /branch_?id$/i.test(key) && branchNames[strVal]) {
+    return branchNames[strVal];
   }
 
   // UUID fields that reference users — resolve to name AS OF the audit row's timestamp.
@@ -747,6 +754,7 @@ function DetailModal({
   onUnknownActorClick?: (changedBy: string | null, displayName: string) => void;
   onPreviewImage?: (url: string) => void;
 }) {
+  const branchNames = useBranchNames();
   const fieldRows = useMemo(
     () =>
       Object.entries(entry.data)
@@ -868,7 +876,7 @@ function DetailModal({
                         />
                       </div>
                     ) : (
-                      formatValue(r.key, r.value, actorNames, asOf, permissionNames)
+                      formatValue(r.key, r.value, actorNames, asOf, permissionNames, branchNames)
                     )}
                   </div>
                 ),
@@ -949,6 +957,7 @@ function TimeTravelPanel({
   permissionNames: PermissionNameMap;
   onPreviewImage?: (url: string) => void;
 }) {
+  const branchNames = useBranchNames();
   const fetcher = useFetcher();
   const [ttTable, setTtTable] = useState(AUDITABLE_TABLES[0] ?? '');
   const [ttRecordId, setTtRecordId] = useState('');
@@ -1054,7 +1063,7 @@ function TimeTravelPanel({
                         />
                       </div>
                     ) : (
-                      formatValue(r.key, r.value, actorNames, ttAsOf, permissionNames)
+                      formatValue(r.key, r.value, actorNames, ttAsOf, permissionNames, branchNames)
                     )}
                   </div>
                 ),

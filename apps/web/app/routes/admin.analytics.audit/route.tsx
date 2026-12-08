@@ -1,5 +1,6 @@
 import { defer, json } from '@remix-run/node';
 import type { LoaderFunctionArgs, ActionFunctionArgs, MetaFunction } from '@remix-run/node';
+import type { ShouldRevalidateFunction } from '@remix-run/react';
 
 import { Await, useLoaderData } from '@remix-run/react';
 import { apiRequest, getCurrentUser, getSessionCookie, parsePerPage, requireGlobalAuditAccess, safeStatus } from '~/lib/api.server';
@@ -14,6 +15,14 @@ import { cachedClientLoader } from '~/lib/loader-cache';
 export const meta: MetaFunction = () => [
   { title: 'Audit Trail — Yannis EOSE' },
 ];
+
+// Actor names are fetched with a POST to /api/audit-actor-names after the list loads.
+// A POST makes Remix reload every loader, so each visit ran the audit list query twice
+// and the names showed late. That lookup changes nothing: skip the reload for it.
+export const shouldRevalidate: ShouldRevalidateFunction = ({ formAction, defaultShouldRevalidate }) => {
+  if (formAction === '/api/audit-actor-names') return false;
+  return defaultShouldRevalidate;
+};
 
 export async function loader({ request }: LoaderFunctionArgs) {
   await requireGlobalAuditAccess(request);
