@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useFetcher, type FetcherWithComponents } from '@remix-run/react';
 import { PageHeader } from '~/components/ui/page-header';
+import { TableActionButton } from '~/components/ui/table-action-button';
 import { Modal } from '~/components/ui/modal';
 import { Button } from '~/components/ui/button';
 import { TextInput } from '~/components/ui/text-input';
@@ -138,15 +139,13 @@ export function CurrenciesSettingsPage({ currencies }: Props) {
                 <span className="text-xs text-app-fg-muted">Base currency (locked)</span>
               ) : (
                 <div className="flex flex-wrap items-center justify-end gap-1.5">
-                  <Button variant="ghost" size="sm" onClick={() => setEditing(c)}>
+                  <TableActionButton variant="neutral" onClick={() => setEditing(c)}>
                     Edit
-                  </Button>
-                  <Button variant="ghost" size="sm" onClick={() => setFxFor(c)}>
-                    FX rate
-                  </Button>
-                  <Button variant="ghost" size="sm" onClick={() => setToggleTarget(c)}>
+                  </TableActionButton>
+                  <TableActionButton onClick={() => setFxFor(c)}>FX rate</TableActionButton>
+                  <TableActionButton variant={c.active ? 'danger' : 'success'} onClick={() => setToggleTarget(c)}>
                     {c.active ? 'Deactivate' : 'Activate'}
-                  </Button>
+                  </TableActionButton>
                 </div>
               ),
           },
