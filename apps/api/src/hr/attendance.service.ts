@@ -1270,7 +1270,12 @@ export class AttendanceService {
    */
   async listExcludableStaff(actor: SessionUser, effectiveBranchIds?: string[] | null) {
     this.assertCanManage(actor);
-    const conds = [eq(schema.users.status, 'ACTIVE')];
+    // Only roles the grid tracks: excluding an admin (never tracked) did nothing and
+    // made this list's branch counts disagree with the grid and the report.
+    const conds = [
+      eq(schema.users.status, 'ACTIVE'),
+      inArray(schema.users.role, [...ATTENDANCE_TRACKED_ROLES] as typeof schema.users.role.enumValues[number][]),
+    ];
     if (effectiveBranchIds && effectiveBranchIds.length > 0) {
       conds.push(inArray(schema.users.primaryBranchId, effectiveBranchIds));
     }
