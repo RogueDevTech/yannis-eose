@@ -4542,6 +4542,7 @@ export class LogisticsService implements OnModuleInit {
           isNull(schema.orders.deletedAt),
           eq(schema.orders.logisticsLocationId, loc.id),
           sql`NOT EXISTS (SELECT 1 FROM ${schema.deliveryRemittanceOrders} WHERE ${schema.deliveryRemittanceOrders.orderId} = ${schema.orders.id})`,
+          NOT_PAID_ONLINE,
         ];
         // Branch scope: filter to the selected branches when we have a concrete set.
         // An empty set means "no company-branch context" — treat it as no filter (the
@@ -5597,6 +5598,7 @@ export class LogisticsService implements OnModuleInit {
     const owingConditions: SQL[] = [
       eq(schema.orders.status, 'DELIVERED'),
       sql`${schema.orders.id} NOT IN (SELECT dro.order_id FROM delivery_remittance_orders dro)`,
+      NOT_PAID_ONLINE,
     ];
     if (effectiveStart) owingConditions.push(sql`${schema.orders.deliveredAt} >= ${effectiveStart.toISOString()}::timestamptz`);
     if (effectiveEnd) owingConditions.push(sql`${schema.orders.deliveredAt} <= ${effectiveEnd.toISOString()}::timestamptz`);

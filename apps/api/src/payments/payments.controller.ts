@@ -32,8 +32,16 @@ export class PaymentsController {
       return;
     }
 
-    // An error on our side must not show the customer a raw 500 page.
-    const result = await this.ordersService.completePaymentByReference(ref).catch(() => null);
+    // If Paystack or our side could not answer, the payment may be real: the
+    // customer is told it is being confirmed (the webhook settles it), never
+    // that it failed, and never sees a raw 500 page.
+    let result: { orderId: string; success: boolean } | null;
+    try {
+      result = await this.ordersService.completePaymentByReference(ref);
+    } catch {
+      res.redirect(302, thankYouUrl + '?status=checking');
+      return;
+    }
     if (result?.success) {
       res.redirect(302, thankYouUrl + '?orderId=' + encodeURIComponent(result.orderId));
       return;

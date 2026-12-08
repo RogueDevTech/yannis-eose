@@ -13,8 +13,10 @@ export default function PaymentThankYou() {
   const [searchParams] = useSearchParams();
   const orderId = searchParams.get('orderId');
   // status=received: the order was taken but no online payment started
-  // (the customer pays on delivery). Default: Paystack confirmed the payment.
-  const paid = searchParams.get('status') !== 'received';
+  // (the customer pays on delivery). status=checking: Paystack could not be
+  // reached to confirm yet; the webhook settles it. Default: confirmed paid.
+  const status = searchParams.get('status');
+  const paid = status !== 'received' && status !== 'checking';
 
   return (
     <div className="min-h-screen flex items-center justify-center bg-app-canvas p-4">
@@ -28,7 +30,9 @@ export default function PaymentThankYou() {
         <p className="text-app-fg-muted mb-6">
           {paid
             ? 'Thank you for your order. We have received your payment and will process your order shortly.'
-            : 'Thank you for your order. You will pay when it is delivered. Our team will call you to confirm.'}
+            : status === 'checking'
+              ? 'Thank you for your order. We are confirming your payment. Please do not pay again. Our team will call you to confirm.'
+              : 'Thank you for your order. You will pay when it is delivered. Our team will call you to confirm.'}
           {orderId && (
             <span className="block mt-2 text-sm font-mono text-app-fg-muted dark:text-app-fg-muted">
               Order reference: {orderId}

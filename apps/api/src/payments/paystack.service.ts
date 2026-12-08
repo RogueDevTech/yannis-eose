@@ -38,6 +38,17 @@ export interface VerifyTransactionResult {
   reference: string;
 }
 
+/**
+ * Paystack could not answer (network, timeout, 5xx, 429): the payment may well
+ * be real. Callers must retry later, never treat it as "not paid".
+ */
+export class PaystackUnavailableError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'PaystackUnavailableError';
+  }
+}
+
 export interface RefundResult {
   ok: boolean;
   /** Paystack's own message, shown to finance when a refund is refused. */
@@ -107,39 +118,48 @@ export class PaystackService {
 
   /**
    * Verify a transaction by reference. Use after redirect or in webhook.
+   * null = Paystack's definite answer that there is no such payment.
+   * Throws PaystackUnavailableError when Paystack could not answer, so the
+   * webhook is retried and a real payment is never dropped.
    */
   async verifyTransaction(reference: string): Promise<VerifyTransactionResult | null> {
     if (!this.isConfigured()) {
       return null;
     }
+    let res: Response;
     try {
-      const res = await fetch(`${PAYSTACK_BASE}/transaction/verify/${encodeURIComponent(reference)}`, {
+      res = await fetch(`${PAYSTACK_BASE}/transaction/verify/${encodeURIComponent(reference)}`, {
         method: 'GET',
         headers: {
           Authorization: `Bearer ${this.secretKey}`,
         },
         signal: AbortSignal.timeout(OTHER_TIMEOUT_MS),
       });
-      const data = (await res.json().catch(() => ({}))) as {
-        status?: boolean;
-        message?: string;
-        data?: { status?: string; amount?: number; currency?: string; reference?: string };
-      };
-      if (!res.ok || !data.status || !data.data) {
-        this.logger.warn(`Paystack verify refused: http ${res.status}, "${data.message ?? 'no message'}" (reference ${reference})`);
-        return null;
-      }
-      const status = data.data.status === 'success' ? 'success' : 'failed';
-      return {
-        status,
-        amount: data.data.amount ?? 0,
-        currency: (data.data.currency ?? PAYSTACK_CURRENCY).toUpperCase(),
-        reference: data.data.reference ?? reference,
-      };
     } catch (err) {
-      this.logger.warn(`Paystack verify unreachable: ${err instanceof Error ? err.message : String(err)}`);
+      const why = err instanceof Error ? err.message : String(err);
+      this.logger.warn(`Paystack verify unreachable: ${why} (reference ${reference})`);
+      throw new PaystackUnavailableError(`Paystack verify unreachable: ${why}`);
+    }
+    if (res.status >= 500 || res.status === 429) {
+      this.logger.warn(`Paystack verify unavailable: http ${res.status} (reference ${reference})`);
+      throw new PaystackUnavailableError(`Paystack verify unavailable: http ${res.status}`);
+    }
+    const data = (await res.json().catch(() => ({}))) as {
+      status?: boolean;
+      message?: string;
+      data?: { status?: string; amount?: number; currency?: string; reference?: string };
+    };
+    if (!res.ok || !data.status || !data.data) {
+      this.logger.warn(`Paystack verify refused: http ${res.status}, "${data.message ?? 'no message'}" (reference ${reference})`);
       return null;
     }
+    const status = data.data.status === 'success' ? 'success' : 'failed';
+    return {
+      status,
+      amount: data.data.amount ?? 0,
+      currency: (data.data.currency ?? PAYSTACK_CURRENCY).toUpperCase(),
+      reference: data.data.reference ?? reference,
+    };
   }
 
   /**
@@ -178,7 +198,7 @@ export class PaystackService {
    * (escaping, number format) and reject a genuine webhook, so pass the raw body.
    */
   verifyWebhookSignature(rawBody: Buffer | string, signature: string): boolean {
-    if (!this.secretKey || !signature) return false;
+    if (!this.secretKey || !signature || !/^[0-9a-f]{128}$/i.test(signature)) return false;
     const hash = crypto.createHmac('sha512', this.secretKey).update(rawBody).digest('hex');
     // Use timingSafeEqual to prevent timing attacks on HMAC comparison
     if (hash.length !== signature.length) return false;

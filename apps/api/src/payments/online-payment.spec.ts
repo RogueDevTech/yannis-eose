@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeAll } from 'vitest';
 import * as crypto from 'crypto';
 import { amountToChargeKobo, isValidPaymentEmail, onlinePaymentPrecheck } from './online-payment';
-import { PaystackService } from './paystack.service';
+import { PaystackService, PaystackUnavailableError } from './paystack.service';
 
 describe('Pay online: precheck never rejects, only downgrades', () => {
   const ok = { paymentMethod: 'PAY_ONLINE' as const, customerEmail: 'ada@example.com', currencyCode: 'NGN', paystackConfigured: true };
@@ -74,6 +74,25 @@ describe('Paystack webhook signature', () => {
     const raw = '{"event":"charge.success","data":{"reference":"order-1","url":"https:\\/\\/x"}}';
     expect(JSON.stringify(JSON.parse(raw))).not.toBe(raw);
     expect(svc.verifyWebhookSignature(Buffer.from(raw), sign(raw))).toBe(true);
+  });
+
+  it('a malformed signature is a plain "no", never an exception', () => {
+    const raw = '{"event":"charge.success"}';
+    expect(svc.verifyWebhookSignature(Buffer.from(raw), 'z'.repeat(128))).toBe(false);
+  });
+
+  it('verify throws when Paystack cannot answer, and returns null on a definite no', async () => {
+    const realFetch = globalThis.fetch;
+    try {
+      globalThis.fetch = (async () => new Response('{}', { status: 503 })) as typeof fetch;
+      await expect(svc.verifyTransaction('order-x')).rejects.toThrow(PaystackUnavailableError);
+      globalThis.fetch = (async () => { throw new Error('ECONNRESET'); }) as typeof fetch;
+      await expect(svc.verifyTransaction('order-x')).rejects.toThrow(PaystackUnavailableError);
+      globalThis.fetch = (async () => new Response(JSON.stringify({ status: false, message: 'Transaction reference not found' }), { status: 400 })) as typeof fetch;
+      expect(await svc.verifyTransaction('order-x')).toBeNull();
+    } finally {
+      globalThis.fetch = realFetch;
+    }
   });
 
   it('rejects a changed body or a missing signature', () => {

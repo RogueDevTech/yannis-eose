@@ -47,7 +47,7 @@ import { ASSET_FOLDERS } from '~/lib/object-storage';
 import { shareOrderToLogistics, fetchOrderClipboardSummary } from '~/lib/trpc-browser';
 import { copyTextWhenReady } from '~/lib/clipboard';
 import { canonicalPermissionCode } from '~/lib/permission-codes';
-import { canViewCustomerJourney, hasFinanceAccess, isAdminLevel, isOrgWideDepartmentHead } from '~/lib/rbac';
+import { canViewCustomerJourney, hasFinanceAccess, hasFinanceWriteAccess, isAdminLevel, isOrgWideDepartmentHead } from '~/lib/rbac';
 import { useBranchScopeActionGuard } from '~/contexts/branch-scope-action-guard';
 import { STATUS_LABELS, formatStatus } from '~/features/shared/order-status';
 import { ordersListPathForDetailFrom } from '~/lib/order-detail-return';
@@ -1992,7 +1992,7 @@ export function OrderDetailPage({
       {order.paymentMethod === 'PAY_ONLINE' && (order.paymentStatus ?? '').toUpperCase() === 'PAID' && (
         <PaidOnlineBanner
           order={order}
-          canRefund={hasFinanceAccess({ role: userRole, permissions }) || isAdminLevel({ role: userRole })}
+          canRefund={hasFinanceWriteAccess({ role: userRole, permissions }) || isAdminLevel({ role: userRole })}
         />
       )}
       {order.cartOrderCheck && <CartOrderCheckBanner order={order} canClear={canEditOrder} />}

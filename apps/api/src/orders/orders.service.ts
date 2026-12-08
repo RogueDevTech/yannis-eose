@@ -3583,17 +3583,27 @@ export class OrdersService {
         if (!started) paymentSkipReason = 'PAYSTACK_REFUSED';
       }
       const paymentStarted = started;
-      await withActor(this.db, { id: actorId ?? EDGE_FORM_ACTOR_ID }, async (tx) => {
-        await tx
-          .update(schema.orders)
-          .set(
-            paymentStarted
-              ? { paymentReference: paymentStarted.reference }
-              // No payment started: a normal Pay on delivery order (cash is collected).
-              : { paymentMethod: 'PAY_ON_DELIVERY', paymentStatus: null, paymentProvider: null },
-          )
-          .where(eq(schema.orders.id, order.id));
-      });
+      // The order already exists: a failure saving this must never fail the
+      // submit (the edge would buffer a second copy). Without the saved reference
+      // the payment is still matched by its order-<id> reference.
+      try {
+        await withActor(this.db, { id: actorId ?? EDGE_FORM_ACTOR_ID }, async (tx) => {
+          await tx
+            .update(schema.orders)
+            .set(
+              paymentStarted
+                ? { paymentReference: paymentStarted.reference }
+                // No payment started: a normal Pay on delivery order (cash is collected).
+                : { paymentMethod: 'PAY_ON_DELIVERY', paymentStatus: null, paymentProvider: null },
+            )
+            .where(eq(schema.orders.id, order.id));
+        });
+      } catch (err) {
+        this.logger.error(
+          { err: err instanceof Error ? err.message : String(err), orderId: order.id },
+          'could not save the Pay online result on the order (non-fatal)',
+        );
+      }
       if (paymentStarted) authorizationUrl = paymentStarted.authorizationUrl;
     }
     if (paymentSkipReason) {
@@ -8358,6 +8368,20 @@ export class OrdersService {
   }
 
   /**
+   * A Paystack payment that could not be put on an order. The money is real, so
+   * it is logged and finance is told; it is never dropped silently.
+   */
+  private alertUnrecordedPayment(reference: string, why: string, paidKobo: number): void {
+    this.logger.error({ reference, paidKobo, why }, 'Paystack payment received but not recorded on an order');
+    this.notifications.enqueueCreateForRole('FINANCE_OFFICER', {
+      type: 'payment:unrecorded',
+      title: 'Online payment not recorded',
+      body: `A Paystack payment of ₦${(paidKobo / 100).toLocaleString('en-NG')} (reference ${reference}) was received but not recorded on an order: ${why}. Check it in Paystack and refund or match it.`,
+      data: { paymentReference: reference },
+    });
+  }
+
+  /**
    * Verify Paystack transaction by reference and mark order as PAID.
    * If reference was from preparePaystackOrder (payment-first), creates the order from Redis payload then deletes the key.
    * If order already existed (legacy flow), updates payment_status to PAID. Idempotent.
@@ -8369,7 +8393,7 @@ export class OrdersService {
     // Pay online is naira only: a payment in any other currency is never
     // recorded against an order (the amounts would not compare).
     if (verified.currency !== PAYSTACK_CURRENCY) {
-      this.logger.warn({ reference, currency: verified.currency }, 'Paystack payment not in NGN: not recorded');
+      this.alertUnrecordedPayment(reference, `it was paid in ${verified.currency}, not naira`, verified.amount);
       return null;
     }
 
@@ -8395,7 +8419,9 @@ export class OrdersService {
         orderAmountKobo = Math.round(sum * 100);
       }
       if (verified.amount !== orderAmountKobo) {
-        this.logger.warn({ reference, paidKobo: verified.amount, expectedKobo: orderAmountKobo }, 'Paystack amount does not match the pending order: not created');
+        // Paid, but not the amount the customer was quoted: no order is created
+        // automatically. Finance is told so the money is never silently lost.
+        this.alertUnrecordedPayment(reference, `the amount paid does not match the order (expected ${orderAmountKobo} kobo)`, verified.amount);
         return null;
       }
       const actorId = EDGE_FORM_ACTOR_ID;
@@ -8599,11 +8625,20 @@ export class OrdersService {
       .limit(1);
     if (byRef[0]) orderId = byRef[0].id;
     else if (/^order-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(reference)) {
+      // The reference was not saved on the order (the save after Paystack
+      // failed): match by id, but only an order that started a Paystack payment.
       const id = reference.slice(6);
-      const byId = await this.db.select({ id: schema.orders.id }).from(schema.orders).where(eq(schema.orders.id, id)).limit(1);
+      const byId = await this.db
+        .select({ id: schema.orders.id })
+        .from(schema.orders)
+        .where(and(eq(schema.orders.id, id), eq(schema.orders.paymentProvider, 'PAYSTACK')))
+        .limit(1);
       if (byId[0]) orderId = byId[0].id;
     }
-    if (!orderId) return null;
+    if (!orderId) {
+      this.alertUnrecordedPayment(reference, 'no order uses this payment reference', verified.amount);
+      return null;
+    }
 
     const orderRow = await this.db
       .select({
@@ -8611,6 +8646,7 @@ export class OrdersService {
         paymentStatus: schema.orders.paymentStatus,
         branchId: schema.orders.branchId,
         status: schema.orders.status,
+        currencyCode: schema.orders.currencyCode,
       })
       .from(schema.orders)
       .where(eq(schema.orders.id, orderId))
@@ -8618,15 +8654,39 @@ export class OrdersService {
     const order = orderRow[0];
     if (!order) return null;
     if (order.paymentStatus === PAID_ONLINE) return { orderId, success: true };
+    // Refunded: the payment still verifies as a success at Paystack, but it was
+    // given back. Never flip it to paid again (webhook retry, old callback link).
+    if (order.paymentStatus === REFUNDED_ONLINE) return { orderId, success: true };
+    // A naira payment is never compared with, or recorded on, a non-naira order.
+    if ((order.currencyCode ?? PAYSTACK_CURRENCY).toUpperCase() !== PAYSTACK_CURRENCY) {
+      this.alertUnrecordedPayment(reference, `the order is in ${order.currencyCode}, not naira`, verified.amount);
+      return null;
+    }
 
     const naira = (kobo: number) => `₦${(kobo / 100).toLocaleString('en-NG', { maximumFractionDigits: 2 })}`;
     const orderAmountKobo = Math.round((parseFloat(String(order.totalAmount ?? 0)) || 0) * 100);
     if (verified.amount !== orderAmountKobo) {
       // The money arrived but does not match the order (the total was changed
       // after the link was sent). Never lost: it is recorded on the timeline and
-      // finance is told. The order is NOT marked paid, so cash is still collected
-      // until finance settles the difference.
-      void this.writeTimelineEvent({
+      // finance is told, once per payment (redirect, webhook and retries all land
+      // here). The order is NOT marked paid, so cash is still collected until
+      // finance settles the difference.
+      const [already] = await this.db
+        .select({ id: schema.orderTimelineEvents.id })
+        .from(schema.orderTimelineEvents)
+        .where(
+          and(
+            eq(schema.orderTimelineEvents.orderId, orderId),
+            sql`${schema.orderTimelineEvents.metadata}->>'paymentReference' = ${reference}`,
+            sql`${schema.orderTimelineEvents.metadata}->>'mismatch' = 'true'`,
+          ),
+        )
+        .limit(1);
+      if (already) return { orderId, success: true };
+      // Atomic claim: the redirect and the webhook can both pass the check above.
+      const claimed = await this.redis.set(`paystack:mismatch:${reference}`, '1', 'EX', 7 * 24 * 3600, 'NX');
+      if (claimed !== 'OK') return { orderId, success: true };
+      await this.writeTimelineEvent({
         orderId,
         eventType: 'PAYMENT_RECEIVED',
         actorId: null,
@@ -8652,7 +8712,8 @@ export class OrdersService {
       tx
         .update(schema.orders)
         .set({ paymentStatus: PAID_ONLINE, paymentMethod: 'PAY_ONLINE', updatedAt: new Date() })
-        .where(and(eq(schema.orders.id, orderId), sql`${schema.orders.paymentStatus} IS DISTINCT FROM ${PAID_ONLINE}`))
+        // Only from "not paid yet": never re-flips PAID, and never REFUNDED.
+        .where(and(eq(schema.orders.id, orderId), sql`(${schema.orders.paymentStatus} IS NULL OR ${schema.orders.paymentStatus} = 'PENDING')`))
         .returning({ id: schema.orders.id }),
     );
     if (flipped.length === 0) return { orderId, success: true };

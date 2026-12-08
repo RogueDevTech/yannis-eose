@@ -2114,8 +2114,14 @@ function getFormScript(
           var standaloneEmail = form.dataset.showCustomerEmail === 'true';
           var requireStandalone = form.dataset.requireCustomerEmail === 'true';
           if (pmSelect.value === 'PAY_ONLINE') {
+            // Shown for the payment receipt, but never required: without it the
+            // order is taken as Pay on delivery instead of being blocked.
             if (emailWrap) emailWrap.classList.remove('hidden');
-            emailInput.setAttribute('required', 'required');
+            if (standaloneEmail && requireStandalone) {
+              emailInput.setAttribute('required', 'required');
+            } else {
+              emailInput.removeAttribute('required');
+            }
           } else {
             if (emailWrap && !standaloneEmail) {
               emailWrap.classList.add('hidden');
@@ -2158,13 +2164,9 @@ function getFormScript(
         // Never blocks: no choice = Pay on delivery. Pay online is naira only.
         if (!paymentMethod || (paymentMethod === 'PAY_ONLINE' && currentCurrency !== 'NGN')) paymentMethod = 'PAY_ON_DELIVERY';
         var customerEmail = (fd.get('customerEmail') || '').toString().trim();
-        if (paymentMethod === 'PAY_ONLINE' && (!customerEmail || customerEmail.length < 5)) {
-          msg.className = 'msg msg-error';
-          msg.textContent = 'Email is required for Pay online. Please enter your email address.';
-          btn.disabled = false;
-          btn.textContent = form.dataset.btnText || 'Submit Order';
-          return;
-        }
+        // Pay online without a usable email never blocks: the order goes through
+        // as Pay on delivery (the API records why). Owner 2026-12-08.
+        if (paymentMethod === 'PAY_ONLINE' && !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(customerEmail)) paymentMethod = 'PAY_ON_DELIVERY';
         // ── Custom fields (form builder) ───────────────────────────────────────
         // Walk every element with [data-yannis-cf] and fold into a single object keyed
         // by field id. Multi-select types (checkbox_group) collect into arrays.
@@ -2892,7 +2894,7 @@ function renderStandardField(
       return `<label for="paymentMethod">${escapeHtml(field.label)}${requiredField('paymentMethod') ? ' <span class="required">*</span>' : ''}</label>
       ${renderCustomDropdown('paymentMethod', 'paymentMethod', 'Select payment method...', pmOpts, { required: requiredField('paymentMethod'), defaultValue: 'PAY_ON_DELIVERY' })}
       ${showStandaloneEmail ? '' : `<div id="customerEmailWrap" class="hidden">
-        <label for="customerEmail">${escapeHtml(emailLabel)} (for payment receipt) <span class="required">*</span></label>
+        <label for="customerEmail">${escapeHtml(emailLabel)} (needed to pay online)</label>
         <input id="customerEmail" name="customerEmail" type="text" inputmode="email" autocomplete="email" autocapitalize="off" spellcheck="false" placeholder="your@email.com">
       </div>`}`;
     }

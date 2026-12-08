@@ -110,18 +110,17 @@ export function validateSubmission(body: unknown): { valid: true; data: Submissi
   // state (Nigeria = Lagos) and leaves CS a note to confirm it. Blocking here
   // sent ~283 customers in two weeks to Carts.
 
-  const paymentMethod = typeof b['paymentMethod'] === 'string' && (b['paymentMethod'] === 'PAY_ON_DELIVERY' || b['paymentMethod'] === 'PAY_ONLINE')
+  const requestedPayment = typeof b['paymentMethod'] === 'string' && (b['paymentMethod'] === 'PAY_ON_DELIVERY' || b['paymentMethod'] === 'PAY_ONLINE')
     ? b['paymentMethod']
     : 'PAY_ON_DELIVERY';
   const customerEmail = typeof b['customerEmail'] === 'string' ? (b['customerEmail'] as string).trim() : undefined;
-  if (paymentMethod === 'PAY_ONLINE') {
-    if (!customerEmail || customerEmail.length < 5) {
-      return { valid: false, error: 'Email is required for Pay online. Please enter your email address.' };
-    }
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(customerEmail)) {
-      return { valid: false, error: 'Please enter a valid email address for Pay online.' };
-    }
-  }
+  // Pay online without a usable email never blocks the order (Order Capture,
+  // LOCKED; owner 2026-12-08): it goes through as Pay on delivery. The API
+  // applies the same rule and records why on the order's timeline.
+  const paymentMethod =
+    requestedPayment === 'PAY_ONLINE' && !(customerEmail && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(customerEmail))
+      ? 'PAY_ON_DELIVERY'
+      : requestedPayment;
 
   // Custom field responses: object keyed by field id with primitive / string[] values.
   // Edge Worker doesn't enforce per-field rules — that's the API's job. We just sanity-check

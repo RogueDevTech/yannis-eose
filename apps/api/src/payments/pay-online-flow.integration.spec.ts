@@ -20,6 +20,7 @@ import { BranchTeamsService } from '../branches/branch-teams.service';
 import { createFakeCacheService } from '../test/fake-cache';
 import { OrdersService } from '../orders/orders.service';
 import { LogisticsService } from '../logistics/logistics.service';
+import { PaystackUnavailableError } from './paystack.service';
 
 const SKIP_IF_NO_DB = !process.env['TEST_DATABASE_URL'] && !process.env['DATABASE_URL'];
 
@@ -30,10 +31,24 @@ const lenient = (): any =>
     { get: (_t, prop) => (prop === 'then' ? undefined : (..._a: unknown[]) => Promise.resolve(null)) },
   );
 
+/** In-memory Redis: get / set (with NX) / del. */
+const memRedis = () => {
+  const m = new Map<string, string>();
+  return {
+    get: async (k: string) => m.get(k) ?? null,
+    set: async (k: string, v: string, ...args: unknown[]) => {
+      if (args.includes('NX') && m.has(k)) return null;
+      m.set(k, v);
+      return 'OK';
+    },
+    del: async (k: string) => (m.delete(k) ? 1 : 0),
+  };
+};
+
 type PaystackStub = {
   initCalls: number;
   init: null | { authorizationUrl: string; reference: string; accessCode: string };
-  verify: null | { status: 'success' | 'failed'; amount: number; currency: string; reference: string };
+  verify: null | 'down' | { status: 'success' | 'failed'; amount: number; currency: string; reference: string };
 };
 
 describe.skipIf(SKIP_IF_NO_DB)('Pay online flow', () => {
@@ -45,12 +60,15 @@ describe.skipIf(SKIP_IF_NO_DB)('Pay online flow', () => {
       stub.initCalls++;
       return stub.init ? { ...stub.init, reference: p.reference ?? stub.init.reference } : null;
     },
-    verifyTransaction: async () => stub.verify,
+    verifyTransaction: async () => {
+      if (stub.verify === 'down') throw new PaystackUnavailableError('Paystack verify unavailable: http 503');
+      return stub.verify;
+    },
     refundTransaction: async () => ({ ok: true, message: 'Refund accepted' }),
   };
   const service = new OrdersService(
     db as any,
-    lenient(),
+    memRedis() as any,
     lenient(),
     { enqueueCreate: () => undefined, enqueueCreateForRole: () => undefined, enqueueCreateForLocation: () => undefined, create: async () => undefined } as any,
     lenient(),
@@ -159,6 +177,10 @@ describe.skipIf(SKIP_IF_NO_DB)('Pay online flow', () => {
     stub.init = { authorizationUrl: 'https://checkout.paystack.test/z', reference: 'r', accessCode: 'a' };
     const { id } = await service.create(submit(), null, 'edge-form');
     stub.verify = { status: 'success', amount: 100_00, currency: 'NGN', reference: `order-${id}` };
+    await Promise.all([
+      service.completePaymentByReference(`order-${id}`),
+      service.completePaymentByReference(`order-${id}`),
+    ]);
     await service.completePaymentByReference(`order-${id}`);
     expect((await row(id!)).ps).toBe('PENDING');
     await settle();
@@ -233,5 +255,41 @@ describe.skipIf(SKIP_IF_NO_DB)('Pay online flow', () => {
     expect(await events(id!, 'PAYMENT_REFUNDED')).toHaveLength(1);
     const closer = await createTestUser(db as any, { role: 'CS_CLOSER' as any });
     await expect(service.refundOnlinePayment(id!, { id: closer.id, role: 'CS_CLOSER', permissions: [] } as any)).rejects.toThrow(/Only Finance/);
+  });
+
+  it('Paystack briefly down: completion throws (so the webhook is retried), nothing is marked', async () => {
+    stub.init = { authorizationUrl: 'https://checkout.paystack.test/d', reference: 'r', accessCode: 'a' };
+    const { id } = await service.create(submit(), null, 'edge-form');
+    stub.verify = 'down';
+    await expect(service.completePaymentByReference(`order-${id}`)).rejects.toThrow(PaystackUnavailableError);
+    expect((await row(id!)).ps).toBe('PENDING');
+    stub.verify = { status: 'success', amount: 4_500_000, currency: 'NGN', reference: `order-${id}` };
+    await service.completePaymentByReference(`order-${id}`);
+    expect((await row(id!)).ps).toBe('PAID');
+  });
+
+  it('a refunded order never flips back to paid', async () => {
+    stub.init = { authorizationUrl: 'https://checkout.paystack.test/f', reference: 'r', accessCode: 'a' };
+    const { id } = await service.create(submit(), null, 'edge-form');
+    stub.verify = { status: 'success', amount: 4_500_000, currency: 'NGN', reference: `order-${id}` };
+    await service.completePaymentByReference(`order-${id}`);
+    const admin = await createTestUser(db as any, { role: 'SUPER_ADMIN' as any });
+    await service.refundOnlinePayment(id!, { id: admin.id, role: 'SUPER_ADMIN', permissions: [], name: 'A' } as any);
+    await service.completePaymentByReference(`order-${id}`); // webhook retry / old callback link
+    expect((await row(id!)).ps).toBe('REFUNDED');
+  });
+
+  it('a naira payment is never recorded on a non-naira order, nor on an order that never started Paystack', async () => {
+    stub.init = { authorizationUrl: 'https://checkout.paystack.test/k', reference: 'r', accessCode: 'a' };
+    const { id } = await service.create(submit(), null, 'edge-form');
+    await db.execute(sql`UPDATE all_orders SET currency_code = 'KES' WHERE id = ${id}`);
+    stub.verify = { status: 'success', amount: 4_500_000, currency: 'NGN', reference: `order-${id}` };
+    expect(await service.completePaymentByReference(`order-${id}`)).toBeNull();
+    expect((await row(id!)).ps).toBe('PENDING');
+
+    const pod = await service.create(submit({ paymentMethod: 'PAY_ON_DELIVERY' }), null, 'edge-form');
+    stub.verify = { status: 'success', amount: 4_500_000, currency: 'NGN', reference: `order-${pod.id}` };
+    expect(await service.completePaymentByReference(`order-${pod.id}`)).toBeNull();
+    expect((await row(pod.id!)).ps).toBeNull();
   });
 });

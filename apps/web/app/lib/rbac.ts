@@ -93,6 +93,16 @@ export function hasFinanceAccess(user: {
   return false;
 }
 
+/** Mirrors `hasFinanceWriteAccess` in apps/api (strip-finance-fields.ts): who may change money records. */
+export function hasFinanceWriteAccess(user: {
+  role: string;
+  permissions?: string[];
+} | null | undefined): boolean {
+  if (!user) return false;
+  if (user.role === 'SUPER_ADMIN' || user.role === 'ADMIN' || user.role === 'FINANCE_OFFICER') return true;
+  return (user.permissions ?? []).includes('finance.costView');
+}
+
 /**
  * Global audit page / `audit.globalLog` — admin, finance, or `audit.read`.
  */
