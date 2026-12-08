@@ -43,9 +43,12 @@ describe.skipIf(SKIP)('syncRemittedToSourceTables — parent→child REMITTED mi
   // separate cart child to mirror, and the old two-row shape cannot be seeded
   // (cart_orders is a view). These cart cases only apply before the move.
   let cartMerged = false;
+  // Same for follow-up orders after 0372.
+  let followUpMerged = false;
 
   beforeAll(async () => {
     cartMerged = (await pgClient`SELECT to_regclass('public.cart_orders_legacy') IS NOT NULL AS m`)[0]?.m === true;
+    followUpMerged = (await pgClient`SELECT to_regclass('public.follow_up_orders_legacy') IS NOT NULL AS m`)[0]?.m === true;
     await cleanup();
     await pgClient`SET session_replication_role = replica`.catch(() => {});
     // A group + branch (scopes the phone-hash fallback; FK targets don't matter here).
@@ -159,6 +162,7 @@ describe.skipIf(SKIP)('syncRemittedToSourceTables — parent→child REMITTED mi
   });
 
   it('mirrors a follow-up child lagging at CS_ENGAGED to REMITTED via the FK path', async () => {
+    if (followUpMerged) return;
     // Follow-up child stuck pre-delivery.
     await pgClient`SET session_replication_role = replica`.catch(() => {});
     await pgClient`INSERT INTO follow_up_orders
