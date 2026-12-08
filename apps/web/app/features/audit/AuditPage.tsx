@@ -1270,10 +1270,10 @@ export function AuditPage({
                   <SearchableSelect
                     value={filters.tableName}
                     onChange={(v) => updateFilter('tableName', v)}
-                    placeholder="All Tables"
+                    placeholder="All tables"
                     searchPlaceholder="Search tables..."
                     options={[
-                      { value: '', label: 'All Tables' },
+                      { value: '', label: 'All tables' },
                       ...AUDITABLE_TABLES.map((t) => ({ value: t, label: formatAuditTableName(t) })),
                     ]}
                     wrapperClassName="w-full"
@@ -1286,7 +1286,7 @@ export function AuditPage({
                       id="audit-actor-filter-mobile"
                       value={filters.actorId}
                       onChange={(v) => updateFilter('actorId', v)}
-                      placeholder="All Users"
+                      placeholder="All users"
                       searchPlaceholder="Search users…"
                       options={actorPickerOptions}
                       wrapperClassName="w-full"
@@ -1373,10 +1373,10 @@ export function AuditPage({
             <SearchableSelect
               value={filters.tableName}
               onChange={(v) => updateFilter('tableName', v)}
-              placeholder="All Tables"
+              placeholder="All tables"
               searchPlaceholder="Search tables..."
               options={[
-                { value: '', label: 'All Tables' },
+                { value: '', label: 'All tables' },
                 ...AUDITABLE_TABLES.map((t) => ({ value: t, label: formatAuditTableName(t) })),
               ]}
               wrapperClassName="w-full sm:w-56"
@@ -1386,7 +1386,7 @@ export function AuditPage({
                 id="audit-actor-filter"
                 value={filters.actorId}
                 onChange={(v) => updateFilter('actorId', v)}
-                placeholder="All Users"
+                placeholder="All users"
                 searchPlaceholder="Search users…"
                 options={actorPickerOptions}
                 wrapperClassName="w-full sm:w-72"
@@ -1415,7 +1415,7 @@ export function AuditPage({
       <LocalExportModal
         open={showExportModal}
         onClose={() => setShowExportModal(false)}
-        title="Export Audit Log"
+        title="Export audit log"
         description="Choose format and columns for the current audit rows."
         filenamePrefix="audit-log"
         rows={rows.map((entry) => ({
