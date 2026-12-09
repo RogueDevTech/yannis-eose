@@ -3,6 +3,21 @@ import { router, publicProcedure, permissionProcedure } from '../trpc';
 import { CartService } from '../../cart/cart.service';
 import { isAdminLevel } from '../../common/authz';
 import { selectedCountryCode } from '../context';
+import { getOrdersService } from './orders.router';
+import type { OrdersService } from '../../orders/orders.service';
+
+/**
+ * Cart phone numbers follow the SAME rule as order lists (owner 2026-12-09:
+ * everyone who can see a cart, Media Buyers included, can follow it up):
+ * `applyViewerPhoneDisplay` shows the full number unless VoIP is on, or strict
+ * phone mode is on for that company and the viewer is a marketing role. Raw
+ * `customerPhone` is always stripped here; callers re-add it only where needed.
+ */
+async function cartPhonesForViewer<
+  T extends { customerPhone?: string | null; customerPhoneDisplay: string; branchId: string | null; currencyCode: string | null },
+>(rows: T[], viewer: Parameters<OrdersService['applyViewerPhoneDisplay']>[1]) {
+  return getOrdersService().applyViewerPhoneDisplay(rows, viewer);
+}
 import { saveCartSchema } from '@yannis/shared';
 
 let cartServiceInstance: CartService | null = null;
@@ -47,7 +62,10 @@ export const cartRouter = router({
   listPending: permissionProcedure('cart.read')
     .input(z.object({ limit: z.number().int().min(1).max(100).default(50) }).optional())
     .query(async ({ input, ctx }) => {
-      return getCartService().listPending(input?.limit ?? 50, ctx.currentBranchId ?? null, ctx.effectiveBranchIds);
+      const rows = await getCartService().listPending(input?.limit ?? 50, ctx.currentBranchId ?? null, ctx.effectiveBranchIds, {
+        includeRawPhone: true,
+      });
+      return cartPhonesForViewer(rows, ctx.user);
     }),
 
   /**
@@ -91,7 +109,7 @@ export const cartRouter = router({
       // the audited reveal endpoint (`cart.delete` is the gate for reveal).
       // SUPER_ADMIN bypasses permissions. CEO directive 2026-05-08.
       const canReveal =
-        ctx.user.role === 'SUPER_ADMIN' ||
+        isAdminLevel(ctx.user) ||
         (ctx.user.permissions ?? []).includes('cart.delete');
       // A Media Buyer (incl. a marketing-team supervisor — still role MEDIA_BUYER)
       // only ever sees their own campaigns' carts.
@@ -106,10 +124,12 @@ export const cartRouter = router({
         input?.mediaBuyerId && orgWideViewer
           ? undefined
           : ctx.currentBranchId ?? undefined;
-      return getCartService().listAbandoned({
+      const result = await getCartService().listAbandoned({
         page: input?.page ?? 1,
         limit: input?.limit ?? 25,
-        includeRawPhone: canReveal,
+        // Always fetched so the phone column follows the order-list rule; the raw
+        // value itself is only returned to callers who could already reveal it.
+        includeRawPhone: true,
         mediaBuyerId,
         branchId,
         effectiveBranchIds: !branchId ? ctx.effectiveBranchIds : null,
@@ -118,6 +138,11 @@ export const cartRouter = router({
         endDate: input?.endDate,
         includeRecovered: input?.includeRecovered ?? false,
       });
+      const shown = await cartPhonesForViewer(result.items, ctx.user);
+      return {
+        ...result,
+        items: shown.map((row, i) => ({ ...row, customerPhone: canReveal ? result.items[i]!.customerPhone : null })),
+      };
     }),
 
   /**
