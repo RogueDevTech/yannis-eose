@@ -835,8 +835,8 @@ export const TUTORIALS: Tutorial[] = [
   },
   {
     id: '57',
-    desktop: { driveFileId: '1h4dLF4f3Rl_Bmmm3CIl2mk_29_uYnyoe', seconds: 203 },
-    mobile: { driveFileId: '1xZ0ZGDzDoeGtZsAWmEZtJXdeHfKEQlsM', seconds: 27 },
+    desktop: { driveFileId: '1dJQ7FQnJvUrfy_E7PxqKWswbwtXGd2Im', seconds: 203 },
+    mobile: { driveFileId: '1KOuwF8zSs6wgmQHHqx7vSXNVMj3Zo2e0', seconds: 27 },
     title: 'The app tour',
     series: 'Admin',
     summary: 'One order from the ad to the cash, and every team that touches it.',
