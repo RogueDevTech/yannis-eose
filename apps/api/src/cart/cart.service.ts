@@ -524,11 +524,21 @@ export class CartService {
   /**
    * List PENDING carts for CS dashboard (cart abandonment). Returns customer name, product, campaign, masked phone.
    */
-  async listPending(limit = 50, branchId?: string | null, effectiveBranchIds?: string[] | null): Promise<
+  async listPending(
+    limit = 50,
+    branchId?: string | null,
+    effectiveBranchIds?: string[] | null,
+    /** Raw phone for the caller to run the viewer phone rule on; never sent to a browser as is. */
+    opts: { includeRawPhone?: boolean } = {},
+  ): Promise<
     Array<{
       id: string;
       customerName: string;
       customerPhoneDisplay: string;
+      customerPhone?: string | null;
+      /** The campaign's (marketing) branch: decides the company's phone rule. */
+      branchId: string | null;
+      currencyCode: string | null;
       productId: string | null;
       productName: string | null;
       campaignId: string;
@@ -556,6 +566,7 @@ export class CartService {
       campaignName: string | null;
       offerLabel: string | null;
       updatedAt: Date;
+      branchId: string | null;
     }>(sql`
       SELECT DISTINCT ON (ca.customer_phone_hash)
         ca.id,
@@ -568,7 +579,8 @@ export class CartService {
         ca.campaign_id     AS "campaignId",
         c.name             AS "campaignName",
         ca.offer_label     AS "offerLabel",
-        ca.updated_at      AS "updatedAt"
+        ca.updated_at      AS "updatedAt",
+        c.branch_id        AS "branchId"
       FROM cart_abandonments ca
       LEFT JOIN products p ON p.id = ca.product_id
       LEFT JOIN campaigns c ON c.id = ca.campaign_id
@@ -582,6 +594,9 @@ export class CartService {
       id: r.id,
       customerName: r.customerName,
       customerPhoneDisplay: maskCartPhone(r.customerPhone, r.customerPhoneHash, r.currencyCode),
+      ...(opts.includeRawPhone ? { customerPhone: r.customerPhone ?? null } : {}),
+      branchId: r.branchId ?? null,
+      currencyCode: r.currencyCode ?? null,
       productId: r.productId,
       productName: r.productName ?? null,
       campaignId: r.campaignId,
@@ -634,6 +649,8 @@ export class CartService {
       customerPhone: string | null;
       /** Cart country (NULL on pre-0338 rows). Clients format dial links from it. */
       currencyCode: string | null;
+      /** The campaign's (marketing) branch: decides the company's phone rule. */
+      branchId: string | null;
       productId: string | null;
       productName: string | null;
       campaignId: string;
@@ -710,6 +727,7 @@ export class CartService {
         productName: schema.products.name,
         campaignId: schema.cartAbandonments.campaignId,
         campaignName: schema.campaigns.name,
+        campaignBranchId: schema.campaigns.branchId,
         // Prefer the cart's own media buyer; fall back to the campaign owner.
         mediaBuyerId: sql<string | null>`coalesce(${schema.cartAbandonments.mediaBuyerId}, ${schema.campaigns.mediaBuyerId})`,
         mediaBuyerName: schema.users.name,
@@ -766,6 +784,7 @@ export class CartService {
         // whose phone hash must match the edge-form hash. Dial formatting is client-side.
         customerPhone: opts.includeRawPhone ? r.customerPhone ?? null : null,
         currencyCode: r.currencyCode ?? null,
+        branchId: r.campaignBranchId ?? null,
         productId: r.productId,
         productName: r.productName ?? null,
         campaignId: r.campaignId,
