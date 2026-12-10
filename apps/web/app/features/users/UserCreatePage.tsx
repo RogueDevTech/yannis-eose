@@ -324,6 +324,17 @@ function BranchMembershipAccordion({
   );
 }
 
+/** Dial code of a saved staff phone (e.g. "233" for +233…), or '' for a local or unknown number. */
+function staffPhoneDialCode(raw: string): string {
+  const digits = raw.replace(/\D/g, '');
+  // Local numbers (0803…) carry no dial code; international ones start with + or are 12+ digits.
+  if (!raw.trim().startsWith('+') && digits.length < 12) return '';
+  const dials = [...new Set(Object.values(COUNTRY_NUMBER_SPECS).map((spec) => spec.dial))].sort(
+    (a, b) => b.length - a.length,
+  );
+  return dials.find((d) => digits.startsWith(d)) ?? '';
+}
+
 export function UserCreatePage({
   picklistsPromise,
   usersBasePath = '/hr/users',
@@ -624,7 +635,8 @@ export function UserCreatePage({
     // Strip everything except digits, drop +234 prefix and any leading 0 the
     // way the input's onChange does, then cap at 10 digits.
     let digits = raw.replace(/\D/g, '');
-    if (digits.startsWith('234')) digits = digits.slice(3);
+    const dial = staffPhoneDialCode(raw);
+    if (dial) digits = digits.slice(dial.length);
     if (digits.startsWith('0')) digits = digits.slice(1);
     return digits.slice(0, 10);
   });
@@ -704,11 +716,37 @@ export function UserCreatePage({
    * keep a phone from another market, so this drives the HINT and the prefix,
    * while the server accepts any operating country's format.
    */
+  // The phone's country is its own choice. The countries a person may WORK ON say
+  // nothing about where their phone is registered: taking "the first country
+  // ticked" gave a Nigerian media buyer with Ghana ticked a +233 field that
+  // rejected their Nigerian number.
+  const phoneCountryOptions = useMemo(
+    () =>
+      activeCurrencies.flatMap((c) => {
+        const country = countryForCurrency(c.code)?.country;
+        const dial = country ? phoneRuleForCountry(country).dialCode : '';
+        return country && dial ? [{ code: c.code, country, dial }] : [];
+      }),
+    [activeCurrencies],
+  );
+  const [phoneCurrencyChoice, setPhoneCurrencyChoice] = useState<string | null>(() => {
+    const dial = staffPhoneDialCode(editingUser?.phone ?? '');
+    if (!dial) return null;
+    for (const c of currenciesCatalog) {
+      const country = countryForCurrency(c.code)?.country;
+      if (country && phoneRuleForCountry(country).dialCode === dial) return c.code;
+    }
+    return null;
+  });
   const phoneCountryCode = useMemo(() => {
-    if (selectedCurrencyCodes.length > 0) return selectedCurrencyCodes[0]!;
-    const fallback = activeCurrencies.find((c) => c.isDefault) ?? activeCurrencies[0];
-    return fallback?.code ?? 'NGN';
-  }, [selectedCurrencyCodes, activeCurrencies]);
+    if (phoneCurrencyChoice) return phoneCurrencyChoice;
+    // Default: the company's home country, unless the person works in other countries only.
+    const home = activeCurrencies.find((c) => c.isDefault) ?? activeCurrencies[0];
+    if (selectedCurrencyCodes.length === 0 || (home && selectedCurrencyCodes.includes(home.code))) {
+      return home?.code ?? 'NGN';
+    }
+    return selectedCurrencyCodes[0]!;
+  }, [phoneCurrencyChoice, selectedCurrencyCodes, activeCurrencies]);
 
   const phoneRule = useMemo(() => {
     const country = countryForCurrency(phoneCountryCode)?.country;
@@ -1655,7 +1693,24 @@ export function UserCreatePage({
                   if (digits.startsWith('0')) digits = digits.slice(1);
                   setPhoneLocal(digits.slice(0, phoneNationalLength));
                 }}
-                leftAddon={`+${phoneRule.dialCode}`}
+                leftAddon={
+                  phoneCountryOptions.length > 1 ? (
+                    <select
+                      aria-label="Phone country code"
+                      value={phoneCountryCode}
+                      onChange={(e) => setPhoneCurrencyChoice(e.target.value)}
+                      className="-mx-2 h-full cursor-pointer border-0 bg-transparent py-0 pl-2 pr-6 text-sm text-app-fg focus:ring-0"
+                    >
+                      {phoneCountryOptions.map((o) => (
+                        <option key={o.code} value={o.code}>
+                          +{o.dial} {o.country}
+                        </option>
+                      ))}
+                    </select>
+                  ) : (
+                    `+${phoneRule.dialCode}`
+                  )
+                }
                 hint={
                   isEditMode
                     ? undefined

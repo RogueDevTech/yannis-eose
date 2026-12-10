@@ -2,7 +2,9 @@
 // Part 1: Add User: pick the role first (its permissions come with it), name, email, branches,
 // primary branch, phone; the account is Pending until the person first signs in (a password is
 // emailed). Sensitive roles (Admin, Finance) go to the Super Admin for approval instead.
-// Part 2: Import users from a spreadsheet: download the template, choose the file, check the
+// Part 2: Staff in several countries: a Media Buyer for Nigeria, Ghana and Kenya. The phone has
+// its own country (it used to follow the first country ticked, so a Nigerian got +233).
+// Part 3: Import users from a spreadsheet: download the template, choose the file, check the
 // preview, import.
 // Found while building it (fixed on fix/closer-dashboard-call-history): role names read
 // "Cs Closer", "Tpl Manager", "Hr Manager" outside the role picker; em dashes in the import help;
@@ -21,7 +23,7 @@ const require = createRequire(new URL('../../../packages/shared/package.json', i
 const postgres = require('postgres')
 
 const HR = 'hr@yannis.demo'
-const DEMO_EMAILS = ['closer.two@yannis.demo', 'buyer.one@yannis.demo', 'closer.three@yannis.demo']
+const DEMO_EMAILS = ['closer.two@yannis.demo', 'buyer.one@yannis.demo', 'closer.three@yannis.demo', 'buyer.multi@yannis.demo']
 const CSV = fileURLToPath(new URL('../assets/demo-users-import.csv', import.meta.url))
 const vis = (loc) => loc.filter({ visible: true }).first()
 
@@ -102,6 +104,47 @@ export default {
         await s.settle(3500)
         await s.caption('Created. Pending until they first sign in', 2800)
         await s.caption('Admin and Finance roles go to the Super Admin to approve first', 3000)
+      },
+    },
+    {
+      title: 'Staff in several countries',
+      who: 'HR Manager',
+      sub: 'Countries they work on, and their own phone country.',
+      steps: ['Role', 'Countries', 'Phone country', 'Create'],
+      async run(s) {
+        const { page } = s
+        await reset()
+        await open(s, '/hr/users/new')
+        s.showtime()
+        await s.caption('Some staff work on several countries, like a media buyer', 3000)
+        await s.caption('Step 1: pick the role, then name and email', 300)
+        await pickListbox(s, vis(page.locator('main button[aria-haspopup=listbox]')), 'Media Buyer')
+        await s.settle(1200)
+        await s.type(page.locator('main input[name=name]'), 'Demo Buyer Multi', 40)
+        await s.type(page.locator('main input[name=email]'), 'buyer.multi@yannis.demo', 30)
+        await s.click(vis(page.locator('main label', { hasText: 'Lagos Branch' })), 400)
+        await sleep(600)
+        const primary = page.locator('main button[aria-haspopup=listbox]', { hasText: 'Select primary branch' })
+        if (await primary.count()) await pickListbox(s, vis(primary), 'Lagos Branch')
+        await s.caption('Step 2: tick every country they work on', 300)
+        for (const c of ['Ghana', 'Kenya', 'Nigeria']) {
+          const box = page.getByRole('checkbox', { name: c, exact: true }).first()
+          await box.scrollIntoViewIfNeeded()
+          await s.moveTo(box)
+          await box.check({ force: true })
+          await sleep(500)
+        }
+        await s.caption('These are the countries they can see. Not where their phone is from', 3200)
+        await s.caption('Step 3: their phone. Pick its country here', 300)
+        const code = vis(page.getByLabel('Phone country code'))
+        await code.scrollIntoViewIfNeeded()
+        await s.moveTo(code)
+        await s.caption('It starts on Nigeria. Change it for a Ghana or Kenya number', 3200)
+        await s.type(vis(page.locator('#phone-local')), '8100000202', 60)
+        await s.caption('Step 4: Create User', 300)
+        await s.click(vis(page.getByRole('button', { name: 'Create User', exact: true })), 400)
+        await s.settle(3500)
+        await s.caption('Created, with a Nigerian number and three countries', 2800)
       },
     },
     {
