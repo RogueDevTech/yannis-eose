@@ -757,7 +757,7 @@ export const TUTORIALS: Tutorial[] = [
   },
   {
     id: '51',
-    desktop: { driveFileId: '1HbSWl5hR57faVXjXmc_S1xPNh1aQ3fli', seconds: 103 },
+    desktop: { driveFileId: '1HbSWl5hR57faVXjXmc_S1xPNh1aQ3fli', seconds: 148 },
     mobile: { driveFileId: '10yqbALZ9IydaJGdUnCIbL0Wm-upc0p3v', seconds: 22 },
     title: 'Adding staff',
     series: 'HR',
