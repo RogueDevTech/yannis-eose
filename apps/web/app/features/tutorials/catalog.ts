@@ -757,7 +757,7 @@ export const TUTORIALS: Tutorial[] = [
   },
   {
     id: '51',
-    desktop: { driveFileId: '1HbSWl5hR57faVXjXmc_S1xPNh1aQ3fli', seconds: 103 },
+    desktop: { driveFileId: '1HbSWl5hR57faVXjXmc_S1xPNh1aQ3fli', seconds: 148 },
     mobile: { driveFileId: '10yqbALZ9IydaJGdUnCIbL0Wm-upc0p3v', seconds: 22 },
     title: 'Adding staff',
     series: 'HR',
@@ -835,8 +835,8 @@ export const TUTORIALS: Tutorial[] = [
   },
   {
     id: '57',
-    desktop: { driveFileId: '1h4dLF4f3Rl_Bmmm3CIl2mk_29_uYnyoe', seconds: 203 },
-    mobile: { driveFileId: '1xZ0ZGDzDoeGtZsAWmEZtJXdeHfKEQlsM', seconds: 27 },
+    desktop: { driveFileId: '1dJQ7FQnJvUrfy_E7PxqKWswbwtXGd2Im', seconds: 203 },
+    mobile: { driveFileId: '1KOuwF8zSs6wgmQHHqx7vSXNVMj3Zo2e0', seconds: 27 },
     title: 'The app tour',
     series: 'Admin',
     summary: 'One order from the ad to the cash, and every team that touches it.',
