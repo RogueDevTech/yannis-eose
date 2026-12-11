@@ -28,7 +28,7 @@ export const duplicateRulesSchema = z.object({
     mode: z.enum(['BLOCK', 'OFF']),
     windowDays,
   }),
-  /** 2-hour cleanup cron over the orders table. */
+  /** Hourly cleanup cron over the orders table. */
   cleanupCron: z.object({
     /** DELETE = early-stage deleted, later flagged. FLAG = flag only. OFF = cron skips duplicates. */
     mode: z.enum(['DELETE', 'FLAG', 'OFF']),

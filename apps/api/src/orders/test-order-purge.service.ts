@@ -356,7 +356,7 @@ export function followUpCopyDuplicatesQuery(opts: {
 /**
  * TestOrderPurgeService — scheduled auto-deletion of test orders.
  *
- * Every 2 hours it scans the **last 48 hours** of orders, finds the ones
+ * Every hour it scans the **last 48 hours** of orders, finds the ones
  * whose customer name contains the whole word "test" anywhere (see
  * `TEST_NAME_MATCH`), and **transitions** the pre-confirmation + cancelled
  * ones to `DELETED` inside one SYSTEM-attributed transaction. DELETED orders
@@ -437,7 +437,7 @@ export class TestOrderPurgeService implements OnApplicationBootstrap {
     await drain('test-cart-orders', this.purgeTestCartOrders);
     await drain('test-follow-up-orders', this.purgeTestFollowUpOrders);
     // Universal dedup sweep skipped on boot — migration 0159 handles the
-    // historical cleanup, and the 2-hour cron (each company's window plus a
+    // historical cleanup, and the hourly cron (each company's window plus a
     // margin) catches ongoing slips. The full-table self-join is too heavy to run on every
     // API restart without blocking the connection pool.
 
@@ -490,8 +490,11 @@ export class TestOrderPurgeService implements OnApplicationBootstrap {
     }
   }
 
-  /** Every 2 hours, on the hour (00:00, 02:00, 04:00 … server time). */
-  @Cron('0 0 */2 * * *')
+  /**
+   * Every hour, on the hour (CEO 2026-12-11: let every order in, flag
+   * duplicates at intake, delete them hourly). Was every 2 hours.
+   */
+  @Cron('0 0 * * * *')
   @Exclusive('test-order-purge')
   async handleTestOrderPurge(): Promise<void> {
     try {
