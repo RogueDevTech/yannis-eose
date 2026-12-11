@@ -144,7 +144,10 @@ export class ExternalOrdersService {
 
     // Resend of a row we already have → same answer, nothing changes.
     const existing = await this.findRow(apiKey.id, row.rowid);
-    if (existing) return this.answerExisting(existing, type);
+    if (existing) {
+      await this.traceReusedRowid(existing, row);
+      return this.answerExisting(existing, type);
+    }
 
     // Resolve before claiming the rowid, so a 422 leaves nothing behind.
     const mb = await this.resolveMediaBuyer(row.mbid);
@@ -186,7 +189,7 @@ export class ExternalOrdersService {
                 tiers.slice(0, 6).map((t) => `"${t.label}" x${t.quantity} at ${t.prices[currency] ?? '-'}`).join('; ') || 'none'
               }.`,
             };
-        result = await this.createOrder(row, mb.id, product.id, offerLabel, currency, offerCheck);
+        result = await this.createOrder(row, mb.id, mb.branchId, product.id, offerLabel, currency, offerCheck);
       } else {
         result = await this.createCartOrder(row, mb.id, mb.branchId, product.id, offerLabel, currency);
       }
@@ -210,6 +213,7 @@ export class ExternalOrdersService {
   private async createOrder(
     row: ExternalOrderRow,
     mediaBuyerId: string,
+    mbBranchId: string | null,
     productId: string,
     offerLabel: string | undefined,
     currency: string,
@@ -230,7 +234,10 @@ export class ExternalOrdersService {
         AND EXISTS (SELECT 1 FROM order_items oi WHERE oi.order_id = o.id AND oi.product_id = ${productId})
       ORDER BY o.created_at DESC LIMIT 1
     `)) as unknown as Array<{ id: string }>;
-    if (recent) return { orderId: recent.id, duplicate: true };
+    if (recent) {
+      await this.recordSkipped(row, mediaBuyerId, mbBranchId, productId, recent.id, phoneHash);
+      return { orderId: recent.id, duplicate: true };
+    }
 
     const input: CreateOrderInput = {
       mediaBuyerId,
@@ -281,7 +288,10 @@ export class ExternalOrdersService {
              OR (length(${tail}) = 9 AND right(regexp_replace(coalesce(o.customer_phone, ''), '\\D', '', 'g'), 9) = ${tail}))
       ORDER BY o.created_at DESC LIMIT 1
     `)) as unknown as Array<{ id: string }>;
-    if (dupe) return { orderId: dupe.id, duplicate: true };
+    if (dupe) {
+      await this.recordSkipped(row, mediaBuyerId, mbBranchId, productId, dupe.id, phoneHash);
+      return { orderId: dupe.id, duplicate: true };
+    }
 
     const routing = mbBranchId ? await this.cartOrdersService.resolveRoutingBranch(mbBranchId, currency) : null;
     const servicingBranchId = routing?.branchId ?? mbBranchId;
@@ -313,6 +323,88 @@ export class ExternalOrdersService {
       return id;
     });
     return { orderId, duplicate: false };
+  }
+
+  // ── Cross-funnel trace ───────────────────────────────────────────────
+
+  /**
+   * Every external row that does not become a new order must be traceable in
+   * Cross-funnel (user 2026-12-11: MBs use this form because they do not trust
+   * ours to catch every order). The 14-day intake block records itself inside
+   * orders.create; this covers the external-only skips: the 2-minute repeat
+   * guard, the cart-order duplicate check and a reused rowid. Best-effort: a
+   * failure here never changes the answer to the Sheet.
+   */
+  private async recordSkipped(
+    row: ExternalOrderRow,
+    mediaBuyerId: string,
+    mbBranchId: string | null,
+    productId: string,
+    winnerId: string,
+    phoneHash: string,
+  ): Promise<void> {
+    try {
+      const [w] = (await this.db.execute(sql`
+        SELECT o.id, o.media_buyer_id, o.campaign_id, o.order_number, o.status::text AS status,
+               CASE WHEN EXISTS (SELECT 1 FROM cart_orders c WHERE c.id = o.id) THEN 'cart_orders'
+                    WHEN EXISTS (SELECT 1 FROM follow_up_orders f WHERE f.id = o.id) THEN 'follow_up_orders'
+                    ELSE 'orders' END AS source
+        FROM all_orders o WHERE o.id = ${winnerId} LIMIT 1
+      `)) as unknown as Array<{
+        id: string; media_buyer_id: string | null; campaign_id: string | null;
+        order_number: number | null; status: string | null; source: 'orders' | 'cart_orders' | 'follow_up_orders';
+      }>;
+      if (!w) return;
+      await this.ordersService.recordCrossFunnelAttempt({
+        customerPhoneHash: phoneHash,
+        customerPhone: null,
+        customerName: row.name,
+        productIds: [productId],
+        mediaBuyerId,
+        campaignId: null,
+        branchId: mbBranchId,
+        winner: {
+          id: w.id,
+          mediaBuyerId: w.media_buyer_id ?? '',
+          source: w.source,
+          campaignId: w.campaign_id,
+          orderNumber: w.order_number,
+          status: w.status,
+        },
+      });
+    } catch {
+      // Trace only: never let it change the intake answer.
+    }
+  }
+
+  /**
+   * A rowid we already have, sent again with a DIFFERENT customer (the Sheet
+   * reused a rowid). Nothing new is created (rowid rule), so record it in
+   * Cross-funnel against the order that rowid made, once (Sheet resyncs do not
+   * add it again). A plain resend of the same customer is not recorded.
+   */
+  private async traceReusedRowid(existing: typeof schema.externalOrderRows.$inferSelect, row: ExternalOrderRow): Promise<void> {
+    if (!existing.orderId || !existing.mediaBuyerId) return;
+    try {
+      const phoneHash = this.ordersService.hashPhone(row.phone);
+      const [o] = (await this.db.execute(sql`
+        SELECT o.customer_phone_hash, o.branch_id,
+               COALESCE(
+                 (SELECT oi.product_id FROM order_items oi WHERE oi.order_id = o.id LIMIT 1),
+                 (SELECT ci.product_id FROM cart_order_items ci WHERE ci.cart_order_id = o.id LIMIT 1)
+               ) AS product_id,
+               EXISTS (
+                 SELECT 1 FROM cross_funnel_attempts c
+                 WHERE c.original_order_id = o.id AND c.customer_phone_hash = ${phoneHash}
+               ) AS already_traced
+        FROM all_orders o WHERE o.id = ${existing.orderId} LIMIT 1
+      `)) as unknown as Array<{ customer_phone_hash: string | null; branch_id: string | null; product_id: string | null; already_traced: boolean }>;
+      // Same customer = a plain resend. Already traced = the Sheet resyncing: record once.
+      if (!o || !o.product_id || o.customer_phone_hash === phoneHash || o.already_traced) return;
+      await this.recordSkipped(row, existing.mediaBuyerId, o.branch_id, o.product_id, existing.orderId, phoneHash);
+    } catch {
+      // Trace only.
+    }
   }
 
   // ── Lookups ──────────────────────────────────────────────────────────
