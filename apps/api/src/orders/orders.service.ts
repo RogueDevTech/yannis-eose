@@ -6890,7 +6890,9 @@ export class OrdersService {
       isDuplicate: schema.orders.isDuplicate,
       // MB of the original order (duplicate_of_id): the Duplicate pill reads
       // "Cross-funnel" when it differs from this order's MB. PK lookup per row.
-      duplicateOfMediaBuyerId: sql<string | null>`(SELECT d.media_buyer_id FROM all_orders d WHERE d.id = ${schema.orders.duplicateOfId})`,
+      // Table-qualified by hand: drizzle drops the table name in a single-table
+      // select, so ${schema.orders.duplicateOfId} would bind to d's own column.
+      duplicateOfMediaBuyerId: sql<string | null>`(SELECT d.media_buyer_id FROM all_orders d WHERE d.id = "orders"."duplicate_of_id")`,
       // "Check price" flag (offer_check) — shown as a badge; blocks Confirm.
       offerCheck: schema.orders.offerCheck,
       // EXTERNAL_FORM → external-form tag on Marketing Orders.
