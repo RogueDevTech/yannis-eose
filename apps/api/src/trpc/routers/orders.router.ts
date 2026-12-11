@@ -18,6 +18,7 @@ import {
   assignOrderSchema,
   bulkReassignSchema,
   listOrdersSchema,
+  orderDateFieldSchema,
   scheduleCalendarHeatSchema,
   createCsRoutingRuleSchema,
   updateCsRoutingRuleSchema,
@@ -1698,6 +1699,8 @@ export const ordersRouter = router({
         teamId: z.string().uuid().optional(),
         /** Multi-currency filter — mirror orders.list so the strip matches the table. */
         currencyCode: z.string().trim().toUpperCase().max(5).optional(),
+        /** Which date countsStartDate/countsEndDate apply to (mirror orders.list `dateField`). */
+        countsDateField: orderDateFieldSchema.optional(),
       }),
     )
     .query(async ({ input, ctx }) => {
@@ -1773,6 +1776,7 @@ export const ordersRouter = router({
           mediaBuyerId: scope.mediaBuyerId,
           startDate: scope.startDate,
           endDate: scope.endDate,
+          dateField: input.countsDateField, // mirror orders.list so strip == table
           assignedCsId: scope.assignedCsId,
           branchId: aggregateBranchId,
           supervisorScope: scope.supervisorScope,
@@ -1928,6 +1932,7 @@ export const ordersRouter = router({
           effectiveCurrencyCodes: ctx.effectiveCurrencyCodes,
           orderSource: input.orderSource,
           teamId: input.teamId,
+          countsDateField: input.countsDateField,
         });
       return ordersCacheService.getOrSet(bundleCacheKey, ORDERS_AGG_TTL_SECONDS, fetchBundle);
     }),

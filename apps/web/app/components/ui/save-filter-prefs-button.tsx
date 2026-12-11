@@ -1,8 +1,6 @@
 import { useState, useCallback, useEffect, useContext } from 'react';
 import { useSearchParams } from '@remix-run/react';
-import { FilterPrefsContext } from '~/hooks/useFilterPreferences';
-import { Modal } from '~/components/ui/modal';
-import { Button } from '~/components/ui/button';
+import { FilterPrefsContext, assertSaved, buildSavedFilters, hasSavedFilterValues } from '~/hooks/useFilterPreferences';
 import { useToast } from '~/components/ui/toast';
 
 function BookmarkOutlineIcon({ className = 'h-4 w-4' }: { className?: string }) {
@@ -21,13 +19,6 @@ function BookmarkFilledIcon({ className = 'h-4 w-4' }: { className?: string }) {
   );
 }
 
-const PERSISTABLE_PARAMS = new Set([
-  'startDate', 'endDate', 'period', 'status', 'mediaBuyerId', 'csCloserId',
-  'productId', 'campaignId', 'fromLocationId', 'toLocationId', 'locationId',
-  'branchId', 'perPage', 'fromCart', 'testOrders', 'sortBy', 'sortOrder', 'sortDir',
-  'categories',
-]);
-
 const API_PATH = '/api/filter-preferences';
 
 interface SaveFilterPrefsButtonProps {
@@ -40,45 +31,30 @@ interface SaveFilterPrefsButtonProps {
 }
 
 /**
- * Standalone save button — does NOT fetch preferences on mount.
- * Only saves/clears via direct API calls when user clicks.
- * No duplicate network requests.
+ * One click saves the current filters as this page's defaults (server-side,
+ * per user, so they follow the user across refreshes and browsers). No modal.
+ * When defaults exist, a "Clear saved filters" button sits beside it.
  */
 export function SaveFilterPrefsButton({ pageKey, hasSavedPrefs: hasSavedPrefsProp = false, filtersChanged = false, className = '' }: SaveFilterPrefsButtonProps) {
   const [searchParams] = useSearchParams();
-  const [showModal, setShowModal] = useState(false);
   const [saving, setSaving] = useState(false);
   // localHasSaved mirrors the prop; mutations flip it locally for instant feedback.
   const [localHasSaved, setLocalHasSaved] = useState(hasSavedPrefsProp);
   const { toast } = useToast();
   const { prefs, setPagePrefs } = useContext(FilterPrefsContext);
 
-  // Keep in sync when the prop changes (e.g. after context hydrates or a save
-  // in a sibling hook updates the context).
   useEffect(() => {
     setLocalHasSaved(hasSavedPrefsProp);
   }, [hasSavedPrefsProp]);
 
-  const doSave = useCallback(() => {
-    const filters: Record<string, string> = {};
-    for (const key of PERSISTABLE_PARAMS) {
-      const value = searchParams.get(key);
-      if (value) filters[key] = value;
-    }
-    // Normalize: period=all_time makes startDate/endDate redundant
-    if (filters.period === 'all_time') {
-      delete filters.startDate;
-      delete filters.endDate;
-    }
-    if (Object.keys(filters).length === 0) return;
+  const isSavedAndCurrent = localHasSaved && !filtersChanged;
 
-    // Preserve non-URL prefs (e.g. _columns from column visibility) so filter
-    // saves don't clobber column preferences stored in the same JSONB blob.
-    const existing = prefs[pageKey];
-    if (existing) {
-      for (const [k, v] of Object.entries(existing)) {
-        if (k.startsWith('_') && v) filters[k] = v;
-      }
+  const doSave = useCallback(() => {
+    // A preset range ("Today", "This month") is saved by name so it stays current.
+    const filters = buildSavedFilters(searchParams, prefs[pageKey]);
+    if (!hasSavedFilterValues(filters)) {
+      toast.info('No filters to save');
+      return;
     }
 
     setSaving(true);
@@ -88,8 +64,9 @@ export function SaveFilterPrefsButton({ pageKey, hasSavedPrefs: hasSavedPrefsPro
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ intent: 'upsert', pageKey, filters }),
     })
-      .then(() => { setLocalHasSaved(true); setPagePrefs(pageKey, filters); toast.success('Filter defaults saved'); setShowModal(false); })
-      .catch(() => toast.error('Failed to save'))
+      .then(assertSaved)
+      .then(() => { setLocalHasSaved(true); setPagePrefs(pageKey, filters); toast.success('Filters saved'); })
+      .catch(() => toast.error('Could not save filters'))
       .finally(() => setSaving(false));
   }, [searchParams, pageKey, toast, setPagePrefs, prefs]);
 
@@ -101,53 +78,39 @@ export function SaveFilterPrefsButton({ pageKey, hasSavedPrefs: hasSavedPrefsPro
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ intent: 'delete', pageKey }),
     })
-      .then(() => { setLocalHasSaved(false); setPagePrefs(pageKey, null); toast.info('Filter defaults cleared'); setShowModal(false); })
-      .catch(() => toast.error('Failed to clear'))
+      .then(assertSaved)
+      .then(() => { setLocalHasSaved(false); setPagePrefs(pageKey, null); toast.info('Saved filters cleared'); })
+      .catch(() => toast.error('Could not clear saved filters'))
       .finally(() => setSaving(false));
   }, [pageKey, toast, setPagePrefs]);
-
-  const handleClick = () => {
-    setShowModal(true);
-  };
 
   return (
     <>
       <button
         type="button"
-        onClick={handleClick}
+        onClick={doSave}
         disabled={saving}
         className={`btn-secondary btn-sm gap-1.5 ${className}`}
-        title={localHasSaved ? 'Manage saved filter defaults' : 'Save current filters as default'}
+        title={isSavedAndCurrent ? 'These filters are your saved defaults' : 'Save current filters as default'}
       >
-        {localHasSaved && !filtersChanged ? (
+        {isSavedAndCurrent ? (
           <BookmarkFilledIcon className="h-4 w-4 text-brand-500 dark:text-brand-400" />
         ) : (
           <BookmarkOutlineIcon className="h-4 w-4" />
         )}
-        <span>{localHasSaved && !filtersChanged ? 'Saved filters' : 'Save filters'}</span>
+        <span>{saving ? 'Saving…' : isSavedAndCurrent ? 'Saved filters' : 'Save filters'}</span>
       </button>
-
-      <Modal open={showModal} onClose={() => setShowModal(false)} maxWidth="max-w-sm" contentClassName="p-5">
-        <h3 className="text-base font-semibold text-app-fg">Filter Defaults</h3>
-        <p className="mt-2 text-sm text-app-fg-muted">
-          {localHasSaved
-            ? 'Update your saved defaults with the current filters, or clear them to use system defaults.'
-            : 'Save your current filters as the default for this page. They will be applied automatically when you visit.'}
-        </p>
-        <div className="mt-5 flex items-center gap-3">
-          <Button size="sm" onClick={() => doSave()} disabled={saving}>
-            {saving ? 'Saving…' : 'Save filters'}
-          </Button>
-          {localHasSaved && (
-            <Button size="sm" variant="secondary" onClick={() => doClear()} disabled={saving}>
-              Clear defaults
-            </Button>
-          )}
-          <Button size="sm" variant="ghost" onClick={() => setShowModal(false)} disabled={saving}>
-            Cancel
-          </Button>
-        </div>
-      </Modal>
+      {localHasSaved && (
+        <button
+          type="button"
+          onClick={doClear}
+          disabled={saving}
+          className={`btn-ghost btn-sm text-app-fg-muted ${className}`}
+          title="Go back to this page's normal filters"
+        >
+          Clear saved filters
+        </button>
+      )}
     </>
   );
 }

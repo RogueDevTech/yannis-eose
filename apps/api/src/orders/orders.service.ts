@@ -17,6 +17,7 @@ import {
   type RequestOrderDeletionInput,
   type RequestDeliveredOrderDeletionInput,
   type ListOrdersInput,
+  type OrderDateField,
   type ScheduleCalendarHeatInput,
   type OrderStatus,
   customFormFieldSchema,
@@ -159,6 +160,15 @@ export type OrdersAggregateScopeFilters = {
   supervisorScope?: OrdersAggregateSupervisorScope;
 };
 
+/**
+ * Column a list / strip date range filters on. 'assigned' = when the current Sales
+ * Closer got the order (cs_assigned_at, migration 0378); anything else = created_at.
+ * orders.list and getStatusCounts both use this so the strip always matches the table.
+ */
+export function orderRangeDateColumn(dateField: OrderDateField | undefined) {
+  return dateField === 'assigned' ? schema.orders.csAssignedAt : schema.orders.createdAt;
+}
+
 /** Applies single-ID filters or supervisor OR-scope — mutually exclusive with supervisorScope vs bare IDs. */
 export function appendOrdersAggregateScopeConditions(
   conditions: Parameters<typeof and>[0][],
@@ -296,6 +306,8 @@ export interface OrderStatusCountsOptions {
   mediaBuyerId?: string;
   startDate?: string;
   endDate?: string;
+  /** Which date startDate/endDate apply to (mirror orders.list `dateField`). Default 'created'. */
+  dateField?: OrderDateField;
   assignedCsId?: string;
   logisticsLocationId?: string;
   branchId?: string | null;
@@ -362,6 +374,9 @@ function formatTimelineDate(value: string | Date): string {
     ...(dateOnly ? { timeZone: 'UTC' } : { timeZone: 'Africa/Lagos' }),
   });
 }
+
+/** Timeline actor label for orders from an MB's external form (capture_source EXTERNAL_FORM). */
+const EXTERNAL_FORM_ACTOR_NAME = 'External form';
 
 @Injectable()
 export class OrdersService {
@@ -3386,7 +3401,12 @@ export class OrdersService {
     let receivedActorId: string | null;
     let receivedActorName: string | null;
     let receivedDescription: string;
-    if (isEdgeSubmission) {
+    if (opts?.captureSource === EXTERNAL_FORM_CAPTURE_SOURCE) {
+      // MB's own form (Google Sheet → External Order API), not our sales form.
+      receivedActorId = actorId ?? EDGE_FORM_ACTOR_ID;
+      receivedActorName = EXTERNAL_FORM_ACTOR_NAME;
+      receivedDescription = `Order received from external sales form${mbSuffix}`;
+    } else if (isEdgeSubmission) {
       receivedActorId = actorId ?? EDGE_FORM_ACTOR_ID;
       receivedActorName = 'Edge form';
       receivedDescription = `Order received from sales form${mbSuffix}`;
@@ -6604,6 +6624,11 @@ export class OrdersService {
     if (input.campaignId) {
       conditions.push(eq(schema.orders.campaignId, input.campaignId));
     }
+    if (input.formType === 'external') {
+      conditions.push(eq(schema.orders.captureSource, EXTERNAL_FORM_CAPTURE_SOURCE));
+    } else if (input.formType === 'crm') {
+      conditions.push(sql`${schema.orders.captureSource} IS DISTINCT FROM ${EXTERNAL_FORM_CAPTURE_SOURCE}`);
+    }
     if (input.productId || input.offerLabel) {
       // Both filters must hold on the SAME line, so "Product X, offer Buy 2"
       // never matches an order with X on one line and "Buy 2" of Y on another.
@@ -6721,11 +6746,14 @@ export class OrdersService {
       conditions.push(lt(schema.orders.createdAt, carryOverStart));
       conditions.push(lte(schema.orders.deliveredAt, nigeriaDayEnd(carryOverAnchor)));
     } else {
+      // dateField 'assigned': the range is when the CURRENT closer got the order
+      // (cs_assigned_at), whenever it was created. Unassigned orders drop out.
+      const rangeColumn = orderRangeDateColumn(input.dateField);
       if (input.startDate) {
-        conditions.push(gte(schema.orders.createdAt, nigeriaDayStart(input.startDate)));
+        conditions.push(gte(rangeColumn, nigeriaDayStart(input.startDate)));
       }
       if (input.endDate) {
-        conditions.push(lte(schema.orders.createdAt, nigeriaDayEnd(input.endDate)));
+        conditions.push(lte(rangeColumn, nigeriaDayEnd(input.endDate)));
       }
     }
     {
@@ -6795,7 +6823,8 @@ export class OrdersService {
     const whereClause = conditions.length > 0 ? and(...conditions) : undefined;
 
     const orderByColumn = {
-      createdAt: schema.orders.createdAt,
+      // "Newest first" on the assigned-date view = newest assignment first.
+      createdAt: input.dateField === 'assigned' ? schema.orders.csAssignedAt : schema.orders.createdAt,
       updatedAt: schema.orders.updatedAt,
       status: schema.orders.status,
       totalAmount: schema.orders.totalAmount,
@@ -6833,6 +6862,7 @@ export class OrdersService {
       preferredDeliveryDate: schema.orders.preferredDeliveryDate,
       callbackScheduledAt: schema.orders.callbackScheduledAt,
       assignedCsId: schema.orders.assignedCsId,
+      csAssignedAt: schema.orders.csAssignedAt,
       mediaBuyerId: schema.orders.mediaBuyerId,
       campaignId: schema.orders.campaignId,
       branchId: schema.orders.branchId,
@@ -9628,6 +9658,7 @@ export class OrdersService {
       onlyGraduateNonMarketing,
       currencyCode,
       effectiveCurrencyCodes,
+      dateField,
     } = opts;
     // Match orders.list: soft-deleted rows (deletedAt IS NOT NULL) must only
     // count under DELETED/CANCELLED, never inflate other status buckets.
@@ -9704,8 +9735,8 @@ export class OrdersService {
       const cCond = countryScopeCondition(schema.orders.currencyCode, effectiveCurrencyCodes);
       if (cCond) conditions.push(cCond);
     }
-    if (startDate) conditions.push(gte(schema.orders.createdAt, nigeriaDayStart(startDate)));
-    if (endDate) conditions.push(lte(schema.orders.createdAt, nigeriaDayEnd(endDate)));
+    if (startDate) conditions.push(gte(orderRangeDateColumn(dateField), nigeriaDayStart(startDate)));
+    if (endDate) conditions.push(lte(orderRangeDateColumn(dateField), nigeriaDayEnd(endDate)));
     const whereClause = conditions.length > 0 ? and(...conditions) : undefined;
 
     const results = await this.db
@@ -13866,6 +13897,20 @@ export class OrdersService {
       hasEventPerm('cs.leaderboard') ||
       hasEventPerm('logistics.read') ||
       actor.role === 'CS_CLOSER';
+
+    // External-form orders were stamped "from sales form" before the external
+    // wording existed: show the true source on read (stored rows stay as-is).
+    if (order.captureSource === EXTERNAL_FORM_CAPTURE_SOURCE) {
+      mergedRows = mergedRows.map((row) =>
+        row.eventType === 'ORDER_RECEIVED' && row.description?.startsWith('Order received from sales form')
+          ? {
+              ...row,
+              actorName: EXTERNAL_FORM_ACTOR_NAME,
+              description: row.description.replace('Order received from sales form', 'Order received from external sales form'),
+            }
+          : row,
+      );
+    }
 
     return mergedRows.filter((row) => {
       const eventType = row.eventType as string;

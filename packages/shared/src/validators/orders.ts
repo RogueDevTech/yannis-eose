@@ -561,6 +561,11 @@ export const listOrdersScheduleKindSchema = z.enum([
 
 export type ListOrdersScheduleKind = z.infer<typeof listOrdersScheduleKindSchema>;
 
+/** Date a list's startDate/endDate apply to: creation, or assignment to the current closer. */
+export const orderDateFieldSchema = z.enum(['created', 'assigned']);
+
+export type OrderDateField = z.infer<typeof orderDateFieldSchema>;
+
 /**
  * List orders — filtering and pagination.
  */
@@ -590,6 +595,8 @@ export const listOrdersSchema = z
       })
       .optional(),
     campaignId: z.string().uuid().optional(),
+    /** Form type: `external` = orders.capture_source EXTERNAL_FORM (MB's own form via the External Order API); `crm` = every other order. */
+    formType: z.enum(['crm', 'external']).optional(),
     productId: z.string().uuid().optional(),
     /** Offer label on a line item (case/whitespace-insensitive). Narrows to productId's lines when both are set. */
     offerLabel: z.string().trim().min(1).max(100).optional(),
@@ -623,6 +630,11 @@ export const listOrdersSchema = z
     // `T` and skips the end-of-day bump for ISO datetimes.
     startDate: z.string().regex(/^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:?\d{2})?)?$/).optional(),
     endDate: z.string().regex(/^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:?\d{2})?)?$/).optional(),
+    /**
+     * Which date startDate/endDate filter: 'created' (default, orders.created_at) or
+     * 'assigned' (orders.cs_assigned_at: when the current Sales Closer got the order).
+     */
+    dateField: orderDateFieldSchema.optional(),
     scheduleKind: listOrdersScheduleKindSchema.optional(),
     /** Required when scheduleKind is callback_on_day or delivery_on_day (YYYY-MM-DD). */
     scheduleDate: z.string().date().optional(),

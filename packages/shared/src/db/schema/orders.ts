@@ -205,6 +205,12 @@ export const orders = pgTable('orders', {
   routingRuleId: uuid('routing_rule_id'),
   routingTeamId: uuid('routing_team_id'),
   followUpRuleId: uuid('follow_up_rule_id'),
+  /**
+   * When the CURRENT assigned_cs_id was set (migration 0378). Stamped by a database
+   * trigger on every assign / reassign / claim; cleared on unassign. Never write it
+   * from app code. Drives the Funnel Orders "Date: Assigned" filter.
+   */
+  csAssignedAt: timestamp('cs_assigned_at', { withTimezone: true }),
   ...temporalColumns,
   updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
 });
