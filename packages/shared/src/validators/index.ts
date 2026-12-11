@@ -38,6 +38,7 @@ export {
   bulkReassignSchema,
   listOrdersSchema,
   listOrdersScheduleKindSchema,
+  orderDateFieldSchema,
   scheduleCalendarHeatSchema,
 } from './orders';
 
@@ -63,6 +64,7 @@ export type {
   BulkReassignInput,
   ListOrdersInput,
   ListOrdersScheduleKind,
+  OrderDateField,
   ScheduleCalendarHeatInput,
 } from './orders';
 

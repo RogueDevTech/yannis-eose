@@ -17,6 +17,7 @@ import {
   type RequestOrderDeletionInput,
   type RequestDeliveredOrderDeletionInput,
   type ListOrdersInput,
+  type OrderDateField,
   type ScheduleCalendarHeatInput,
   type OrderStatus,
   customFormFieldSchema,
@@ -159,6 +160,15 @@ export type OrdersAggregateScopeFilters = {
   supervisorScope?: OrdersAggregateSupervisorScope;
 };
 
+/**
+ * Column a list / strip date range filters on. 'assigned' = when the current Sales
+ * Closer got the order (cs_assigned_at, migration 0378); anything else = created_at.
+ * orders.list and getStatusCounts both use this so the strip always matches the table.
+ */
+export function orderRangeDateColumn(dateField: OrderDateField | undefined) {
+  return dateField === 'assigned' ? schema.orders.csAssignedAt : schema.orders.createdAt;
+}
+
 /** Applies single-ID filters or supervisor OR-scope — mutually exclusive with supervisorScope vs bare IDs. */
 export function appendOrdersAggregateScopeConditions(
   conditions: Parameters<typeof and>[0][],
@@ -296,6 +306,8 @@ export interface OrderStatusCountsOptions {
   mediaBuyerId?: string;
   startDate?: string;
   endDate?: string;
+  /** Which date startDate/endDate apply to (mirror orders.list `dateField`). Default 'created'. */
+  dateField?: OrderDateField;
   assignedCsId?: string;
   logisticsLocationId?: string;
   branchId?: string | null;
@@ -6721,11 +6733,14 @@ export class OrdersService {
       conditions.push(lt(schema.orders.createdAt, carryOverStart));
       conditions.push(lte(schema.orders.deliveredAt, nigeriaDayEnd(carryOverAnchor)));
     } else {
+      // dateField 'assigned': the range is when the CURRENT closer got the order
+      // (cs_assigned_at), whenever it was created. Unassigned orders drop out.
+      const rangeColumn = orderRangeDateColumn(input.dateField);
       if (input.startDate) {
-        conditions.push(gte(schema.orders.createdAt, nigeriaDayStart(input.startDate)));
+        conditions.push(gte(rangeColumn, nigeriaDayStart(input.startDate)));
       }
       if (input.endDate) {
-        conditions.push(lte(schema.orders.createdAt, nigeriaDayEnd(input.endDate)));
+        conditions.push(lte(rangeColumn, nigeriaDayEnd(input.endDate)));
       }
     }
     {
@@ -6795,7 +6810,8 @@ export class OrdersService {
     const whereClause = conditions.length > 0 ? and(...conditions) : undefined;
 
     const orderByColumn = {
-      createdAt: schema.orders.createdAt,
+      // "Newest first" on the assigned-date view = newest assignment first.
+      createdAt: input.dateField === 'assigned' ? schema.orders.csAssignedAt : schema.orders.createdAt,
       updatedAt: schema.orders.updatedAt,
       status: schema.orders.status,
       totalAmount: schema.orders.totalAmount,
@@ -6833,6 +6849,7 @@ export class OrdersService {
       preferredDeliveryDate: schema.orders.preferredDeliveryDate,
       callbackScheduledAt: schema.orders.callbackScheduledAt,
       assignedCsId: schema.orders.assignedCsId,
+      csAssignedAt: schema.orders.csAssignedAt,
       mediaBuyerId: schema.orders.mediaBuyerId,
       campaignId: schema.orders.campaignId,
       branchId: schema.orders.branchId,
@@ -9628,6 +9645,7 @@ export class OrdersService {
       onlyGraduateNonMarketing,
       currencyCode,
       effectiveCurrencyCodes,
+      dateField,
     } = opts;
     // Match orders.list: soft-deleted rows (deletedAt IS NOT NULL) must only
     // count under DELETED/CANCELLED, never inflate other status buckets.
@@ -9704,8 +9722,8 @@ export class OrdersService {
       const cCond = countryScopeCondition(schema.orders.currencyCode, effectiveCurrencyCodes);
       if (cCond) conditions.push(cCond);
     }
-    if (startDate) conditions.push(gte(schema.orders.createdAt, nigeriaDayStart(startDate)));
-    if (endDate) conditions.push(lte(schema.orders.createdAt, nigeriaDayEnd(endDate)));
+    if (startDate) conditions.push(gte(orderRangeDateColumn(dateField), nigeriaDayStart(startDate)));
+    if (endDate) conditions.push(lte(orderRangeDateColumn(dateField), nigeriaDayEnd(endDate)));
     const whereClause = conditions.length > 0 ? and(...conditions) : undefined;
 
     const results = await this.db

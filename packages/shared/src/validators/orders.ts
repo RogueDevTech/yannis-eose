@@ -561,6 +561,11 @@ export const listOrdersScheduleKindSchema = z.enum([
 
 export type ListOrdersScheduleKind = z.infer<typeof listOrdersScheduleKindSchema>;
 
+/** Date a list's startDate/endDate apply to: creation, or assignment to the current closer. */
+export const orderDateFieldSchema = z.enum(['created', 'assigned']);
+
+export type OrderDateField = z.infer<typeof orderDateFieldSchema>;
+
 /**
  * List orders — filtering and pagination.
  */
@@ -623,6 +628,11 @@ export const listOrdersSchema = z
     // `T` and skips the end-of-day bump for ISO datetimes.
     startDate: z.string().regex(/^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:?\d{2})?)?$/).optional(),
     endDate: z.string().regex(/^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:?\d{2})?)?$/).optional(),
+    /**
+     * Which date startDate/endDate filter: 'created' (default, orders.created_at) or
+     * 'assigned' (orders.cs_assigned_at: when the current Sales Closer got the order).
+     */
+    dateField: orderDateFieldSchema.optional(),
     scheduleKind: listOrdersScheduleKindSchema.optional(),
     /** Required when scheduleKind is callback_on_day or delivery_on_day (YYYY-MM-DD). */
     scheduleDate: z.string().date().optional(),

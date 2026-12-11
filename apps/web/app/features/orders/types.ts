@@ -17,6 +17,8 @@ export interface Order {
   /** ISO datetime — when a CS callback was scheduled. Drives the "Callback due" row tag. */
   callbackScheduledAt?: string | null;
   assignedCsId: string | null;
+  /** ISO datetime: when the current closer got the order (orders.cs_assigned_at). */
+  csAssignedAt?: string | null;
   /** Set in list when available (e.g. Sales orders for HoS/SuperAdmin) */
   assignedCsName?: string | null;
   /** Set in list when available (e.g. marketing orders for HoM/SuperAdmin) */
