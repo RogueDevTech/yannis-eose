@@ -5608,8 +5608,18 @@ export class OrdersService {
     }
 
     const { customerPhone: _rawPhone, ...orderSafe } = order;
+    // Flagged duplicate the hourly clean-up will remove (company cleanupCron = DELETE,
+    // still deletable: early stage, or CONFIRMED with nothing to unwind; see
+    // DELETABLE_CONFIRMED in test-order-purge.service.ts). Drives the CS banner.
+    const duplicateAutoClear =
+      order.isDuplicate === 'FLAGGED' &&
+      (['UNPROCESSED', 'CS_ASSIGNED', 'CS_ENGAGED'].includes(order.status) ||
+        (order.status === 'CONFIRMED' && order.paymentStatus !== 'PAID' && !order.frozenForFollowUp)) &&
+      (await this.duplicateRulesFor(order.branchId)).cleanupCron.mode === 'DELETE';
+
     return {
       ...orderSafe,
+      duplicateAutoClear,
       cartOrderCheckInfo,
       customerPhoneDisplay: formatOrderCustomerPhoneDisplay(order.customerPhone, order.customerPhoneHash, order.currencyCode),
       orderItems: items,

@@ -63,6 +63,20 @@ import { CsCommentIcon, MobileCommentPreview } from '~/components/ui/cs-comment-
 import { BulkProgressModal, BULK_PROGRESS_IDLE, type BulkProgressState } from '~/components/ui/bulk-progress-modal';
 
 /** Deferred loader bundle for `/admin/sales/orders` (counts, chart series, heat, picklists). */
+/**
+ * "Duplicate" pill on list rows (CEO 2026-12-11: catch every order, flag the
+ * repeats, delete them hourly). Live FLAGGED orders show it so CS know this
+ * one is a repeat and may be cleared; deleted duplicates keep showing it.
+ * Test orders get the Test pill instead.
+ */
+function showDuplicatePill(order: { status: string; isDuplicate?: string | null; customerName?: string | null }): boolean {
+  if (/\btest\b/i.test(order.customerName?.trim() ?? '')) return false;
+  if (order.isDuplicate === 'FLAGGED') return true;
+  return order.status === 'DELETED' && !!order.isDuplicate;
+}
+
+const DUPLICATE_PILL_TITLE = 'Repeat of an existing order (same phone and product). Open it to see what happens next.';
+
 export type CsOrdersDeferredSecondary = {
   statusCounts: Record<string, number>;
   dailyCounts: Array<{ date: string; orderCount: number; deliveredCount?: number }>;
@@ -1260,8 +1274,8 @@ function OrdersListPageImpl({
                 {/\btest\b/i.test(order.customerName?.trim() ?? '') && (
                   <span className="ml-1.5 inline-flex shrink-0 items-center rounded-full border border-danger-300 bg-danger-50 px-1.5 py-0.5 text-micro font-semibold uppercase tracking-wide text-danger-600 dark:border-danger-700 dark:bg-danger-900/30 dark:text-danger-400">Test</span>
                 )}
-                {order.status === 'DELETED' && !(/\btest\b/i.test(order.customerName?.trim() ?? '')) && order.isDuplicate && (
-                  <span className="ml-1.5 inline-flex shrink-0 items-center rounded-full border border-warning-300 bg-warning-50 px-1.5 py-0.5 text-micro font-semibold uppercase tracking-wide text-warning-700 dark:border-warning-700 dark:bg-warning-900/30 dark:text-warning-400">Duplicate</span>
+                {showDuplicatePill(order) && (
+                  <span title={DUPLICATE_PILL_TITLE} className="ml-1.5 inline-flex shrink-0 items-center rounded-full border border-warning-300 bg-warning-50 px-1.5 py-0.5 text-micro font-semibold uppercase tracking-wide text-warning-700 dark:border-warning-700 dark:bg-warning-900/30 dark:text-warning-400">Duplicate</span>
                 )}
                 <OrderSourceTag orderSource={order.orderSource} />
               </span>
@@ -1499,8 +1513,8 @@ function OrdersListPageImpl({
               {/\btest\b/i.test(order.customerName?.trim() ?? '') && (
                 <span className="ml-1.5 inline-flex shrink-0 items-center rounded-full border border-danger-300 bg-danger-50 px-1.5 py-0.5 text-micro font-semibold uppercase tracking-wide text-danger-600 dark:border-danger-700 dark:bg-danger-900/30 dark:text-danger-400">Test</span>
               )}
-              {order.status === 'DELETED' && !(/\btest\b/i.test(order.customerName?.trim() ?? '')) && order.isDuplicate && (
-                <span className="ml-1.5 inline-flex shrink-0 items-center rounded-full border border-warning-300 bg-warning-50 px-1.5 py-0.5 text-micro font-semibold uppercase tracking-wide text-warning-700 dark:border-warning-700 dark:bg-warning-900/30 dark:text-warning-400">Duplicate</span>
+              {showDuplicatePill(order) && (
+                <span title={DUPLICATE_PILL_TITLE} className="ml-1.5 inline-flex shrink-0 items-center rounded-full border border-warning-300 bg-warning-50 px-1.5 py-0.5 text-micro font-semibold uppercase tracking-wide text-warning-700 dark:border-warning-700 dark:bg-warning-900/30 dark:text-warning-400">Duplicate</span>
               )}
               <OrderSourceTag orderSource={order.orderSource} />
               {(order as { isFollowUp?: boolean }).isFollowUp && !isCSCloser && (
