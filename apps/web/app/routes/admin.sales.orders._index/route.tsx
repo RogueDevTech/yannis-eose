@@ -132,6 +132,10 @@ export async function loader({ request }: LoaderFunctionArgs) {
 
   const isCSCloser = user.role === 'CS_CLOSER';
   const assignedCsId = isCSCloser ? user.id : csCloserIdParam;
+  // "Date: Assigned" (HoCS + managers): the date range filters on when the current
+  // closer got the order (cs_assigned_at) instead of when it was created.
+  const dateBy: 'created' | 'assigned' =
+    !isCSCloser && url.searchParams.get('dateBy') === 'assigned' ? 'assigned' : 'created';
   // Phase 21 — capability gate now permission-driven so a custom role with
   // `orders.createOffline` can show the offline-entry button without inheriting CS_CLOSER.
   const userPerms = (user.permissions ?? []).map((p) => canonicalPermissionCode(p));
@@ -225,6 +229,7 @@ export async function loader({ request }: LoaderFunctionArgs) {
     ...(teamIdParam && { teamId: teamIdParam }),
     ...(!hasScheduleListFilter && apiStartDate && { startDate: apiStartDate }),
     ...(!hasScheduleListFilter && apiEndDate && { endDate: apiEndDate }),
+    ...(dateBy === 'assigned' && { dateField: 'assigned' }),
   };
   if (scheduleKind === 'callback_due') {
     listInput.scheduleKind = 'callback_due';
@@ -279,6 +284,7 @@ export async function loader({ request }: LoaderFunctionArgs) {
       | 'statusFilter'
       | 'searchFilter'
       | 'filters'
+      | 'dateByFilter'
       | 'scheduleFilters'
       | 'isCSCloser'
       | 'showCSCloserColumn'
@@ -381,6 +387,7 @@ export async function loader({ request }: LoaderFunctionArgs) {
         countsAssignedCsId: assignedCsId,
         ...(!hasScheduleListFilter && apiStartDate ? { countsStartDate: apiStartDate } : {}),
         ...(!hasScheduleListFilter && apiEndDate ? { countsEndDate: apiEndDate } : {}),
+        ...(dateBy === 'assigned' && { countsDateField: 'assigned' }),
         trendStatus: status,
         heatYearMonth: calendarMonth,
         heatStatus: status,
@@ -477,6 +484,7 @@ export async function loader({ request }: LoaderFunctionArgs) {
       endDate: endDate ?? '',
       periodAllTime,
     },
+    dateByFilter: isCSCloser ? undefined : dateBy,
     scheduleFilters: {
       calendarMonth,
       scheduleKind: scheduleKind ?? null,
@@ -852,6 +860,7 @@ export default function CSOrdersRoute() {
         | 'statusFilter'
         | 'searchFilter'
         | 'filters'
+        | 'dateByFilter'
         | 'scheduleFilters'
         | 'isCSCloser'
         | 'showCSCloserColumn'

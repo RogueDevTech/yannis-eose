@@ -216,6 +216,11 @@ export interface OrdersListPageProps {
   sortBy?: string;
   sortOrder?: string;
   filters?: { startDate: string; endDate: string; startTime?: string; endTime?: string; periodAllTime: boolean };
+  /**
+   * Funnel Orders only: which date the date range filters on (`?dateBy=assigned`).
+   * When set, the filters show a "Date by" select and the table gets an Assigned column.
+   */
+  dateByFilter?: 'created' | 'assigned';
   userRole?: string;
   /** Permission-driven (orders.bulkAssign) — controls the SmartPick toolbar visibility. */
   canBulkPick?: boolean;
@@ -352,6 +357,7 @@ function OrdersListPageImpl({
   sortBy: sortByProp = 'createdAt',
   sortOrder: sortOrderProp = 'desc',
   filters,
+  dateByFilter,
   userRole,
   canBulkPick = false,
   isCSCloser = false,
@@ -1396,6 +1402,19 @@ function OrdersListPageImpl({
           </span>
         ),
       },
+      ...(dateByFilter
+        ? [
+            {
+              key: 'assignedAt',
+              header: 'Assigned',
+              render: (order: Order) => (
+                <span className="text-app-fg-muted whitespace-nowrap">
+                  {order.csAssignedAt ? formatOrderTimestamp(order.csAssignedAt) : '-'}
+                </span>
+              ),
+            },
+          ]
+        : []),
       {
         key: 'actions',
         header: 'Actions',
@@ -1447,6 +1466,7 @@ function OrdersListPageImpl({
   }, [
     showCSCloserColumn,
     showCampaignColumn,
+    dateByFilter,
     toOrderDetail,
     openCartDetail,
     cartDetailFetcher.state,
@@ -1593,8 +1613,10 @@ function OrdersListPageImpl({
     if (categoryFilter) n += 1;
     if (frozenFilterProp) n += 1;
     if (searchParams.get('teamId')) n += 1;
+    if (dateByFilter === 'assigned') n += 1;
     return n;
   }, [
+    dateByFilter,
     selectedStatus,
     showCSCloserColumn,
     csClosersForFilter?.length,
@@ -1606,6 +1628,53 @@ function OrdersListPageImpl({
     categoryFilter,
     frozenFilterProp,
   ]);
+
+  // "Date by": the page's date range filters on creation (default) or on when the
+  // current closer got the order. Same boxed/inline split as the schedule filter.
+  function renderDateByFilter(boxed: boolean) {
+    if (!dateByFilter) return null;
+    const setDateBy = (v: string) => {
+      setSelectedIds(new Set());
+      setBulkResult(null);
+      setSearchParams((p) => {
+        const next = new URLSearchParams(p);
+        next.set('page', '1');
+        if (v === 'assigned') next.set('dateBy', 'assigned');
+        else next.delete('dateBy');
+        return next;
+      });
+    };
+    const select = (
+      <FormSelect
+        aria-label="Date filter applies to"
+        value={dateByFilter}
+        onChange={(e) => setDateBy(e.target.value)}
+        options={[
+          { value: 'created', label: 'Date: Created' },
+          { value: 'assigned', label: 'Date: Assigned' },
+        ]}
+        controlSize={boxed ? 'sm' : undefined}
+        openAs={boxed ? 'modal' : undefined}
+        wrapperClassName={boxed ? 'w-full' : 'w-full min-w-0 sm:w-44'}
+        className={boxed ? mobileSelectTransparent : undefined}
+        inlineChevron={boxed ? true : undefined}
+      />
+    );
+    if (boxed) {
+      return (
+        <div className={mobileFilterBoxClass}>
+          {dateByFilter === 'assigned' && <FilterDismiss onClear={() => setDateBy('created')} />}
+          {select}
+        </div>
+      );
+    }
+    return (
+      <div className="relative" data-toolbar-filter>
+        {dateByFilter === 'assigned' && <FilterDismiss onClear={() => setDateBy('created')} />}
+        {select}
+      </div>
+    );
+  }
 
   // `boxed` → the mobile tools-sheet variant: same boxed/centered/grey chrome
   // as the other sheet filters. Plain inline layout for the desktop filter row.
@@ -1723,6 +1792,7 @@ function OrdersListPageImpl({
               filtersBadgeCount={ordersListToolbarFilterBadge}
               filters={
                 <>
+                  {renderDateByFilter(true)}
                   {renderScheduleFilter(true)}
                   <div className={mobileFilterBoxClass}>
                     {selectedStatus !== 'ALL' && (
@@ -2443,6 +2513,7 @@ function OrdersListPageImpl({
           }
           desktopInlineFilters={
             <>
+                {renderDateByFilter(false)}
                 <div className="relative" data-toolbar-filter>
                   {selectedStatus !== 'ALL' && (
                     <FilterDismiss
