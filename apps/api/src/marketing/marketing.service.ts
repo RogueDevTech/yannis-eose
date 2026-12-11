@@ -6845,6 +6845,8 @@ export class MarketingService {
         originalOrderStatus: sql<string | null>`COALESCE(${schema.crossFunnelAttempts.originalOrderStatus}, ${schema.orders.status}::text)`,
         originalOrderAmount: schema.orders.totalAmount,
         originalOrderCurrency: schema.orders.currencyCode,
+        // Company of the original order: drives the viewer phone rule (strict phone mode).
+        originalOrderBranchId: schema.orders.branchId,
         originalOrderNumber: sql<number | null>`COALESCE(${schema.crossFunnelAttempts.originalOrderNumber}, ${schema.orders.orderNumber})`,
         originalOrderCreatedAt: schema.orders.createdAt,
         originalOrderPhone: schema.orders.customerPhone,

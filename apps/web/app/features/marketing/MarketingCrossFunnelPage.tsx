@@ -1,7 +1,8 @@
 import { Suspense, useState, useMemo } from 'react';
 import { Await, Link, useSearchParams } from '@remix-run/react';
 import { useLoaderRefetchBusy } from '~/hooks/use-loader-refetch-busy';
-import { clipName } from '~/lib/clip-name';
+import { clipName, firstName } from '~/lib/clip-name';
+import { formatOrderTimestamp } from '~/lib/format-date';
 import { DeferredError } from '~/components/ui/deferred-section';
 import { StatValuePulse } from '~/components/ui/deferred-skeletons';
 import { OverviewStatStrip } from '~/components/ui/overview-stat-strip';
@@ -17,9 +18,9 @@ import { FilterDismiss } from '~/components/ui/filter-dismiss';
 import { ToolbarFiltersCollapsible } from '~/components/ui/toolbar-filters-collapsible';
 import {
   CompactTable,
+  CompactTableActionButton,
   type CompactTableColumn,
 } from '~/components/ui/compact-table';
-import { TableRowActionsSheet } from '~/components/ui/table-row-actions-sheet';
 import { OrderStatusBadge } from '~/components/ui/order-status-badge';
 import { STATUS_LABELS, formatStatus } from '~/features/shared/order-status';
 import { OrderIdBadge } from '~/components/ui/order-id-badge';
@@ -52,7 +53,10 @@ export interface CrossFunnelAttemptRow {
   originalOrderCurrency?: string | null;
   originalOrderNumber: number | null;
   originalOrderCreatedAt: string | null;
+  /** Always null from the API (Lead Fortress); use customerPhoneDisplay. */
   originalOrderPhone: string | null;
+  /** Original order's phone, full only where this viewer may see it (same rule as Marketing Orders); '' = hidden. */
+  customerPhoneDisplay?: string;
   originalOrderCustomerName: string | null;
   /** Order the duplicate cleanup removed or flagged. Null = blocked at entry, no order created. */
   duplicateOrderId?: string | null;
@@ -196,6 +200,7 @@ export function MarketingCrossFunnelPage({
           <OrderIdBadge
             id={row.originalOrderId}
             orderNumber={row.originalOrderNumber}
+            currencyCode={row.originalOrderCurrency}
             linkTo={orderDetailHref('/admin/orders', row.originalOrderId, 'marketing')}
           />
         ) : (
@@ -205,15 +210,26 @@ export function MarketingCrossFunnelPage({
     {
       key: 'customer',
       header: 'Customer',
+      // Same cell as Marketing Orders: one line, name clips at 15, tags stay visible.
       render: (row) => (
-        <span className="font-medium text-app-fg" title={row.customerName ?? undefined}>
-          {clipName(row.customerName)}
+        <span className="flex min-w-0 max-w-[16rem] items-center gap-1.5" title={row.customerName ?? undefined}>
+          <span className="min-w-0 truncate font-medium text-app-fg">{clipName(row.customerName, 15)}</span>
           {/\btest\b/i.test(row.customerName?.trim() ?? '') && (
-            <span className="ml-1.5 inline-flex shrink-0 items-center rounded-full border border-danger-300 bg-danger-50 px-1.5 py-0.5 text-micro font-semibold uppercase tracking-wide text-danger-600 dark:border-danger-700 dark:bg-danger-900/30 dark:text-danger-400">Test</span>
+            <span className="inline-flex shrink-0 items-center rounded-full border border-danger-300 bg-danger-50 px-1.5 py-0.5 text-micro font-semibold uppercase tracking-wide text-danger-600 dark:border-danger-700 dark:bg-danger-900/30 dark:text-danger-400">Test</span>
           )}
           <DuplicateTag row={row} />
         </span>
       ),
+    },
+    {
+      key: 'phone',
+      header: 'Phone',
+      render: (row) =>
+        row.customerPhoneDisplay ? (
+          <span className="whitespace-nowrap font-mono text-app-fg">{row.customerPhoneDisplay.replace(/\s+/g, '')}</span>
+        ) : (
+          <span className="text-app-fg-muted">—</span>
+        ),
     },
     {
       key: 'mediaBuyer',
@@ -222,9 +238,10 @@ export function MarketingCrossFunnelPage({
         row.mediaBuyerId ? (
           <Link
             to={`/hr/users/${row.mediaBuyerId}`}
-            className="font-medium text-app-fg hover:underline"
+            title={row.mediaBuyerName ?? undefined}
+            className="block max-w-[8rem] truncate text-app-fg font-semibold hover:underline"
           >
-            {row.mediaBuyerName ?? '—'}
+            {row.mediaBuyerName ? firstName(row.mediaBuyerName) : '—'}
           </Link>
         ) : (
           <span className="text-app-fg-muted">—</span>
@@ -263,10 +280,11 @@ export function MarketingCrossFunnelPage({
     {
       key: 'created',
       header: 'Date & Time',
+      nowrap: true,
       hideable: false,
       render: (row) => (
-        <span className="text-xs text-app-fg-muted whitespace-nowrap">
-          {formatTimestamp(row.attemptedAt)}
+        <span className="text-app-fg-muted whitespace-nowrap">
+          {formatOrderTimestamp(row.attemptedAt)}
         </span>
       ),
     },
@@ -277,27 +295,14 @@ export function MarketingCrossFunnelPage({
       tight: true,
       mobileShowLabel: false,
       hideable: false,
+      // Same row actions as Marketing Orders: plain text buttons, no menu.
       render: (row) => (
-        <TableRowActionsSheet
-          ariaLabel={`Actions for ${row.customerName}`}
-          sheetTitle={row.customerName}
-          actions={[
-            {
-              key: 'compare',
-              kind: 'button',
-              label: 'Compare',
-              onClick: () => setCompareRow(row),
-            },
-            ...(row.originalOrderId
-              ? [{
-                  key: 'view-order',
-                  kind: 'link' as const,
-                  label: 'Original Order',
-                  to: orderDetailHref('/admin/orders', row.originalOrderId, 'marketing'),
-                }]
-              : []),
-          ]}
-        />
+        <div className="inline-flex flex-nowrap items-center justify-end gap-1.5">
+          <CompactTableActionButton onClick={() => setCompareRow(row)}>Compare</CompactTableActionButton>
+          {row.originalOrderId ? (
+            <CompactTableActionButton to={orderDetailHref('/admin/orders', row.originalOrderId, 'marketing')}>View</CompactTableActionButton>
+          ) : null}
+        </div>
       ),
     },
   ], []);
@@ -476,8 +481,10 @@ export function MarketingCrossFunnelPage({
         </Await>
       </Suspense>
 
-      {/* Search + Filters — same pattern as MarketingOrdersPage */}
+      {/* Search + Filters: same card as MarketingOrdersPage */}
+      <div className="list-panel">
       <ToolbarFiltersCollapsible
+        className="!border-0"
         hideMobileSheet
         badgeCount={filterBadgeCount}
         searchRow={
@@ -602,9 +609,12 @@ export function MarketingCrossFunnelPage({
         }
         sheetFilterBody={null}
       />
+      </div>
 
-      {/* Table */}
+      {/* Table: same card as MarketingOrdersPage */}
+      <div className="list-panel scroll-mt-4">
       <CompactTable<CrossFunnelAttemptRow>
+        withCard={false}
         columnVisibilityKey="admin.marketing.cross-funnel"
         columns={columns}
         rows={list.rows}
@@ -647,6 +657,7 @@ export function MarketingCrossFunnelPage({
           </button>
         )}
       />
+      </div>
 
       {/* Compare modal */}
       <DuplicateCompareOverlay row={compareRow} onClose={() => setCompareRow(null)} />
@@ -855,8 +866,8 @@ function DuplicateCompareOverlay({
             <CompareRow label="Customer" left={row.customerName} right={row.originalOrderCustomerName ?? row.customerName} />
             <CompareRow
               label="Phone"
-              left={row.customerPhone ?? row.originalOrderPhone ?? 'Not available'}
-              right={row.originalOrderPhone ?? row.customerPhone ?? 'Not available'}
+              left={row.customerPhoneDisplay || 'Not available'}
+              right={row.customerPhoneDisplay || 'Not available'}
             />
             <CompareRow label="Product" left={row.productName ?? '—'} right={row.productName ?? '—'} />
             <CompareRow
