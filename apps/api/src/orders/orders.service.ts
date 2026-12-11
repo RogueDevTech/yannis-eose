@@ -13572,7 +13572,8 @@ export class OrdersService {
     };
   }
 
-  private async recordCrossFunnelAttempt(args: {
+  /** Public: the external order intake records its own skipped rows here too. */
+  async recordCrossFunnelAttempt(args: {
     customerPhoneHash: string;
     customerPhone: string | null;
     customerName: string;
