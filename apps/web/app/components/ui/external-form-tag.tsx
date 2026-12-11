@@ -40,6 +40,8 @@ export function ExternalFormTag({
     <>
       <button
         type="button"
+        // No focus on press: inside a truncated name a focused button scrolls the name sideways.
+        onMouseDown={(e) => e.preventDefault()}
         onClick={(e) => {
           e.preventDefault();
           e.stopPropagation();

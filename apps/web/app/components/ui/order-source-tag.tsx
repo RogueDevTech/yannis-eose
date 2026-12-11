@@ -1,3 +1,5 @@
+import { OrderTagDots } from '~/components/ui/order-tag-dots';
+
 /**
  * Small coloured dot marking HOW an order entered the system, shown beside the
  * customer name on list rows. Hovering reveals the full label.
@@ -20,11 +22,20 @@ export function OrderSourceTag({
   className?: string;
 }) {
   if (orderSource !== 'import') return null;
+  // Tap explains it (owner 2026-12-11: every tag must be clickable).
   return (
-    <span
-      title="Imported from a previous CRM"
-      aria-label="Imported from a previous CRM"
-      className={`ml-1.5 inline-flex shrink-0 h-2 w-2 rounded-full bg-brand-500 align-middle ${className ?? ''}`}
+    <OrderTagDots
+      className={`ml-1.5 align-middle ${className ?? ''}`}
+      showHoverLabels={false}
+      tags={[
+        {
+          label: 'Imported',
+          colorClass: 'bg-brand-500',
+          hex: '#2563eb',
+          description:
+            'Imported from a previous CRM, not submitted on our form. Imported orders skip duplicate checks, CS routing and notifications, and their dates come from the imported file.',
+        },
+      ]}
     />
   );
 }
