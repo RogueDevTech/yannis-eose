@@ -595,6 +595,8 @@ export const listOrdersSchema = z
       })
       .optional(),
     campaignId: z.string().uuid().optional(),
+    /** Form type: `external` = orders.capture_source EXTERNAL_FORM (MB's own form via the External Order API); `crm` = every other order. */
+    formType: z.enum(['crm', 'external']).optional(),
     productId: z.string().uuid().optional(),
     /** Offer label on a line item (case/whitespace-insensitive). Narrows to productId's lines when both are set. */
     offerLabel: z.string().trim().min(1).max(100).optional(),

@@ -119,6 +119,8 @@ export async function loader({ request }: LoaderFunctionArgs) {
 
   const productIdParam = url.searchParams.get('productId') || undefined;
   const campaignIdParam = url.searchParams.get('campaignId') || undefined;
+  const formTypeRaw = url.searchParams.get('formType');
+  const formTypeParam = formTypeRaw === 'crm' || formTypeRaw === 'external' ? formTypeRaw : undefined;
   // Six-bucket collapse: "Confirmed" rolls up AGENT_ASSIGNED / DISPATCHED /
   // IN_TRANSIT; "Delivered" rolls up REMITTED for marketing surfaces.
   const expandConfirmedFilter = status === 'CONFIRMED';
@@ -153,6 +155,7 @@ export async function loader({ request }: LoaderFunctionArgs) {
     mediaBuyerId,
     productId: productIdParam,
     campaignId: campaignIdParam,
+    ...(formTypeParam && { formType: formTypeParam }),
     branchScope: 'marketing' as const,
     // Phone column: full number only where strict phone mode allows it.
     phoneColumn: true,

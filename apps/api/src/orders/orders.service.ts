@@ -375,6 +375,9 @@ function formatTimelineDate(value: string | Date): string {
   });
 }
 
+/** Timeline actor label for orders from an MB's external form (capture_source EXTERNAL_FORM). */
+const EXTERNAL_FORM_ACTOR_NAME = 'External form';
+
 @Injectable()
 export class OrdersService {
   private readonly logger = new Logger(OrdersService.name);
@@ -3398,7 +3401,12 @@ export class OrdersService {
     let receivedActorId: string | null;
     let receivedActorName: string | null;
     let receivedDescription: string;
-    if (isEdgeSubmission) {
+    if (opts?.captureSource === EXTERNAL_FORM_CAPTURE_SOURCE) {
+      // MB's own form (Google Sheet → External Order API), not our sales form.
+      receivedActorId = actorId ?? EDGE_FORM_ACTOR_ID;
+      receivedActorName = EXTERNAL_FORM_ACTOR_NAME;
+      receivedDescription = `Order received from external sales form${mbSuffix}`;
+    } else if (isEdgeSubmission) {
       receivedActorId = actorId ?? EDGE_FORM_ACTOR_ID;
       receivedActorName = 'Edge form';
       receivedDescription = `Order received from sales form${mbSuffix}`;
@@ -6615,6 +6623,11 @@ export class OrdersService {
     }
     if (input.campaignId) {
       conditions.push(eq(schema.orders.campaignId, input.campaignId));
+    }
+    if (input.formType === 'external') {
+      conditions.push(eq(schema.orders.captureSource, EXTERNAL_FORM_CAPTURE_SOURCE));
+    } else if (input.formType === 'crm') {
+      conditions.push(sql`${schema.orders.captureSource} IS DISTINCT FROM ${EXTERNAL_FORM_CAPTURE_SOURCE}`);
     }
     if (input.productId || input.offerLabel) {
       // Both filters must hold on the SAME line, so "Product X, offer Buy 2"
@@ -13884,6 +13897,20 @@ export class OrdersService {
       hasEventPerm('cs.leaderboard') ||
       hasEventPerm('logistics.read') ||
       actor.role === 'CS_CLOSER';
+
+    // External-form orders were stamped "from sales form" before the external
+    // wording existed: show the true source on read (stored rows stay as-is).
+    if (order.captureSource === EXTERNAL_FORM_CAPTURE_SOURCE) {
+      mergedRows = mergedRows.map((row) =>
+        row.eventType === 'ORDER_RECEIVED' && row.description?.startsWith('Order received from sales form')
+          ? {
+              ...row,
+              actorName: EXTERNAL_FORM_ACTOR_NAME,
+              description: row.description.replace('Order received from sales form', 'Order received from external sales form'),
+            }
+          : row,
+      );
+    }
 
     return mergedRows.filter((row) => {
       const eventType = row.eventType as string;
