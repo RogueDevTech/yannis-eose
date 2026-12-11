@@ -63,6 +63,8 @@ export interface Order {
    * migrated from the old CRM — surfaced as an "Imported" tag on list rows.
    */
   orderSource?: string | null;
+  /** Internal capture marker: 'EXTERNAL_FORM' = sent in by an MB's external form (shown as a tag on Marketing Orders). */
+  captureSource?: string | null;
   /** Marketing branch (campaign attribution). */
   branchId?: string | null;
 }

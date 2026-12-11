@@ -17,16 +17,19 @@ export const meta: MetaFunction = () => [
   { title: 'Cross-funnel — Yannis EOSE' },
 ];
 
+/** Default rows per page on Cross-funnel. */
+const CROSS_FUNNEL_PER_PAGE = 50;
+
 function parseList(res: { ok: boolean; data: unknown }) {
   if (!res.ok) {
-    return { rows: [] as CrossFunnelAttemptRow[], total: 0, page: 1, limit: 20, totalPages: 0 };
+    return { rows: [] as CrossFunnelAttemptRow[], total: 0, page: 1, limit: CROSS_FUNNEL_PER_PAGE, totalPages: 0 };
   }
   const data = (res.data as { result?: { data?: { rows?: CrossFunnelAttemptRow[]; total?: number; page?: number; limit?: number; totalPages?: number } } })?.result?.data;
   return {
     rows: data?.rows ?? [],
     total: data?.total ?? 0,
     page: data?.page ?? 1,
-    limit: data?.limit ?? 20,
+    limit: data?.limit ?? CROSS_FUNNEL_PER_PAGE,
     totalPages: data?.totalPages ?? 0,
   };
 }
@@ -75,9 +78,13 @@ export async function loader({ request }: LoaderFunctionArgs) {
   const search = url.searchParams.get('search') || undefined;
   const duplicateType = url.searchParams.get('duplicateType') || undefined;
 
+  // Default 50 rows; ?perPage= can ask for 1 to 100 (the API maximum).
+  const perPageParam = parseInt(url.searchParams.get('perPage') ?? '', 10);
+  const limit = perPageParam >= 1 && perPageParam <= 100 ? perPageParam : CROSS_FUNNEL_PER_PAGE;
+
   const listInput = {
     page,
-    limit: 20,
+    limit,
     ...(startDate && { startDate }),
     ...(endDate && { endDate }),
     ...(productId && { productId }),

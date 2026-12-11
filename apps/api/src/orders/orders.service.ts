@@ -6879,6 +6879,8 @@ export class OrdersService {
       isDuplicate: schema.orders.isDuplicate,
       // "Check price" flag (offer_check) — shown as a badge; blocks Confirm.
       offerCheck: schema.orders.offerCheck,
+      // EXTERNAL_FORM → external-form tag on Marketing Orders.
+      captureSource: schema.orders.captureSource,
       // "Already a cart order" (cart_order_check) — shown as a badge; blocks Confirm.
       cartOrderCheck: schema.orders.cartOrderCheck,
       // Follow-up flag — shown as a badge when order was reopened via Follow Up page.
@@ -13570,7 +13572,8 @@ export class OrdersService {
     };
   }
 
-  private async recordCrossFunnelAttempt(args: {
+  /** Public: the external order intake records its own skipped rows here too. */
+  async recordCrossFunnelAttempt(args: {
     customerPhoneHash: string;
     customerPhone: string | null;
     customerName: string;
