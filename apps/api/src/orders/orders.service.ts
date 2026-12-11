@@ -302,6 +302,15 @@ function cartOrderStageLabel(status: string): string {
 }
 
 /** Options for OrdersService.getStatusCounts. Every field is optional; omitted = no filter. */
+/** Form / form type / product / offer filters shared by orders.list and the Marketing Orders strip. */
+export type OrderFormFilters = {
+  campaignId?: string;
+  /** `external` = capture_source EXTERNAL_FORM; `crm` = every other order. */
+  formType?: 'crm' | 'external';
+  productId?: string;
+  offerLabel?: string;
+};
+
 export interface OrderStatusCountsOptions {
   mediaBuyerId?: string;
   startDate?: string;
@@ -5390,6 +5399,61 @@ export class OrdersService {
     }
   }
 
+  /**
+   * Details behind the red "Typed in" tag: what this order's browser did in the
+   * 30 days either side of it. Counts only, never phones (Lead Fortress).
+   */
+  async getTypedInDetails(orderId: string): Promise<{
+    customers: number;
+    orders: number;
+    firstOrderAt: string | null;
+    lastOrderAt: string | null;
+    within2Min: number;
+    shortestGapSeconds: number | null;
+    forms: number;
+    mediaBuyers: number;
+    device: string | null;
+  } | null> {
+    const [row] = (await this.db.execute(sql`
+      WITH me AS (SELECT session_id, created_at FROM all_orders WHERE id = ${orderId} AND session_id IS NOT NULL),
+      s AS (
+        SELECT o.customer_phone_hash, o.created_at, o.campaign_id, o.media_buyer_id,
+               o.created_at - lag(o.created_at) OVER (ORDER BY o.created_at) AS gap
+        FROM all_orders o, me
+        WHERE o.session_id = me.session_id
+          AND o.created_at BETWEEN me.created_at - interval '30 days' AND me.created_at + interval '30 days'
+      )
+      SELECT count(DISTINCT customer_phone_hash)::int AS customers,
+             count(*)::int AS orders,
+             min(created_at) AS first_order_at,
+             max(created_at) AS last_order_at,
+             count(*) FILTER (WHERE gap < interval '2 minutes')::int AS within_2_min,
+             extract(epoch FROM min(gap))::int AS shortest_gap_seconds,
+             count(DISTINCT campaign_id)::int AS forms,
+             count(DISTINCT media_buyer_id)::int AS media_buyers,
+             (SELECT cv.user_agent FROM campaign_views cv, me WHERE cv.session_id = me.session_id
+               ORDER BY cv.viewed_at DESC LIMIT 1) AS user_agent
+      FROM s
+      HAVING count(*) > 0
+    `)) as unknown as Array<{
+      customers: number; orders: number; first_order_at: Date | string | null; last_order_at: Date | string | null;
+      within_2_min: number; shortest_gap_seconds: number | null; forms: number; media_buyers: number; user_agent: string | null;
+    }>;
+    if (!row) return null;
+    const iso = (v: Date | string | null) => (v == null ? null : new Date(v).toISOString());
+    return {
+      customers: row.customers,
+      orders: row.orders,
+      firstOrderAt: iso(row.first_order_at),
+      lastOrderAt: iso(row.last_order_at),
+      within2Min: row.within_2_min,
+      shortestGapSeconds: row.shortest_gap_seconds,
+      forms: row.forms,
+      mediaBuyers: row.media_buyers,
+      device: describeDevice(row.user_agent),
+    };
+  }
+
   async assertOrderInCompanyScope(
     orderId: string,
     effectiveBranchIds: string[] | null | undefined,
@@ -5608,8 +5672,19 @@ export class OrdersService {
     }
 
     const { customerPhone: _rawPhone, ...orderSafe } = order;
+    // Flagged duplicate the hourly clean-up will remove (company cleanupCron = DELETE).
+    // Only the sure cases: early stage and not locked for follow-up (duplicateLosersQuery
+    // skips frozen orders). CONFIRMED copies have extra conditions (DELETABLE_CONFIRMED),
+    // so they keep the "compare and tell your Head of CS" banner. Drives the CS banner.
+    const duplicateAutoClear =
+      order.isDuplicate === 'FLAGGED' &&
+      ['UNPROCESSED', 'CS_ASSIGNED', 'CS_ENGAGED'].includes(order.status) &&
+      !order.frozenForFollowUp &&
+      (await this.duplicateRulesFor(order.branchId)).cleanupCron.mode === 'DELETE';
+
     return {
       ...orderSafe,
+      duplicateAutoClear,
       cartOrderCheckInfo,
       customerPhoneDisplay: formatOrderCustomerPhoneDisplay(order.customerPhone, order.customerPhoneHash, order.currencyCode),
       orderItems: items,
@@ -6621,32 +6696,9 @@ export class OrdersService {
     if (listOpts?.teamMemberIds && listOpts.teamMemberIds.length > 0) {
       conditions.push(inArray(schema.orders.assignedCsId, listOpts.teamMemberIds));
     }
-    if (input.campaignId) {
-      conditions.push(eq(schema.orders.campaignId, input.campaignId));
-    }
-    if (input.formType === 'external') {
-      conditions.push(eq(schema.orders.captureSource, EXTERNAL_FORM_CAPTURE_SOURCE));
-    } else if (input.formType === 'crm') {
-      conditions.push(sql`${schema.orders.captureSource} IS DISTINCT FROM ${EXTERNAL_FORM_CAPTURE_SOURCE}`);
-    }
-    if (input.productId || input.offerLabel) {
-      // Both filters must hold on the SAME line, so "Product X, offer Buy 2"
-      // never matches an order with X on one line and "Buy 2" of Y on another.
-      conditions.push(
-        exists(
-          this.db
-            .select({ one: sql`1` })
-            .from(schema.orderItems)
-            .where(
-              and(
-                eq(schema.orderItems.orderId, schema.orders.id),
-                input.productId ? eq(schema.orderItems.productId, input.productId) : undefined,
-                input.offerLabel ? offerLabelMatches(schema.orderItems.offerLabel, input.offerLabel) : undefined,
-              ),
-            ),
-        ),
-      );
-    }
+    // Form / form type / product / offer: one builder shared with the
+    // Marketing Orders stat strip so the strip always matches this table.
+    conditions.push(...this.orderFormFilterConditions(input));
     if (input.riderId) {
       conditions.push(eq(schema.orders.riderId, input.riderId));
     }
@@ -6877,10 +6929,25 @@ export class OrdersService {
       cartId: schema.orders.cartId,
       // Duplicate flag — shown as a badge on the orders list table.
       isDuplicate: schema.orders.isDuplicate,
+      // MB of the original order (duplicate_of_id): the Duplicate pill reads
+      // "Cross-funnel" when it differs from this order's MB. PK lookup per row.
+      // Table-qualified by hand: drizzle drops the table name in a single-table
+      // select, so ${schema.orders.duplicateOfId} would bind to d's own column.
+      duplicateOfMediaBuyerId: sql<string | null>`(SELECT d.media_buyer_id FROM all_orders d WHERE d.id = "orders"."duplicate_of_id")`,
       // "Check price" flag (offer_check) — shown as a badge; blocks Confirm.
       offerCheck: schema.orders.offerCheck,
       // EXTERNAL_FORM → external-form tag on Marketing Orders.
       captureSource: schema.orders.captureSource,
+      // "Typed in" tag (owner 2026-12-11): how many different customers ordered
+      // from this order's browser within 30 days either side. A customer orders
+      // from their own phone; one browser ordering for many people is someone
+      // typing orders in. Uses orders_session_id_idx. Table-qualified by hand:
+      // drizzle drops the table name in a single-table select.
+      typedInCustomers: sql<number | null>`CASE WHEN "orders"."session_id" IS NULL OR "orders"."capture_source" IS NOT NULL THEN NULL ELSE (
+        SELECT count(DISTINCT s.customer_phone_hash)::int FROM all_orders s
+        WHERE s.session_id = "orders"."session_id"
+          AND s.created_at BETWEEN "orders"."created_at" - interval '30 days' AND "orders"."created_at" + interval '30 days'
+      ) END`,
       // "Already a cart order" (cart_order_check) — shown as a badge; blocks Confirm.
       cartOrderCheck: schema.orders.cartOrderCheck,
       // Follow-up flag — shown as a badge when order was reopened via Follow Up page.
@@ -9467,6 +9534,43 @@ export class OrdersService {
   }
 
   /**
+   * Form (campaign), form type, product and offer filters on `orders`. Shared
+   * by `list` and the Marketing Orders strip counts
+   * (`getStatusCountsByOrderSource`, `getDeliveredCarryOverCount`) so a filter
+   * on the table always narrows the strip the same way.
+   */
+  orderFormFilterConditions(f: OrderFormFilters): SQL[] {
+    const conditions: SQL[] = [];
+    if (f.campaignId) {
+      conditions.push(eq(schema.orders.campaignId, f.campaignId));
+    }
+    if (f.formType === 'external') {
+      conditions.push(eq(schema.orders.captureSource, EXTERNAL_FORM_CAPTURE_SOURCE));
+    } else if (f.formType === 'crm') {
+      conditions.push(sql`${schema.orders.captureSource} IS DISTINCT FROM ${EXTERNAL_FORM_CAPTURE_SOURCE}`);
+    }
+    if (f.productId || f.offerLabel) {
+      // Both filters must hold on the SAME line, so "Product X, offer Buy 2"
+      // never matches an order with X on one line and "Buy 2" of Y on another.
+      conditions.push(
+        exists(
+          this.db
+            .select({ one: sql`1` })
+            .from(schema.orderItems)
+            .where(
+              and(
+                eq(schema.orderItems.orderId, schema.orders.id),
+                f.productId ? eq(schema.orderItems.productId, f.productId) : undefined,
+                f.offerLabel ? offerLabelMatches(schema.orderItems.offerLabel, f.offerLabel) : undefined,
+              ),
+            ),
+        ),
+      );
+    }
+    return conditions;
+  }
+
+  /**
    * Get order counts by status — for dashboard stats.
    * Status counts using the SAME orderSource filter as orders.list.
    * Ensures the stat strip always matches the table.
@@ -9491,9 +9595,10 @@ export class OrdersService {
     /** Multi-currency filter — restrict to one currency so the strip matches a
      *  currency-filtered list. Undefined = all currencies (single-currency world). */
     currencyCode?: string;
-  }): Promise<Record<string, number>> {
+  } & OrderFormFilters): Promise<Record<string, number>> {
     const conditions: Parameters<typeof and>[0][] = [
       sql`(${schema.orders.deletedAt} IS NULL OR ${schema.orders.status} IN ('DELETED', 'CANCELLED'))`,
+      ...this.orderFormFilterConditions(opts),
     ];
     if (opts.currencyCode) conditions.push(eq(schema.orders.currencyCode, opts.currencyCode));
     // Follow-up exclusion: matches orders.list's excludeGraduated=true behavior
@@ -9578,10 +9683,11 @@ export class OrdersService {
     excludeCartGraduated?: boolean;
     /** Multi-currency filter — restrict to one currency. Undefined = all. */
     currencyCode?: string;
-  }): Promise<number> {
+  } & OrderFormFilters): Promise<number> {
     const conditions: Parameters<typeof and>[0][] = [
       sql`(${schema.orders.deletedAt} IS NULL OR ${schema.orders.status} IN ('DELETED', 'CANCELLED'))`,
       inArray(schema.orders.status, ['DELIVERED', 'REMITTED']),
+      ...this.orderFormFilterConditions(opts),
     ];
     if (opts.currencyCode) conditions.push(eq(schema.orders.currencyCode, opts.currencyCode));
     if (opts.excludeFollowUps) {
@@ -15308,4 +15414,22 @@ export class OrdersService {
 
     return { succeeded: items.length };
   }
+}
+
+/** Plain device label from a user agent ("Windows computer", "Android phone (itel S665L)"). */
+export function describeDevice(ua: string | null | undefined): string | null {
+  if (!ua) return null;
+  const android = /Android[^;)]*;\s*(?:[a-z]{2}-[a-z]{2};\s*)?([^;)]+?)(?:\s+Build\/[^;)]*)?[;)]/i.exec(ua);
+  if (/iPhone/i.test(ua)) return 'iPhone';
+  if (/iPad/i.test(ua)) return 'iPad';
+  if (android) {
+    const model = android[1]?.trim();
+    const tablet = !/Mobile/i.test(ua);
+    const base = tablet ? 'Android tablet' : 'Android phone';
+    return model && model !== 'K' && !/^wv$/i.test(model) ? `${base} (${model})` : base;
+  }
+  if (/Windows/i.test(ua)) return 'Windows computer';
+  if (/Macintosh|Mac OS X/i.test(ua)) return 'Mac computer';
+  if (/Linux/i.test(ua)) return 'Linux computer';
+  return 'Unknown device';
 }

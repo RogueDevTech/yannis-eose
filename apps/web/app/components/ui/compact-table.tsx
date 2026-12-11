@@ -39,6 +39,13 @@ import { Pagination } from '~/components/ui/pagination';
 import { Spinner } from '~/components/ui/spinner';
 import { TableLoadingOverlay } from '~/components/ui/table-loading-overlay';
 import { FilterPrefsContext } from '~/hooks/useFilterPreferences';
+import {
+  HIDDEN_COLUMNS_KEY,
+  LEGACY_COLUMNS_KEY,
+  SHOWN_COLUMNS_KEY,
+  resolveVisibleColumnKeys,
+  withColumnVisibility,
+} from '~/components/ui/column-visibility-prefs';
 
 export type CompactTableAlign = 'left' | 'right' | 'center';
 
@@ -521,30 +528,31 @@ export function CompactTable<T>({
     .filter((c) => c.defaultVisible !== false)
     .map((c) => c.key);
 
-  // Read saved column prefs from context
-  const savedColumnStr = columnVisibilityKey
-    ? (colPrefs[columnVisibilityKey]?.['_columns'] ?? null)
-    : null;
+  // Read saved column prefs from context (saved as exceptions to each
+  // column's default, so columns added later show up; see column-visibility-prefs).
   const colSavedRef = useRef(false);
   const [visibleKeys, setVisibleKeysState] = useState<string[]>(() => {
-    if (savedColumnStr) return savedColumnStr.split(',').filter(Boolean);
-    return defaultVisibleKeys;
+    if (!columnVisibilityKey) return defaultVisibleKeys;
+    return resolveVisibleColumnKeys(hideableColumns, colPrefs[columnVisibilityKey]);
   });
 
   // Sync when context hydrates
+  const savedColumnPrefs = columnVisibilityKey ? colPrefs[columnVisibilityKey] : undefined;
+  const savedColumnSig = savedColumnPrefs
+    ? [savedColumnPrefs[LEGACY_COLUMNS_KEY], savedColumnPrefs[HIDDEN_COLUMNS_KEY], savedColumnPrefs[SHOWN_COLUMNS_KEY]].join('|')
+    : '';
   useEffect(() => {
-    if (colSavedRef.current || !columnVisibilityKey) return;
-    const saved = colPrefs[columnVisibilityKey]?.['_columns'];
-    if (saved) setVisibleKeysState(saved.split(',').filter(Boolean));
-  }, [colPrefs, columnVisibilityKey]);
+    if (colSavedRef.current || !columnVisibilityKey || !savedColumnPrefs) return;
+    setVisibleKeysState(resolveVisibleColumnKeys(hideableColumns, savedColumnPrefs));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [savedColumnSig, columnVisibilityKey]);
 
   const handleColumnVisibilityChange = useCallback(
     (nextKeys: string[]) => {
       if (!columnVisibilityKey) return;
       colSavedRef.current = true;
       setVisibleKeysState(nextKeys);
-      const existing = colPrefs[columnVisibilityKey] ?? {};
-      const merged = { ...existing, _columns: nextKeys.join(',') };
+      const merged = withColumnVisibility(colPrefs[columnVisibilityKey], hideableColumns, nextKeys);
       setColPagePrefs(columnVisibilityKey, merged);
       fetch('/api/filter-preferences', {
         method: 'POST',
@@ -553,7 +561,7 @@ export function CompactTable<T>({
         body: JSON.stringify({ intent: 'upsert', pageKey: columnVisibilityKey, filters: merged }),
       }).catch(() => {});
     },
-    [columnVisibilityKey, colPrefs, setColPagePrefs],
+    [columnVisibilityKey, colPrefs, setColPagePrefs, hideableColumns],
   );
 
   const visibleKeySet = hasColumnToggler ? new Set(visibleKeys) : null;

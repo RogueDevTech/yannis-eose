@@ -69,6 +69,8 @@ describe.skipIf(SKIP_IF_NO_DB)('stat strip vs table parity', () => {
   let closer2 = { id: '' };
   let mediaBuyer = { id: '' };
   let productId = '';
+  let otherProductId = '';
+  let campaignId = '';
   let locationId = '';
   /** Independent ground truth: one entry per real sale, any table. */
   const sales: Array<{ table: 'orders' | 'cart_orders' | 'follow_up_orders'; status: string; kind: string }> = [];
@@ -157,6 +159,7 @@ describe.skipIf(SKIP_IF_NO_DB)('stat strip vs table parity', () => {
       await db.insert(schema.userBranches).values({ userId: u.id, branchId: branchA }).onConflictDoNothing();
     }
     productId = (await createTestProduct(db as never)).id;
+    otherProductId = (await createTestProduct(db as never)).id;
     const [provider] = await db
       .insert(schema.logisticsProviders)
       .values({ name: `Parity 3PL ${randomUUID().slice(0, 6)}` } as never)
@@ -170,6 +173,7 @@ describe.skipIf(SKIP_IF_NO_DB)('stat strip vs table parity', () => {
       .insert(schema.campaigns)
       .values({ name: 'Parity campaign', mediaBuyerId: mediaBuyer.id, branchId: branchA } as never)
       .returning({ id: schema.campaigns.id });
+    campaignId = campaign!.id;
 
     const now = new Date();
     let n = 0;
@@ -187,6 +191,9 @@ describe.skipIf(SKIP_IF_NO_DB)('stat strip vs table parity', () => {
       deleted?: boolean;
       countsAsSale?: boolean;
       location?: boolean;
+      product?: string;
+      campaign?: string | null;
+      captureSource?: string | null;
     }) {
       const p = phone();
       const [row] = await db
@@ -208,10 +215,12 @@ describe.skipIf(SKIP_IF_NO_DB)('stat strip vs table parity', () => {
           logisticsLocationId: o.location ? locationId : null,
           deletedAt: o.deleted ? now : null,
           deliveredAt: o.status === 'DELIVERED' || o.status === 'REMITTED' ? now : null,
+          campaignId: o.campaign ?? null,
+          captureSource: o.captureSource ?? null,
           createdAt: now,
         } as never)
         .returning({ id: schema.orders.id });
-      await db.insert(schema.orderItems).values({ id: randomUUID(), orderId: row!.id, productId, quantity: 1, unitPrice: '10000' });
+      await db.insert(schema.orderItems).values({ id: randomUUID(), orderId: row!.id, productId: o.product ?? productId, quantity: 1, unitPrice: '10000' });
       if (o.countsAsSale !== false && !o.deleted) sales.push({ table: 'orders', status: o.status, kind: o.kind });
       return row!.id;
     }
@@ -248,6 +257,8 @@ describe.skipIf(SKIP_IF_NO_DB)('stat strip vs table parity', () => {
           createdAt: now,
         } as never)
         .returning({ id: schema.cartOrders.id });
+      // Like real cart orders: one line, same product as its graduated copy.
+      await db.insert(schema.cartOrderItems).values({ id: randomUUID(), cartOrderId: row!.id, productId, quantity: 1, unitPrice: '10000' } as never);
       if (!opts.deleted) sales.push({ table: 'cart_orders', status, kind: 'cart' });
       return { cartOrderId: row!.id, cartId };
     }
@@ -296,6 +307,11 @@ describe.skipIf(SKIP_IF_NO_DB)('stat strip vs table parity', () => {
     // manual delivered follow-up copies (their own page, a real sale in `orders`)
     await order({ status: 'CS_ASSIGNED', source: 'delivered_follow_up', kind: 'dfu', assigned: closer1.id });
     await order({ status: 'DELIVERED', source: 'delivered_follow_up', kind: 'dfu', assigned: closer1.id, location: true });
+
+    // Marketing Orders filters: a second product's form order on the parity
+    // campaign, and an order from an MB's external form (External Order API).
+    await order({ status: 'CONFIRMED', source: 'edge-form', kind: 'funnel', assigned: closer1.id, product: otherProductId, campaign: campaignId });
+    await order({ status: 'CS_ASSIGNED', source: 'edge-form', kind: 'funnel', assigned: closer2.id, captureSource: 'EXTERNAL_FORM' });
 
     // ── cart pipeline: cart_orders + graduated copies in orders ──────────
     await cartOrder('UNPROCESSED');
@@ -400,13 +416,19 @@ describe.skipIf(SKIP_IF_NO_DB)('stat strip vs table parity', () => {
    */
   async function marketingPage(
     user: { id: string; role: string; permissions?: string[] },
-    opts: { mediaBuyerId?: string; branchId?: string | null } = {},
+    opts: {
+      mediaBuyerId?: string;
+      branchId?: string | null;
+      /** Table filters the strip must follow. */
+      filters?: { productId?: string; campaignId?: string; formType?: 'crm' | 'external' };
+    } = {},
   ) {
     const ctx = ctxFor(user, { branchId: opts.branchId });
     const bundle = (await marketingRouter.createCaller(ctx).ordersPageBundle({
       ...dates(),
       ...(opts.mediaBuyerId ? { mediaBuyerId: opts.mediaBuyerId } : {}),
-    })) as { statusCounts: StatusMap; cartStatusCounts: StatusMap };
+      ...opts.filters,
+    })) as { statusCounts: StatusMap; cartStatusCounts: StatusMap; abandonedCartCount: number | null };
     const listInput = {
       page: 1,
       limit: 50,
@@ -414,12 +436,13 @@ describe.skipIf(SKIP_IF_NO_DB)('stat strip vs table parity', () => {
       orderSource: 'edge-form-and-import',
       ...dates(),
       ...(opts.mediaBuyerId ? { mediaBuyerId: opts.mediaBuyerId } : {}),
+      ...opts.filters,
     };
     const list = (await ordersRouter.createCaller(ctx).list(listInput as never)) as { pagination: { total: number } };
     const cart = bundle.cartStatusCounts ?? {};
     const grandTotal = stripTotal(bundle.statusCounts) + (cart['DELIVERED'] ?? 0) + (cart['REMITTED'] ?? 0);
     if (process.env['PARITY_DEBUG']) console.log('marketing', user.role, JSON.stringify({ sc: bundle.statusCounts, cart, table: list.pagination.total }));
-    return { grandTotal, table: list.pagination.total };
+    return { grandTotal, table: list.pagination.total, abandonedCartCount: bundle.abandonedCartCount };
   }
 
   const MB_PERMS = ['marketing.orders', 'orders.read'];
@@ -434,6 +457,31 @@ describe.skipIf(SKIP_IF_NO_DB)('stat strip vs table parity', () => {
     const { grandTotal, table } = await marketingPage({ id: headOfCs.id, role: 'HEAD_OF_MARKETING', permissions: MB_PERMS });
     expect(table).toBeGreaterThan(0);
     expect(grandTotal).toBe(table);
+  });
+
+  describe('Marketing Orders: the strip follows the Product, Form and Form type filters', () => {
+    const hom = () => ({ id: headOfCs.id, role: 'HEAD_OF_MARKETING', permissions: MB_PERMS });
+    const cases: Array<[string, () => { productId?: string; campaignId?: string; formType?: 'crm' | 'external' }, number]> = [
+      // [label, filters, expected table total]
+      ['Product (main product, incl. cart orders)', () => ({ productId }), -1],
+      ['Product (second product)', () => ({ productId: otherProductId }), 1],
+      ['Form', () => ({ campaignId }), 1],
+      ['Form type: External form', () => ({ formType: 'external' }), 1],
+      ['Form type: CRM form', () => ({ formType: 'crm' }), -1],
+    ];
+    for (const [label, filters, expected] of cases) {
+      it(`${label}: All Statuses (N) equals table total`, async () => {
+        const { grandTotal, table } = await marketingPage(hom(), { filters: filters() });
+        if (expected >= 0) expect(table).toBe(expected);
+        else expect(table).toBeGreaterThan(1);
+        expect(grandTotal).toBe(table);
+      });
+    }
+
+    it('External form: no cart abandonment count (external forms have no carts here)', async () => {
+      const { abandonedCartCount } = await marketingPage(hom(), { filters: { formType: 'external' } });
+      expect(abandonedCartCount).toBeNull();
+    });
   });
 
   it('Marketing Orders, Head of Marketing filtered to one buyer with a branch selected: strip stays on that branch', async () => {
