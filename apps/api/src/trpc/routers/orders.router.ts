@@ -2699,6 +2699,14 @@ export const ordersRouter = router({
    * Role-filtered: Sales closers only see CS-relevant events; Logistics only see logistics events; etc.
    * Requires orders.read or marketing.orders permission.
    */
+  /** Details behind the red "Typed in" tag on Marketing Orders (counts only, no phones). */
+  typedInDetails: authedProcedure
+    .input(z.object({ orderId: z.string().uuid() }))
+    .query(async ({ input, ctx }) => {
+      await getOrdersService().assertOrderInCompanyScope(input.orderId, ctx.effectiveBranchIds);
+      return getOrdersService().getTypedInDetails(input.orderId);
+    }),
+
   getTimeline: authedProcedure
     .input(z.object({ orderId: z.string().uuid() }))
     .query(async ({ input, ctx }) => {
