@@ -33,6 +33,7 @@ import {
 import { NairaPrice } from '~/components/ui/naira-price';
 import { OrderIdBadge } from '~/components/ui/order-id-badge';
 import { OrderSourceTag } from '~/components/ui/order-source-tag';
+import { ExternalFormTag } from '~/components/ui/external-form-tag';
 import { Pagination } from '~/components/ui/pagination';
 import { OrdersChartView } from '~/components/ui/orders-chart-view-lazy';
 import { ExportModal, type ExportModalPicklists } from '~/components/ui/export-modal';
@@ -193,6 +194,19 @@ interface MarketingOrdersPageProps {
   deferredLoading?: boolean;
 }
 
+
+/** Teal external-form icon + info modal for orders sent in by an MB's external form. */
+function renderExternalTag(order: Order, className?: string) {
+  return (
+    <ExternalFormTag
+      captureSource={order.captureSource}
+      orderLabel={<OrderIdBadge id={order.id} orderNumber={order.orderNumber} currencyCode={order.currencyCode} hideCopy />}
+      mediaBuyerName={order.mediaBuyerName}
+      createdAt={order.createdAt}
+      className={className}
+    />
+  );
+}
 
 /** Form type filter: our CRM order form vs an MB's external form (Google Sheet → External Order API). */
 const FORM_TYPE_FILTER_OPTIONS = [
@@ -457,6 +471,7 @@ export function MarketingOrdersPage({
                   <span className="inline-flex shrink-0 items-center rounded-full border border-danger-300 bg-danger-50 px-1.5 py-0.5 text-micro font-semibold uppercase tracking-wide text-danger-600 dark:border-danger-700 dark:bg-danger-900/30 dark:text-danger-400">Test</span>
                 )}
                 <OrderSourceTag orderSource={order.orderSource} />
+                {!showMediaBuyerColumn && renderExternalTag(order)}
               </span>
             ),
       },
@@ -481,13 +496,16 @@ export function MarketingOrdersPage({
           ? () => <TableCellTextPulse className="w-[7rem]" />
           : (order) =>
               order.mediaBuyerId ? (
-                <Link
-                  to={`/hr/users/${order.mediaBuyerId}`}
-                  title={order.mediaBuyerName ?? undefined}
-                  className="block max-w-[8rem] truncate text-app-fg font-semibold hover:underline"
-                >
-                  {order.mediaBuyerName ? firstName(order.mediaBuyerName) : 'View user'}
-                </Link>
+                <span className="flex min-w-0 items-center gap-1.5">
+                  <Link
+                    to={`/hr/users/${order.mediaBuyerId}`}
+                    title={order.mediaBuyerName ?? undefined}
+                    className="block max-w-[8rem] truncate text-app-fg font-semibold hover:underline"
+                  >
+                    {order.mediaBuyerName ? firstName(order.mediaBuyerName) : 'View user'}
+                  </Link>
+                  {renderExternalTag(order)}
+                </span>
               ) : (
                 <span className="text-app-fg-muted">—</span>
               ),
@@ -637,6 +655,7 @@ export function MarketingOrdersPage({
                 <span className="ml-1.5 inline-flex shrink-0 items-center rounded-full border border-amber-300 bg-amber-50 px-1.5 py-0.5 text-micro font-semibold uppercase tracking-wide text-amber-700 dark:border-amber-700 dark:bg-amber-900/30 dark:text-amber-400">Possible dup</span>
               )}
               <OrderSourceTag orderSource={order.orderSource} />
+              {renderExternalTag(order, 'ml-1.5')}
             </span>
             <OrderIdBadge id={order.id} orderNumber={order.orderNumber} currencyCode={order.currencyCode} textClassName="text-sm font-medium text-app-fg" />
           </div>
