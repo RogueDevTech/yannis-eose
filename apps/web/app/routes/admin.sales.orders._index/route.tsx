@@ -178,6 +178,10 @@ export async function loader({ request }: LoaderFunctionArgs) {
     scheduleKind === 'delivery_overdue' ||
     (scheduleKind === 'delivery_on_day' && !!scheduleDate) ||
     (scheduleKind === 'callback_on_day' && !!scheduleDate);
+  // The creation-period bounds are dropped for schedules (above), but an ASSIGNED
+  // range is a deliberate choice: it stacks with the schedule (e.g. assigned this
+  // week AND callback on 12 Dec), as the HoCS ticket asks.
+  const applyDateRange = !hasScheduleListFilter || dateBy === 'assigned';
 
   // Cart-abandonment pseudo-filter — `?fromCart=1` swaps the orders table for
   // the abandoned-cart backlog. The "View cart" quick-detail modal shows full
@@ -227,8 +231,8 @@ export async function loader({ request }: LoaderFunctionArgs) {
     ...(testOrders && { testOrders: true }),
     ...(orderSource && { orderSource }),
     ...(teamIdParam && { teamId: teamIdParam }),
-    ...(!hasScheduleListFilter && apiStartDate && { startDate: apiStartDate }),
-    ...(!hasScheduleListFilter && apiEndDate && { endDate: apiEndDate }),
+    ...(applyDateRange && apiStartDate && { startDate: apiStartDate }),
+    ...(applyDateRange && apiEndDate && { endDate: apiEndDate }),
     ...(dateBy === 'assigned' && { dateField: 'assigned' }),
   };
   if (scheduleKind === 'callback_due') {
@@ -385,8 +389,8 @@ export async function loader({ request }: LoaderFunctionArgs) {
     const bundleInput = encodeURIComponent(
       JSON.stringify({
         countsAssignedCsId: assignedCsId,
-        ...(!hasScheduleListFilter && apiStartDate ? { countsStartDate: apiStartDate } : {}),
-        ...(!hasScheduleListFilter && apiEndDate ? { countsEndDate: apiEndDate } : {}),
+        ...(applyDateRange && apiStartDate ? { countsStartDate: apiStartDate } : {}),
+        ...(applyDateRange && apiEndDate ? { countsEndDate: apiEndDate } : {}),
         ...(dateBy === 'assigned' && { countsDateField: 'assigned' }),
         trendStatus: status,
         heatYearMonth: calendarMonth,
