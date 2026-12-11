@@ -1311,10 +1311,23 @@ export const marketingRouter = router({
         // the table when a currency is selected. Dormant unless the company has
         // a 2nd active currency (the client only sends it once one exists).
         currencyCode: z.string().trim().toUpperCase().max(5).optional(),
+        // Table filters the strip must follow (same meaning as orders.list).
+        productId: z.string().uuid().optional(),
+        campaignId: z.string().uuid().optional(),
+        formType: z.enum(['crm', 'external']).optional(),
       }),
     )
     .query(async ({ input, ctx }) => {
       const { mediaBuyerId, status, startDate, endDate, includeMarketingExportPicklists, currencyCode } = input;
+      // Form / form type / product: the table's filters, applied to every strip
+      // count so the strip matches the table. External forms have no carts or
+      // form entries in our system, so those two tiles are null (shown as "-").
+      const formFilters = {
+        productId: input.productId,
+        campaignId: input.campaignId,
+        formType: input.formType,
+      };
+      const cartEntriesApply = input.formType !== 'external';
       // Multi-country: the top-bar country pick narrows this page (strip,
       // metrics, carts), the same as the table (`orders.list`). "All countries"
       // (no pick) shows every country: a Media Buyer is cross-country by
@@ -1397,6 +1410,7 @@ export const marketingRouter = router({
             excludeFollowUps: true,
             excludeCartGraduated: true,
             currencyCode,
+            ...formFilters,
           },
         ),
         // Cart orders — count from cart_orders table, scoped by marketing branch
@@ -1413,6 +1427,7 @@ export const marketingRouter = router({
           supervisorBuyerIds,
           currencyCode,
           marketingCurrencyScope,
+          formFilters,
         ),
         getMarketingService().getPerformanceMetrics(
           metricsBuyerId,
@@ -1492,25 +1507,33 @@ export const marketingRouter = router({
         // metric (how many people started filling the form but didn't finish).
         // Independent of the cart-orders pull pipeline so the number is always
         // accurate even when the cron pull has a delay.
-        getCartService().countAllCarts({
-          mediaBuyerId: ordersScope.mediaBuyerId,
-          branchId,
-          effectiveBranchIds: ctx.effectiveBranchIds,
-          startDate,
-          endDate,
-          currencyCodes: [viewCountry, currencyCode].filter((c): c is string => !!c),
-        }).catch(() => 0),
+        cartEntriesApply
+          ? getCartService().countAllCarts({
+              mediaBuyerId: ordersScope.mediaBuyerId,
+              branchId,
+              effectiveBranchIds: ctx.effectiveBranchIds,
+              startDate,
+              endDate,
+              currencyCodes: [viewCountry, currencyCode].filter((c): c is string => !!c),
+              campaignId: input.campaignId,
+              productId: input.productId,
+            }).catch(() => 0)
+          : Promise.resolve(null),
         // Every form entry in the period, split by what it became (converted /
         // still open / abandoned). Same scope as countAllCarts above so the
         // breakdown is comparable with the rest of the strip. Display-only.
-        getCartService().getEntryBreakdown({
-          mediaBuyerId: ordersScope.mediaBuyerId,
-          branchId,
-          effectiveBranchIds: ctx.effectiveBranchIds,
-          startDate,
-          endDate,
-          currencyCodes: [viewCountry, currencyCode].filter((c): c is string => !!c),
-        }).catch(() => ({ converted: 0, pending: 0, abandoned: 0, blocked: 0, total: 0 })),
+        cartEntriesApply
+          ? getCartService().getEntryBreakdown({
+              mediaBuyerId: ordersScope.mediaBuyerId,
+              branchId,
+              effectiveBranchIds: ctx.effectiveBranchIds,
+              startDate,
+              endDate,
+              currencyCodes: [viewCountry, currencyCode].filter((c): c is string => !!c),
+              campaignId: input.campaignId,
+              productId: input.productId,
+            }).catch(() => ({ converted: 0, pending: 0, abandoned: 0, blocked: 0, total: 0 }))
+          : Promise.resolve(null),
         // Supplementary counts: offline + duplicate — same scope as statusCounts.
         getOrdersService().getSupplementaryCounts(
           ordersScope.mediaBuyerId,
@@ -1541,6 +1564,7 @@ export const marketingRouter = router({
           excludeFollowUps: true,
           excludeCartGraduated: true,
           currencyCode,
+          ...formFilters,
         }),
         getCartOrdersService().getDeliveredCarryOverCount(
           branchId,
@@ -1554,6 +1578,7 @@ export const marketingRouter = router({
           supervisorBuyerIds,
           currencyCode,
           marketingCurrencyScope,
+          formFilters,
         ),
       ]);
 
