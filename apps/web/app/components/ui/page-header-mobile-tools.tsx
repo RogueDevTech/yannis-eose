@@ -266,7 +266,7 @@ export function PageHeaderMobileTools({
                     (unlike the mobile sheet, which is the only place filters live). */}
                 {sheetContent}
                 {resolvedFilterKey && (
-                  <SaveFilterPrefsButton pageKey={resolvedFilterKey} hasSavedPrefs={hasSavedPrefs} className="w-full" />
+                  <SaveFilterPrefsButton pageKey={resolvedFilterKey} hasSavedPrefs={hasSavedPrefs} filtersChanged={filtersChanged} className="w-full" />
                 )}
               </div>
             </div>
@@ -308,7 +308,7 @@ export function PageHeaderMobileTools({
               sheetContent
             )}
             {resolvedFilterKey && (
-              <SaveFilterPrefsButton pageKey={resolvedFilterKey} hasSavedPrefs={hasSavedPrefs} className="w-full" />
+              <SaveFilterPrefsButton pageKey={resolvedFilterKey} hasSavedPrefs={hasSavedPrefs} filtersChanged={filtersChanged} className="w-full" />
             )}
             {onClearFilters && filtersBadgeCount > 0 ? (
               <Button type="button" variant="secondary" className="w-full" onClick={() => { onClearFilters(); closeSheet(); }}>

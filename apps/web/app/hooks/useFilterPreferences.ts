@@ -1,11 +1,12 @@
 import { createContext, useContext, useCallback, useEffect, useRef, useState } from 'react';
 import { useSearchParams } from '@remix-run/react';
+import { getPresetRange, isDatePreset, matchDatePreset } from '~/lib/date-presets';
 
 /**
  * Filter params worth persisting. Excludes `page` (always reset to 1 on revisit)
  * and transient params like `search` (too volatile to restore).
  */
-const PERSISTABLE_PARAMS = new Set([
+export const PERSISTABLE_PARAMS = new Set([
   'startDate',
   'endDate',
   'period',
@@ -14,6 +15,7 @@ const PERSISTABLE_PARAMS = new Set([
   'csCloserId',
   'productId',
   'campaignId',
+  'formType',
   'fromLocationId',
   'toLocationId',
   'locationId',
@@ -32,7 +34,72 @@ const PERSISTABLE_PARAMS = new Set([
 ]);
 
 const LS_PREFIX = 'yannis:filters:';
+
+/**
+ * The resource route answers 200 with `{ success: false }` when the API write
+ * fails, so a resolved fetch is not proof of a save. Throw unless it says so.
+ */
+export async function assertSaved(res: Response): Promise<void> {
+  const body = (await res.json().catch(() => null)) as { success?: boolean } | null;
+  if (!res.ok || body?.success !== true) throw new Error('Filter preferences were not saved');
+}
 const API_PATH = '/api/filter-preferences';
+
+/** Saved-pref key holding a date preset name ("today", "this_month", ...). */
+const DATE_PRESET_KEY = '_datePreset';
+
+/**
+ * Build the prefs blob to save from the current URL. A date range that matches
+ * a preset is saved as the preset name, not as fixed dates, so a saved "Today"
+ * is still today tomorrow. Other `_` keys (e.g. `_columns`) are kept.
+ */
+export function buildSavedFilters(
+  searchParams: URLSearchParams,
+  existing: Record<string, string> | null | undefined,
+): Record<string, string> {
+  const filters: Record<string, string> = {};
+  for (const key of PERSISTABLE_PARAMS) {
+    const value = searchParams.get(key);
+    if (value) filters[key] = value;
+  }
+  if (filters.period === 'all_time') {
+    delete filters.startDate;
+    delete filters.endDate;
+  } else if (filters.startDate && filters.endDate && !searchParams.get('startTime') && !searchParams.get('endTime')) {
+    const preset = matchDatePreset(filters.startDate, filters.endDate);
+    if (preset) {
+      delete filters.startDate;
+      delete filters.endDate;
+      filters[DATE_PRESET_KEY] = preset;
+    }
+  }
+  if (existing) {
+    for (const [k, v] of Object.entries(existing)) {
+      if (k.startsWith('_') && k !== DATE_PRESET_KEY && v) filters[k] = v;
+    }
+  }
+  return filters;
+}
+
+/** True when the saved blob holds at least one real filter (not just `_columns`). */
+export function hasSavedFilterValues(filters: Record<string, string>): boolean {
+  return Object.keys(filters).some((k) => PERSISTABLE_PARAMS.has(k) || k === DATE_PRESET_KEY);
+}
+
+/** Turn a saved prefs blob into URL params, resolving a date preset to today's dates. */
+export function savedFiltersToUrlParams(entry: Record<string, string>): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const [k, v] of Object.entries(entry)) {
+    if (PERSISTABLE_PARAMS.has(k) && v) out[k] = v;
+  }
+  const preset = entry[DATE_PRESET_KEY];
+  if (isDatePreset(preset)) {
+    const { startDate, endDate } = getPresetRange(preset);
+    out.startDate = startDate;
+    out.endDate = endDate;
+  }
+  return out;
+}
 
 // ── Context ───────────────────────────────────────────────────────────────────
 
@@ -69,10 +136,9 @@ export function resolveFilterHref(href: string, prefs: AllFilterPrefs): string {
   const pageKey = href.replace(/^\//, '').replace(/\//g, '.');
   const saved = prefs[pageKey];
   if (!saved || Object.keys(saved).length === 0) return href;
-  const sp = new URLSearchParams();
-  for (const [k, v] of Object.entries(saved)) {
-    if (v) sp.set(k, v);
-  }
+  const params = savedFiltersToUrlParams(saved);
+  if (Object.keys(params).length === 0) return href;
+  const sp = new URLSearchParams(params);
   return `${href}?${sp.toString()}`;
 }
 
@@ -146,10 +212,8 @@ export function useFilterPreferences(pageKey: string) {
       for (const key of PERSISTABLE_PARAMS) {
         next.delete(key);
       }
-      for (const [key, value] of Object.entries(entry)) {
-        if (PERSISTABLE_PARAMS.has(key) && value) {
-          next.set(key, value);
-        }
+      for (const [key, value] of Object.entries(savedFiltersToUrlParams(entry))) {
+        next.set(key, value);
       }
       next.delete('page');
       return next;
@@ -187,26 +251,8 @@ export function useFilterPreferences(pageKey: string) {
 
   // ── Save current URL filters as defaults ──────────────────────────
   const saveCurrentFilters = useCallback(() => {
-    const filters: Record<string, string> = {};
-    for (const key of PERSISTABLE_PARAMS) {
-      const value = searchParams.get(key);
-      if (value) filters[key] = value;
-    }
-    // Normalize: period=all_time makes startDate/endDate redundant
-    if (filters.period === 'all_time') {
-      delete filters.startDate;
-      delete filters.endDate;
-    }
-    if (Object.keys(filters).length === 0) return;
-
-    // Preserve non-URL prefs (e.g. _columns) so filter saves don't clobber
-    // column visibility preferences stored in the same JSONB blob.
-    const existing = prefs[pageKey];
-    if (existing) {
-      for (const [k, v] of Object.entries(existing)) {
-        if (k.startsWith('_') && v) filters[k] = v;
-      }
-    }
+    const filters = buildSavedFilters(searchParams, prefs[pageKey]);
+    if (!hasSavedFilterValues(filters)) return;
 
     setIsSaving(true);
     fetch(API_PATH, {
@@ -215,6 +261,7 @@ export function useFilterPreferences(pageKey: string) {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ intent: 'upsert', pageKey, filters }),
     })
+      .then(assertSaved)
       .then(() => {
         setHasSavedPrefs(true);
         savedFiltersRef.current = filters;
@@ -233,6 +280,7 @@ export function useFilterPreferences(pageKey: string) {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ intent: 'delete', pageKey }),
     })
+      .then(assertSaved)
       .then(() => {
         setHasSavedPrefs(false);
         savedFiltersRef.current = null;
@@ -246,7 +294,7 @@ export function useFilterPreferences(pageKey: string) {
   // Check if current URL filters differ from saved
   const hasChanges = (() => {
     if (!hasSavedPrefs || !savedFiltersRef.current) return false;
-    const saved = savedFiltersRef.current;
+    const saved = savedFiltersToUrlParams(savedFiltersRef.current);
     const current: Record<string, string> = {};
     for (const key of PERSISTABLE_PARAMS) {
       const value = searchParams.get(key);

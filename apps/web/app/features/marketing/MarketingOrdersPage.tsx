@@ -2,7 +2,7 @@ import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { Link, useFetcher, useSearchParams } from '@remix-run/react';
 import { useLoaderRefetchBusy } from '~/hooks/use-loader-refetch-busy';
 import { confirmationRateColorClass, deliveryRateColorClass, cpaColorClass } from '~/lib/rate-color';
-import { clipName } from '~/lib/clip-name';
+import { clipName, firstName } from '~/lib/clip-name';
 import { carryOverTileLabel } from './carry-over-label';
 import { Button } from '~/components/ui/button';
 import { Modal } from '~/components/ui/modal';
@@ -194,6 +194,13 @@ interface MarketingOrdersPageProps {
 }
 
 
+/** Form type filter: our CRM order form vs an MB's external form (Google Sheet → External Order API). */
+const FORM_TYPE_FILTER_OPTIONS = [
+  { value: 'ALL', label: 'All form types' },
+  { value: 'crm', label: 'CRM form' },
+  { value: 'external', label: 'External form' },
+];
+
 export function MarketingOrdersPage({
   orders,
   total,
@@ -255,12 +262,13 @@ export function MarketingOrdersPage({
   // and only commit (one navigation) when the user presses Apply in the sheet /
   // desktop Filters modal. Status stays immediate (below): its dropdown maps to
   // several params and its values are also driven by stat-strip tile clicks.
-  const df = useDraftFilters(['mediaBuyerId', 'productId', 'campaignId', 'currency', 'sortBy', 'sortOrder'], {
+  const df = useDraftFilters(['mediaBuyerId', 'productId', 'campaignId', 'formType', 'currency', 'sortBy', 'sortOrder'], {
     beforeApply: primeSamePathRefetch,
   });
   const draftMediaBuyerId = df.get('mediaBuyerId') || 'ALL';
   const draftProductId = df.get('productId') || 'ALL';
   const draftCampaignId = df.get('campaignId') || 'ALL';
+  const draftFormType = df.get('formType') || 'ALL';
   // Multi-currency filter — dormant (null) until the company adds a 2nd currency.
   const currencyFilterOptions = useCurrencyFilterOptions();
   const draftCurrency = df.get('currency') || 'ALL';
@@ -412,6 +420,7 @@ export function MarketingOrdersPage({
     if (showMediaBuyerColumn && mb !== 'ALL') n += 1;
     if ((searchParams.get('productId') || '').length > 0) n += 1;
     if ((searchParams.get('campaignId') || '').length > 0) n += 1;
+    if ((searchParams.get('formType') || '').length > 0) n += 1;
     if ((searchParams.get('orderSource') || '').length > 0) n += 1;
     if ((searchParams.get('currency') || '').length > 0) n += 1;
     return n;
@@ -439,11 +448,11 @@ export function MarketingOrdersPage({
         key: 'customer',
         header: 'Customer',
         render: showSkeletonRows
-          ? () => <TableCellTextPulse className="w-[9rem] max-w-[min(14rem,100%)]" />
+          ? () => <TableCellTextPulse className="w-[9rem] max-w-[min(10rem,100%)]" />
           : (order) => (
               // One line: the name ellipses, tags stay visible beside it.
-              <span className="flex min-w-0 max-w-[14rem] items-center gap-1.5" title={order.customerName ?? undefined}>
-                <span className="min-w-0 truncate font-medium text-app-fg">{clipName(order.customerName)}</span>
+              <span className="flex min-w-0 max-w-[12rem] items-center gap-1.5" title={order.customerName ?? undefined}>
+                <span className="min-w-0 truncate font-medium text-app-fg">{clipName(order.customerName, 15)}</span>
                 {/\btest\b/i.test(order.customerName?.trim() ?? '') && (
                   <span className="inline-flex shrink-0 items-center rounded-full border border-danger-300 bg-danger-50 px-1.5 py-0.5 text-micro font-semibold uppercase tracking-wide text-danger-600 dark:border-danger-700 dark:bg-danger-900/30 dark:text-danger-400">Test</span>
                 )}
@@ -458,7 +467,7 @@ export function MarketingOrdersPage({
           ? () => <TableCellTextPulse className="w-[7rem]" />
           : (order) =>
               order.customerPhoneDisplay ? (
-                <span className="whitespace-nowrap font-mono text-app-fg">{order.customerPhoneDisplay}</span>
+                <span className="whitespace-nowrap font-mono text-app-fg">{order.customerPhoneDisplay.replace(/\s+/g, '')}</span>
               ) : (
                 <span className="text-app-fg-muted">—</span>
               ),
@@ -475,9 +484,9 @@ export function MarketingOrdersPage({
                 <Link
                   to={`/hr/users/${order.mediaBuyerId}`}
                   title={order.mediaBuyerName ?? undefined}
-                  className="block max-w-[12rem] truncate text-app-fg font-semibold hover:underline"
+                  className="block max-w-[8rem] truncate text-app-fg font-semibold hover:underline"
                 >
-                  {order.mediaBuyerName ?? 'View user'}
+                  {order.mediaBuyerName ? firstName(order.mediaBuyerName) : 'View user'}
                 </Link>
               ) : (
                 <span className="text-app-fg-muted">—</span>
@@ -617,7 +626,7 @@ export function MarketingOrdersPage({
         <>
           <div className="flex items-center justify-between gap-2">
             <span className="min-w-0 truncate text-sm font-medium text-app-fg" title={order.customerName ?? undefined}>
-              {clipName(order.customerName)}
+              {clipName(order.customerName, 15)}
               {/\btest\b/i.test(order.customerName?.trim() ?? '') && (
                 <span className="ml-1.5 inline-flex shrink-0 items-center rounded-full border border-danger-300 bg-danger-50 px-1.5 py-0.5 text-micro font-semibold uppercase tracking-wide text-danger-600 dark:border-danger-700 dark:bg-danger-900/30 dark:text-danger-400">Test</span>
               )}
@@ -652,7 +661,7 @@ export function MarketingOrdersPage({
             </span>
           </div>
           {order.customerPhoneDisplay && (
-            <p className="font-mono text-xs text-app-fg-muted">{order.customerPhoneDisplay}</p>
+            <p className="font-mono text-xs text-app-fg-muted">{order.customerPhoneDisplay.replace(/\s+/g, '')}</p>
           )}
           {order.lastCsComment && (
             <MobileCommentPreview comment={order.lastCsComment.comment} />
@@ -811,6 +820,17 @@ export function MarketingOrdersPage({
                     />
                   </FilterField>
                 ) : null}
+                <FilterField onClear={draftFormType !== 'ALL' ? () => df.set('formType', null) : undefined}>
+                  <SearchableSelect
+                    id="marketing-orders-filter-form-type-sheet"
+                    value={draftFormType}
+                    onChange={(v) => df.set('formType', v && v !== 'ALL' ? v : null)}
+                    options={FORM_TYPE_FILTER_OPTIONS}
+                    triggerClassName="!bg-transparent !border-transparent !text-center" inlineChevron
+                    wrapperClassName="w-full"
+                    placeholder="All form types"
+                  />
+                </FilterField>
               </>
             }
             sheet={({ closeSheet }) => (
@@ -1186,6 +1206,15 @@ export function MarketingOrdersPage({
                           searchPlaceholder="Search forms…"
                         />
                       ) : null}
+                      <InlineFilter
+                        type="select"
+                        value={draftFormType}
+                        defaultValue="ALL"
+                        onChange={(v) => df.set('formType', v && v !== 'ALL' ? v : null)}
+                        onClear={() => df.set('formType', null)}
+                        options={FORM_TYPE_FILTER_OPTIONS}
+                        width="sort"
+                      />
                       <InlineFilter
                         type="select"
                         value={draftSortValue}
