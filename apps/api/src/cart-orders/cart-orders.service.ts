@@ -1,6 +1,6 @@
 import { Injectable, Inject, Logger } from '@nestjs/common';
 import { TRPCError } from '@trpc/server';
-import { and, count, desc, eq, gte, ilike, inArray, isNull, lt, lte, ne, notInArray, or, sql, asc, exists } from 'drizzle-orm';
+import { and, count, desc, eq, gte, ilike, inArray, isNull, lt, lte, ne, notInArray, or, sql, asc, exists, type SQL } from 'drizzle-orm';
 import { offerLabelMatches } from '../common/db/offer-label-match';
 import type { PostgresJsDatabase } from 'drizzle-orm/postgres-js';
 import { db as schema, SYSTEM_ACTOR_ID, formatOrderCustomerPhoneDisplay, formatOrderNumber, type OrderStatus, type DuplicateRules } from '@yannis/shared';
@@ -65,6 +65,13 @@ function cartRealOrderReasonText(m: CartRealOrderMatch, label: string): string {
 
 /** Re-exported: older importers. */
 export { GRADUATION_STOCK_RETRY_FROM };
+
+/** Marketing Orders table filters, applied to cart orders by `getStatusCounts` / `getDeliveredCarryOverCount`. */
+export type CartOrderFormFilters = {
+  campaignId?: string;
+  formType?: 'crm' | 'external';
+  productId?: string;
+};
 
 @Injectable()
 export class CartOrdersService {
@@ -697,6 +704,36 @@ export class CartOrdersService {
 
   // ── Status Counts ────────────────────────────────────────────────────
 
+  /**
+   * Marketing Orders filters applied to cart orders. Form = the cart order's
+   * campaign; product = any line with that product. Form type: cart orders from
+   * an external form carry no marker (no campaign, no capture_source on the
+   * cart_orders view), so "External form" counts no cart orders and "CRM form"
+   * keeps them all.
+   */
+  private cartOrderFormFilterConditions(f?: CartOrderFormFilters): SQL[] {
+    if (!f) return [];
+    const conditions: SQL[] = [];
+    if (f.formType === 'external') conditions.push(sql`false`);
+    if (f.campaignId) conditions.push(eq(schema.cartOrders.campaignId, f.campaignId));
+    if (f.productId) {
+      conditions.push(
+        exists(
+          this.db
+            .select({ one: sql`1` })
+            .from(schema.cartOrderItems)
+            .where(
+              and(
+                eq(schema.cartOrderItems.cartOrderId, schema.cartOrders.id),
+                eq(schema.cartOrderItems.productId, f.productId),
+              ),
+            ),
+        ),
+      );
+    }
+    return conditions;
+  }
+
   async getStatusCounts(
     branchId?: string | null,
     assignedCsId?: string | null,
@@ -713,8 +750,11 @@ export class CartOrdersService {
     /** Multi-country data-scope (`ctx.effectiveCurrencyCodes`). Stacks on branch
      *  scope. `null`/undefined = no country filter. See `countryScopeCondition`. */
     effectiveCurrencyCodes?: string[] | null,
+    /** Marketing Orders table filters (form, form type, product), so the strip follows the table. */
+    formFilters?: CartOrderFormFilters,
   ) {
-    const conditions: Parameters<typeof and>[0][] = [isNull(schema.cartOrders.deletedAt)];
+    const formConds = this.cartOrderFormFilterConditions(formFilters);
+    const conditions: Parameters<typeof and>[0][] = [isNull(schema.cartOrders.deletedAt), ...formConds];
     if (currencyCode) conditions.push(eq(schema.cartOrders.currencyCode, currencyCode));
     const cCond = countryScopeCondition(schema.cartOrders.currencyCode, effectiveCurrencyCodes);
     if (cCond) conditions.push(cCond);
@@ -751,7 +791,7 @@ export class CartOrdersService {
     for (const row of rows) counts[row.status] = row.count;
 
     // Deleted count (separate query, soft-deleted orders excluded from main)
-    const deletedConditions: Parameters<typeof and>[0][] = [sql`${schema.cartOrders.deletedAt} IS NOT NULL`];
+    const deletedConditions: Parameters<typeof and>[0][] = [sql`${schema.cartOrders.deletedAt} IS NOT NULL`, ...formConds];
     if (currencyCode) deletedConditions.push(eq(schema.cartOrders.currencyCode, currencyCode));
     if (cCond) deletedConditions.push(cCond);
     {
@@ -803,10 +843,13 @@ export class CartOrdersService {
     /** Multi-country data-scope (`ctx.effectiveCurrencyCodes`). Stacks on branch
      *  scope. `null`/undefined = no country filter. See `countryScopeCondition`. */
     effectiveCurrencyCodes?: string[] | null,
+    /** Marketing Orders table filters (form, form type, product). */
+    formFilters?: CartOrderFormFilters,
   ): Promise<number> {
     const conditions: Parameters<typeof and>[0][] = [
       isNull(schema.cartOrders.deletedAt),
       inArray(schema.cartOrders.status, ['DELIVERED', 'REMITTED']),
+      ...this.cartOrderFormFilterConditions(formFilters),
     ];
     if (currencyCode) conditions.push(eq(schema.cartOrders.currencyCode, currencyCode));
     {

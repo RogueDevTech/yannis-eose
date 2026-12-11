@@ -302,6 +302,15 @@ function cartOrderStageLabel(status: string): string {
 }
 
 /** Options for OrdersService.getStatusCounts. Every field is optional; omitted = no filter. */
+/** Form / form type / product / offer filters shared by orders.list and the Marketing Orders strip. */
+export type OrderFormFilters = {
+  campaignId?: string;
+  /** `external` = capture_source EXTERNAL_FORM; `crm` = every other order. */
+  formType?: 'crm' | 'external';
+  productId?: string;
+  offerLabel?: string;
+};
+
 export interface OrderStatusCountsOptions {
   mediaBuyerId?: string;
   startDate?: string;
@@ -6687,32 +6696,9 @@ export class OrdersService {
     if (listOpts?.teamMemberIds && listOpts.teamMemberIds.length > 0) {
       conditions.push(inArray(schema.orders.assignedCsId, listOpts.teamMemberIds));
     }
-    if (input.campaignId) {
-      conditions.push(eq(schema.orders.campaignId, input.campaignId));
-    }
-    if (input.formType === 'external') {
-      conditions.push(eq(schema.orders.captureSource, EXTERNAL_FORM_CAPTURE_SOURCE));
-    } else if (input.formType === 'crm') {
-      conditions.push(sql`${schema.orders.captureSource} IS DISTINCT FROM ${EXTERNAL_FORM_CAPTURE_SOURCE}`);
-    }
-    if (input.productId || input.offerLabel) {
-      // Both filters must hold on the SAME line, so "Product X, offer Buy 2"
-      // never matches an order with X on one line and "Buy 2" of Y on another.
-      conditions.push(
-        exists(
-          this.db
-            .select({ one: sql`1` })
-            .from(schema.orderItems)
-            .where(
-              and(
-                eq(schema.orderItems.orderId, schema.orders.id),
-                input.productId ? eq(schema.orderItems.productId, input.productId) : undefined,
-                input.offerLabel ? offerLabelMatches(schema.orderItems.offerLabel, input.offerLabel) : undefined,
-              ),
-            ),
-        ),
-      );
-    }
+    // Form / form type / product / offer: one builder shared with the
+    // Marketing Orders stat strip so the strip always matches this table.
+    conditions.push(...this.orderFormFilterConditions(input));
     if (input.riderId) {
       conditions.push(eq(schema.orders.riderId, input.riderId));
     }
@@ -9548,6 +9534,43 @@ export class OrdersService {
   }
 
   /**
+   * Form (campaign), form type, product and offer filters on `orders`. Shared
+   * by `list` and the Marketing Orders strip counts
+   * (`getStatusCountsByOrderSource`, `getDeliveredCarryOverCount`) so a filter
+   * on the table always narrows the strip the same way.
+   */
+  orderFormFilterConditions(f: OrderFormFilters): SQL[] {
+    const conditions: SQL[] = [];
+    if (f.campaignId) {
+      conditions.push(eq(schema.orders.campaignId, f.campaignId));
+    }
+    if (f.formType === 'external') {
+      conditions.push(eq(schema.orders.captureSource, EXTERNAL_FORM_CAPTURE_SOURCE));
+    } else if (f.formType === 'crm') {
+      conditions.push(sql`${schema.orders.captureSource} IS DISTINCT FROM ${EXTERNAL_FORM_CAPTURE_SOURCE}`);
+    }
+    if (f.productId || f.offerLabel) {
+      // Both filters must hold on the SAME line, so "Product X, offer Buy 2"
+      // never matches an order with X on one line and "Buy 2" of Y on another.
+      conditions.push(
+        exists(
+          this.db
+            .select({ one: sql`1` })
+            .from(schema.orderItems)
+            .where(
+              and(
+                eq(schema.orderItems.orderId, schema.orders.id),
+                f.productId ? eq(schema.orderItems.productId, f.productId) : undefined,
+                f.offerLabel ? offerLabelMatches(schema.orderItems.offerLabel, f.offerLabel) : undefined,
+              ),
+            ),
+        ),
+      );
+    }
+    return conditions;
+  }
+
+  /**
    * Get order counts by status — for dashboard stats.
    * Status counts using the SAME orderSource filter as orders.list.
    * Ensures the stat strip always matches the table.
@@ -9572,9 +9595,10 @@ export class OrdersService {
     /** Multi-currency filter — restrict to one currency so the strip matches a
      *  currency-filtered list. Undefined = all currencies (single-currency world). */
     currencyCode?: string;
-  }): Promise<Record<string, number>> {
+  } & OrderFormFilters): Promise<Record<string, number>> {
     const conditions: Parameters<typeof and>[0][] = [
       sql`(${schema.orders.deletedAt} IS NULL OR ${schema.orders.status} IN ('DELETED', 'CANCELLED'))`,
+      ...this.orderFormFilterConditions(opts),
     ];
     if (opts.currencyCode) conditions.push(eq(schema.orders.currencyCode, opts.currencyCode));
     // Follow-up exclusion: matches orders.list's excludeGraduated=true behavior
@@ -9659,10 +9683,11 @@ export class OrdersService {
     excludeCartGraduated?: boolean;
     /** Multi-currency filter — restrict to one currency. Undefined = all. */
     currencyCode?: string;
-  }): Promise<number> {
+  } & OrderFormFilters): Promise<number> {
     const conditions: Parameters<typeof and>[0][] = [
       sql`(${schema.orders.deletedAt} IS NULL OR ${schema.orders.status} IN ('DELETED', 'CANCELLED'))`,
       inArray(schema.orders.status, ['DELIVERED', 'REMITTED']),
+      ...this.orderFormFilterConditions(opts),
     ];
     if (opts.currencyCode) conditions.push(eq(schema.orders.currencyCode, opts.currencyCode));
     if (opts.excludeFollowUps) {

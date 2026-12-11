@@ -194,8 +194,18 @@ export async function loader({ request }: LoaderFunctionArgs) {
     startDate?: string;
     endDate?: string;
     currencyCode?: string;
+    productId?: string;
+    campaignId?: string;
+    formType?: 'crm' | 'external';
     includeMarketingExportPicklists: boolean;
   } = { includeMarketingExportPicklists: loadMarketingExportPicklists };
+  // The strip follows the table's Product / Form / Form type filters.
+  const stripTableFilters = {
+    ...(productIdParam && { productId: productIdParam }),
+    ...(campaignIdParam && { campaignId: campaignIdParam }),
+    ...(formTypeParam && { formType: formTypeParam }),
+  };
+  Object.assign(bundleInput, stripTableFilters);
   if (teamBundleMedioBuyerId) bundleInput.mediaBuyerId = teamBundleMedioBuyerId;
   if (status) bundleInput.status = status;
   if (apiStartDate) bundleInput.startDate = apiStartDate;
@@ -214,6 +224,7 @@ export async function loader({ request }: LoaderFunctionArgs) {
         ...(status ? { status } : {}),
         ...(apiStartDate ? { startDate: apiStartDate } : {}),
         ...(apiEndDate ? { endDate: apiEndDate } : {}),
+        ...stripTableFilters,
       }
     : null;
   const personalBundleInputStr = personalBundleInput
@@ -371,8 +382,8 @@ export async function loader({ request }: LoaderFunctionArgs) {
                 mediaBuyersForFilter: Array<{ id: string; name: string }>;
                 productsForFilter: Array<{ id: string; name: string }>;
                 campaignsForFilter: Array<{ id: string; name: string }>;
-                abandonedCartCount: number;
-                formEntryBreakdown?: { converted: number; pending: number; abandoned: number; blocked: number; total: number };
+                abandonedCartCount: number | null;
+                formEntryBreakdown?: { converted: number; pending: number; abandoned: number; blocked: number; total: number } | null;
                 offlineCount: number;
                 duplicateCount: number;
                 cartStatusCounts?: Record<string, number>;
@@ -415,8 +426,12 @@ export async function loader({ request }: LoaderFunctionArgs) {
         mediaBuyersForFilter,
         productsForFilter,
         campaignsForFilter,
-        abandonedCartCount: data?.abandonedCartCount ?? 0,
-        formEntryBreakdown: data?.formEntryBreakdown ?? { converted: 0, pending: 0, abandoned: 0, blocked: 0, total: 0 },
+        // null = tile not applicable to the filter (shown as "-"); keep it null.
+        abandonedCartCount: data?.abandonedCartCount === null ? null : data?.abandonedCartCount ?? 0,
+        formEntryBreakdown:
+          data?.formEntryBreakdown === null
+            ? null
+            : data?.formEntryBreakdown ?? { converted: 0, pending: 0, abandoned: 0, blocked: 0, total: 0 },
         offlineCount: data?.offlineCount ?? 0,
         duplicateCount: data?.duplicateCount ?? 0,
         cartStatusCounts: data?.cartStatusCounts ?? {},
@@ -472,7 +487,9 @@ export async function loader({ request }: LoaderFunctionArgs) {
                     mediaBuyersForFilter: Array<{ id: string; name: string }>;
                     productsForFilter: Array<{ id: string; name: string }>;
                     campaignsForFilter: Array<{ id: string; name: string }>;
-                    abandonedCartCount: number;
+                    abandonedCartCount: number | null;
+                    formEntryBreakdown?: { converted: number; pending: number; abandoned: number; blocked: number; total: number } | null;
+                    deliveredThisMonth?: number;
                     offlineCount: number;
                     duplicateCount: number;
                     cartStatusCounts?: Record<string, number>;
@@ -491,7 +508,12 @@ export async function loader({ request }: LoaderFunctionArgs) {
             mediaBuyersForFilter: [],
             productsForFilter: [],
             campaignsForFilter: [],
-            abandonedCartCount: data?.abandonedCartCount ?? 0,
+            abandonedCartCount: data?.abandonedCartCount === null ? null : data?.abandonedCartCount ?? 0,
+            formEntryBreakdown:
+              data?.formEntryBreakdown === null
+                ? null
+                : data?.formEntryBreakdown ?? { converted: 0, pending: 0, abandoned: 0, blocked: 0, total: 0 },
+            deliveredThisMonth: data?.deliveredThisMonth ?? 0,
             offlineCount: data?.offlineCount ?? 0,
             duplicateCount: data?.duplicateCount ?? 0,
             cartStatusCounts: data?.cartStatusCounts ?? {},

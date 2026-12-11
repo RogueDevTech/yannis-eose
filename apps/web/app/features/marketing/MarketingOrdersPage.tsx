@@ -125,8 +125,9 @@ export type MarketingOrdersSecondaryPayload = {
   /** Always populated — Form (campaign) filter so a Media Buyer can isolate a single funnel. */
   campaignsForFilter: Array<{ id: string; name: string }>;
   /** Open (un-recovered) abandoned-cart count, scoped to the viewer's media buyer / branch. */
-  abandonedCartCount: number;
-  formEntryBreakdown?: { converted: number; pending: number; abandoned: number; blocked: number; total: number };
+  /** null = not applicable to the current filter (External form: no carts in our system). */
+  abandonedCartCount: number | null;
+  formEntryBreakdown?: { converted: number; pending: number; abandoned: number; blocked: number; total: number } | null;
   offlineCount: number;
   duplicateCount: number;
   /** Status counts for cart-graduated orders (orderSource='online') — separate strip. */
@@ -1097,9 +1098,9 @@ export function MarketingOrdersPage({
                     })(),
                     {
                       label: 'Cart Abandonment',
-                      value: activeSecondary.abandonedCartCount,
+                      value: activeSecondary.abandonedCartCount ?? '–',
                       valueClassName:
-                        activeSecondary.abandonedCartCount > 0
+                        (activeSecondary.abandonedCartCount ?? 0) > 0
                           ? 'text-amber-600 dark:text-amber-400'
                           : 'text-app-fg',
                       title: 'Abandoned marketing forms',
@@ -1127,7 +1128,10 @@ export function MarketingOrdersPage({
                           </button>
                         </span>
                       ),
-                      value: activeSecondary.formEntryBreakdown?.total ?? 0,
+                      value:
+                        activeSecondary.formEntryBreakdown === null
+                          ? '–'
+                          : activeSecondary.formEntryBreakdown?.total ?? 0,
                       valueClassName: 'text-app-fg',
                       title: 'Everyone who started the form in this period',
                     },

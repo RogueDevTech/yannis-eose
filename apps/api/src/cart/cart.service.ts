@@ -1314,6 +1314,10 @@ export class CartService {
       endDate?: string | null;
       /** Country filter(s) (currency codes); every code must match. Empty/absent = all countries. */
       currencyCodes?: string[] | null;
+      /** Marketing Orders Form filter: only this campaign's carts. */
+      campaignId?: string | null;
+      /** Marketing Orders Product filter: only carts for this product. */
+      productId?: string | null;
     } = {},
   ): Promise<{ converted: number; pending: number; abandoned: number; blocked: number; total: number }> {
     const conditions: SQL[] = [];
@@ -1336,6 +1340,7 @@ export class CartService {
       conditions.push(lte(schema.cartAbandonments.updatedAt, nigeriaDayEnd(opts.endDate)));
     }
     conditions.push(...this.cartCountryConditions(opts.currencyCodes));
+    conditions.push(...this.cartFormFilterConditions(opts));
     const rows = await this.db
       .select({ status: schema.cartAbandonments.status, count: count() })
       .from(schema.cartAbandonments)
@@ -1366,6 +1371,8 @@ export class CartService {
     if (opts.endDate) {
       cfaConditions.push(lte(schema.crossFunnelAttempts.attemptedAt, nigeriaDayEnd(opts.endDate)));
     }
+    if (opts.campaignId) cfaConditions.push(eq(schema.crossFunnelAttempts.campaignId, opts.campaignId));
+    if (opts.productId) cfaConditions.push(eq(schema.crossFunnelAttempts.productId, opts.productId));
     // Blocked attempts have no currency: place them by their form's country.
     for (const code of normalizeCountryCodes(opts.currencyCodes)) {
       cfaConditions.push(
@@ -1393,6 +1400,14 @@ export class CartService {
     };
   }
 
+  /** Marketing Orders Form / Product filters on cart_abandonments. */
+  private cartFormFilterConditions(opts: { campaignId?: string | null; productId?: string | null }): SQL[] {
+    const conditions: SQL[] = [];
+    if (opts.campaignId) conditions.push(eq(schema.cartAbandonments.campaignId, opts.campaignId));
+    if (opts.productId) conditions.push(eq(schema.cartAbandonments.productId, opts.productId));
+    return conditions;
+  }
+
   /**
    * Country filter for cart_abandonments (joined to campaigns). A cart's country
    * is the currency the customer picked; a phone-only save made before any
@@ -1414,6 +1429,10 @@ export class CartService {
       endDate?: string | null;
       /** Country filter(s) (currency codes); every code must match. Empty/absent = all countries. */
       currencyCodes?: string[] | null;
+      /** Marketing Orders Form filter: only this campaign's carts. */
+      campaignId?: string | null;
+      /** Marketing Orders Product filter: only carts for this product. */
+      productId?: string | null;
     } = {},
   ): Promise<number> {
     const conditions: SQL[] = [
@@ -1438,6 +1457,7 @@ export class CartService {
       conditions.push(lte(schema.cartAbandonments.updatedAt, nigeriaDayEnd(opts.endDate)));
     }
     conditions.push(...this.cartCountryConditions(opts.currencyCodes));
+    conditions.push(...this.cartFormFilterConditions(opts));
     const res = await this.db
       .select({ count: count() })
       .from(schema.cartAbandonments)
