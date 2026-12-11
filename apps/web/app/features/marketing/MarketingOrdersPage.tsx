@@ -34,6 +34,7 @@ import { NairaPrice } from '~/components/ui/naira-price';
 import { OrderIdBadge } from '~/components/ui/order-id-badge';
 import { OrderSourceTag } from '~/components/ui/order-source-tag';
 import { ExternalFormTag } from '~/components/ui/external-form-tag';
+import { TypedInTag } from '~/components/ui/typed-in-tag';
 import { Pagination } from '~/components/ui/pagination';
 import { OrdersChartView } from '~/components/ui/orders-chart-view-lazy';
 import { ExportModal, type ExportModalPicklists } from '~/components/ui/export-modal';
@@ -203,6 +204,18 @@ function renderExternalTag(order: Order, className?: string) {
       orderLabel={<OrderIdBadge id={order.id} orderNumber={order.orderNumber} currencyCode={order.currencyCode} hideCopy />}
       mediaBuyerName={order.mediaBuyerName}
       createdAt={order.createdAt}
+      className={className}
+    />
+  );
+}
+
+/** Red "Typed in" icon + info modal for orders submitted from a device that ordered for many customers. */
+function renderTypedInTag(order: Order, className?: string) {
+  return (
+    <TypedInTag
+      orderId={order.id}
+      typedInCustomers={order.typedInCustomers}
+      orderLabel={<OrderIdBadge id={order.id} orderNumber={order.orderNumber} currencyCode={order.currencyCode} hideCopy />}
       className={className}
     />
   );
@@ -472,6 +485,7 @@ export function MarketingOrdersPage({
                 )}
                 <OrderSourceTag orderSource={order.orderSource} />
                 {!showMediaBuyerColumn && renderExternalTag(order)}
+                {!showMediaBuyerColumn && renderTypedInTag(order)}
               </span>
             ),
       },
@@ -505,6 +519,7 @@ export function MarketingOrdersPage({
                     {order.mediaBuyerName ? firstName(order.mediaBuyerName) : 'View user'}
                   </Link>
                   {renderExternalTag(order)}
+                  {renderTypedInTag(order)}
                 </span>
               ) : (
                 <span className="text-app-fg-muted">—</span>
@@ -656,6 +671,7 @@ export function MarketingOrdersPage({
               )}
               <OrderSourceTag orderSource={order.orderSource} />
               {renderExternalTag(order, 'ml-1.5')}
+              {renderTypedInTag(order, 'ml-1.5')}
             </span>
             <OrderIdBadge id={order.id} orderNumber={order.orderNumber} currencyCode={order.currencyCode} textClassName="text-sm font-medium text-app-fg" />
           </div>

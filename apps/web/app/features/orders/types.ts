@@ -65,6 +65,8 @@ export interface Order {
   orderSource?: string | null;
   /** Internal capture marker: 'EXTERNAL_FORM' = sent in by an MB's external form (shown as a tag on Marketing Orders). */
   captureSource?: string | null;
+  /** Different customers who ordered from this order's browser (30 days either side); 3+ = "Typed in" tag. */
+  typedInCustomers?: number | null;
   /** Marketing branch (campaign attribution). */
   branchId?: string | null;
 }
