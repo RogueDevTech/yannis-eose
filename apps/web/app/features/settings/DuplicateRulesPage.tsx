@@ -79,7 +79,7 @@ const SECTIONS: Section[] = [
     rules: [
       {
         key: 'cleanupCron',
-        title: 'Duplicate cleanup (every 2 hours)',
+        title: 'Duplicate cleanup (every hour)',
         description: 'Early-stage duplicates are deleted, confirmed ones are flagged.',
         modes: [
           { value: 'DELETE', label: 'Delete early-stage, flag the rest' },
@@ -263,8 +263,8 @@ export function DuplicateRulesPage({ data }: { data: DuplicateRulesData }) {
 
       {draft.intakeBlock.mode !== 'BLOCK' && draft.cleanupCron.mode === 'DELETE' && (
         <p className="mb-4 rounded-md bg-warning-50 px-3 py-2 text-xs text-warning-700 dark:bg-warning-900/20 dark:text-warning-300">
-          Repeat orders now become orders, but Duplicate cleanup is still set to delete. It will delete the early-stage
-          ones within 2 hours. Set Duplicate cleanup to Flag only to keep them.
+          Repeat orders become orders and are flagged. Duplicate cleanup then deletes the early-stage ones within the
+          hour. Set Duplicate cleanup to Flag only to keep them.
         </p>
       )}
 
