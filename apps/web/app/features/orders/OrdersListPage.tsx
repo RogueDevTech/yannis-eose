@@ -29,6 +29,7 @@ import { Pagination } from '~/components/ui/pagination';
 import { NairaPrice } from '~/components/ui/naira-price';
 import { OrderIdBadge } from '~/components/ui/order-id-badge';
 import { OrderSourceTag } from '~/components/ui/order-source-tag';
+import { OrderTagDots, type OrderTagDot } from '~/components/ui/order-tag-dots';
 import { Textarea } from '~/components/ui/textarea';
 import { CreateOfflineOrderModal } from '~/features/orders/CreateOfflineOrderModal';
 import { CreateDeliveredFollowUpModal } from '~/features/orders/CreateDeliveredFollowUpModal';
@@ -63,6 +64,19 @@ import { CsCommentIcon, MobileCommentPreview } from '~/components/ui/cs-comment-
 import { BulkProgressModal, BULK_PROGRESS_IDLE, type BulkProgressState } from '~/components/ui/bulk-progress-modal';
 
 /** Deferred loader bundle for `/admin/sales/orders` (counts, chart series, heat, picklists). */
+const FOLLOW_UP_TAG: OrderTagDot = {
+  label: 'Follow Up',
+  colorClass: 'bg-info-500',
+  hex: '#3b82f6',
+  description: 'A follow-up copy: this order was created to follow up an earlier order for the same customer, not from a new form submit.',
+};
+const FROZEN_TAG: OrderTagDot = {
+  label: 'Frozen',
+  colorClass: 'bg-slate-400',
+  hex: '#94a3b8',
+  description: 'Moved to follow-up. This order is locked (no status changes, assignments or edits); its follow-up copy is the one to work.',
+};
+
 export type CsOrdersDeferredSecondary = {
   statusCounts: Record<string, number>;
   dailyCounts: Array<{ date: string; orderCount: number; deliveredCount?: number }>;
@@ -1242,16 +1256,15 @@ function OrdersListPageImpl({
         key: 'customer',
         header: 'Customer',
         render: (order) => {
-          type TagInfo = { label: string; colorClass: string; hex: string; textClass?: string };
-          const tags: TagInfo[] = [];
+          const tags: OrderTagDot[] = [];
           const isFollowUpSurface = orderDetailFrom === 'followup';
-          if ((order as { isFollowUp?: boolean }).isFollowUp) tags.push({ label: 'Follow Up', colorClass: 'bg-info-500', hex: '#3b82f6' });
-          if (order.frozenForFollowUp) tags.push({ label: 'Frozen', colorClass: 'bg-slate-400', hex: '#94a3b8' });
+          if ((order as { isFollowUp?: boolean }).isFollowUp) tags.push(FOLLOW_UP_TAG);
+          if (order.frozenForFollowUp) tags.push(FROZEN_TAG);
           // Suppress stale delivery/callback tags on the follow-up surface — these dates
           // carry over from source orders and don't apply to the fresh follow-up engagement.
-          if (!isFollowUpSurface && isPreferredDeliveryDueToday(order.preferredDeliveryDate, order.status)) tags.push({ label: 'Delivery due today', colorClass: 'bg-warning-500', hex: '#f59e0b', textClass: 'text-black' });
-          if (!isFollowUpSurface && isPreferredDeliveryOverdue(order.preferredDeliveryDate, order.status)) tags.push({ label: 'Delivery overdue', colorClass: 'bg-danger-500', hex: '#ef4444' });
-          if (!isFollowUpSurface && isCallbackDue(order.callbackScheduledAt, order.status)) tags.push({ label: 'Callback due', colorClass: 'bg-purple-500', hex: '#a855f7' });
+          if (!isFollowUpSurface && isPreferredDeliveryDueToday(order.preferredDeliveryDate, order.status)) tags.push({ label: 'Delivery due today', colorClass: 'bg-warning-500', hex: '#f59e0b', textClass: 'text-black', description: 'The customer asked for delivery today (Lagos time) and the order is not delivered yet.' });
+          if (!isFollowUpSurface && isPreferredDeliveryOverdue(order.preferredDeliveryDate, order.status)) tags.push({ label: 'Delivery overdue', colorClass: 'bg-danger-500', hex: '#ef4444', description: 'The delivery date the customer asked for has passed and the order is not delivered yet.' });
+          if (!isFollowUpSurface && isCallbackDue(order.callbackScheduledAt, order.status)) tags.push({ label: 'Callback due', colorClass: 'bg-purple-500', hex: '#a855f7', description: 'A callback was scheduled for this customer and that time has come. Call them back.' });
           const isFrozen = !!order.frozenForFollowUp;
           return (
             <div className="group/cust relative flex min-w-0 items-center gap-2">
@@ -1263,27 +1276,11 @@ function OrdersListPageImpl({
                 {order.status === 'DELETED' && !(/\btest\b/i.test(order.customerName?.trim() ?? '')) && order.isDuplicate && (
                   <span className="ml-1.5 inline-flex shrink-0 items-center rounded-full border border-warning-300 bg-warning-50 px-1.5 py-0.5 text-micro font-semibold uppercase tracking-wide text-warning-700 dark:border-warning-700 dark:bg-warning-900/30 dark:text-warning-400">Duplicate</span>
                 )}
-                <OrderSourceTag orderSource={order.orderSource} />
               </span>
-              {/* Tag dots + tooltip — outside truncated span so tooltip isn't clipped */}
-              {tags.length > 0 && (
-                <span className="relative inline-flex shrink-0 items-center gap-0.5">
-                  {tags.map((t) => (
-                    <span key={t.label} className={`inline-flex w-2 h-2 rounded-full ${t.colorClass}`} />
-                  ))}
-                  {/* Tooltip with arrow — appears on hover */}
-                  <span className="pointer-events-none absolute left-full top-1/2 -translate-y-1/2 z-50 ml-2 hidden group-hover/cust:inline-flex items-center min-w-max">
-                    <span className="shrink-0 -mr-px w-0 h-0 border-y-[5px] border-y-transparent border-r-[6px]" style={{ borderRightColor: tags[0]?.hex ?? '#374151' }} />
-                    <span className="inline-flex gap-1">
-                      {tags.map((t) => (
-                        <span key={t.label} className={`inline-flex items-center rounded-md px-2 py-0.5 text-xs font-semibold whitespace-nowrap shadow-lg ${t.textClass ?? 'text-white'} ${t.colorClass}`}>
-                          {t.label}
-                        </span>
-                      ))}
-                    </span>
-                  </span>
-                </span>
-              )}
+              {/* Dots sit outside the truncated name: a focused button inside it scrolls the name sideways. */}
+              <OrderSourceTag orderSource={order.orderSource} className="!ml-0" />
+              {/* Tag dots: hover shows the labels, tap explains them. */}
+              <OrderTagDots tags={tags} />
             </div>
           );
         },
@@ -1503,12 +1500,14 @@ function OrdersListPageImpl({
                 <span className="ml-1.5 inline-flex shrink-0 items-center rounded-full border border-warning-300 bg-warning-50 px-1.5 py-0.5 text-micro font-semibold uppercase tracking-wide text-warning-700 dark:border-warning-700 dark:bg-warning-900/30 dark:text-warning-400">Duplicate</span>
               )}
               <OrderSourceTag orderSource={order.orderSource} />
-              {(order as { isFollowUp?: boolean }).isFollowUp && !isCSCloser && (
-                <span className="ml-1.5 inline-flex shrink-0 w-2 h-2 rounded-full bg-info-500" title="Follow Up" />
-              )}
-              {mobileFrozen && (
-                <span className="ml-1.5 inline-flex shrink-0 w-2 h-2 rounded-full bg-slate-400 opacity-70" title="Frozen" />
-              )}
+              <OrderTagDots
+                className="ml-2 align-middle"
+                showHoverLabels={false}
+                tags={[
+                  ...((order as { isFollowUp?: boolean }).isFollowUp && !isCSCloser ? [FOLLOW_UP_TAG] : []),
+                  ...(mobileFrozen ? [FROZEN_TAG] : []),
+                ]}
+              />
             </span>
             <OrderIdBadge id={order.id} orderNumber={order.orderNumber} currencyCode={order.currencyCode} textClassName={`text-sm font-medium ${mobileFrozen ? 'text-app-fg/60' : 'text-app-fg'}`} />
           </div>
