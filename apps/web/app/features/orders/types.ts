@@ -44,6 +44,8 @@ export interface Order {
   cartId?: string | null;
   /** Duplicate flag: FLAGGED | POSSIBLY_DUPLICATE | MERGED | DISMISSED | null */
   isDuplicate?: string | null;
+  /** MB of the order this one duplicates (list rows): Cross-funnel when it differs from mediaBuyerId. */
+  duplicateOfMediaBuyerId?: string | null;
   /** When the order was allocated to logistics; drives the "Overdue" tag. */
   allocatedAt?: string | null;
   /** When its reserved stock was released while still with logistics (migration 0362). */

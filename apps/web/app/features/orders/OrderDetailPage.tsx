@@ -1964,13 +1964,25 @@ export function OrderDetailPage({
             <div className="text-sm text-warning-900 dark:text-warning-100">
               <p className="font-semibold">
                 {order.isDuplicate === 'FLAGGED'
-                  ? 'Flagged as a duplicate'
+                  ? (order as { duplicateAutoClear?: boolean }).duplicateAutoClear
+                    ? 'Duplicate: will be cleared automatically'
+                    : 'Flagged as a duplicate'
                   : 'Possibly a duplicate'}
               </p>
               <p className="mt-0.5 text-warning-800 dark:text-warning-200/90">
-                {/* The queue's duplicates tab was removed (fbe66aac), so do not send people there. */}
-                Same phone matched another order. Compare them, call the customer, and tell your Head of
-                CS which order to keep.
+                {(order as { duplicateAutoClear?: boolean }).duplicateAutoClear ? (
+                  // CEO 2026-12-11: catch every order, flag repeats, delete them hourly.
+                  <>
+                    Same customer and product as another order. Every hour the system keeps one of them (the one
+                    furthest along, or the older one) and deletes the other. Work the original order instead.
+                  </>
+                ) : (
+                  // The queue's duplicates tab was removed (fbe66aac), so do not send people there.
+                  <>
+                    Same phone matched another order. Compare them, call the customer, and tell your Head of
+                    CS which order to keep.
+                  </>
+                )}
               </p>
             </div>
             {order.duplicateOfId && (
