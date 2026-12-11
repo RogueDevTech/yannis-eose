@@ -28,6 +28,7 @@ import { SearchableSelect } from '~/components/ui/searchable-select';
 import { Pagination } from '~/components/ui/pagination';
 import { NairaPrice } from '~/components/ui/naira-price';
 import { OrderIdBadge } from '~/components/ui/order-id-badge';
+import { DuplicatePill } from '~/components/ui/duplicate-pill';
 import { OrderSourceTag } from '~/components/ui/order-source-tag';
 import { OrderTagDots, type OrderTagDot } from '~/components/ui/order-tag-dots';
 import { Textarea } from '~/components/ui/textarea';
@@ -1273,9 +1274,7 @@ function OrdersListPageImpl({
                 {/\btest\b/i.test(order.customerName?.trim() ?? '') && (
                   <span className="ml-1.5 inline-flex shrink-0 items-center rounded-full border border-danger-300 bg-danger-50 px-1.5 py-0.5 text-micro font-semibold uppercase tracking-wide text-danger-600 dark:border-danger-700 dark:bg-danger-900/30 dark:text-danger-400">Test</span>
                 )}
-                {order.status === 'DELETED' && !(/\btest\b/i.test(order.customerName?.trim() ?? '')) && order.isDuplicate && (
-                  <span className="ml-1.5 inline-flex shrink-0 items-center rounded-full border border-warning-300 bg-warning-50 px-1.5 py-0.5 text-micro font-semibold uppercase tracking-wide text-warning-700 dark:border-warning-700 dark:bg-warning-900/30 dark:text-warning-400">Duplicate</span>
-                )}
+                <DuplicatePill order={order} className="ml-1.5" />
               </span>
               {/* Dots sit outside the truncated name: a focused button inside it scrolls the name sideways. */}
               <OrderSourceTag orderSource={order.orderSource} className="!ml-0" />
@@ -1496,9 +1495,7 @@ function OrdersListPageImpl({
               {/\btest\b/i.test(order.customerName?.trim() ?? '') && (
                 <span className="ml-1.5 inline-flex shrink-0 items-center rounded-full border border-danger-300 bg-danger-50 px-1.5 py-0.5 text-micro font-semibold uppercase tracking-wide text-danger-600 dark:border-danger-700 dark:bg-danger-900/30 dark:text-danger-400">Test</span>
               )}
-              {order.status === 'DELETED' && !(/\btest\b/i.test(order.customerName?.trim() ?? '')) && order.isDuplicate && (
-                <span className="ml-1.5 inline-flex shrink-0 items-center rounded-full border border-warning-300 bg-warning-50 px-1.5 py-0.5 text-micro font-semibold uppercase tracking-wide text-warning-700 dark:border-warning-700 dark:bg-warning-900/30 dark:text-warning-400">Duplicate</span>
-              )}
+              <DuplicatePill order={order} className="ml-1.5" />
               <OrderSourceTag orderSource={order.orderSource} />
               <OrderTagDots
                 className="ml-2 align-middle"

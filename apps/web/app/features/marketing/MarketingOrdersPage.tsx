@@ -34,6 +34,8 @@ import { NairaPrice } from '~/components/ui/naira-price';
 import { OrderIdBadge } from '~/components/ui/order-id-badge';
 import { OrderSourceTag } from '~/components/ui/order-source-tag';
 import { ExternalFormTag } from '~/components/ui/external-form-tag';
+import { TypedInTag } from '~/components/ui/typed-in-tag';
+import { DuplicatePill } from '~/components/ui/duplicate-pill';
 import { Pagination } from '~/components/ui/pagination';
 import { OrdersChartView } from '~/components/ui/orders-chart-view-lazy';
 import { ExportModal, type ExportModalPicklists } from '~/components/ui/export-modal';
@@ -203,6 +205,18 @@ function renderExternalTag(order: Order, className?: string) {
       orderLabel={<OrderIdBadge id={order.id} orderNumber={order.orderNumber} currencyCode={order.currencyCode} hideCopy />}
       mediaBuyerName={order.mediaBuyerName}
       createdAt={order.createdAt}
+      className={className}
+    />
+  );
+}
+
+/** Red "Typed in" icon + info modal for orders submitted from a device that ordered for many customers. */
+function renderTypedInTag(order: Order, className?: string) {
+  return (
+    <TypedInTag
+      orderId={order.id}
+      typedInCustomers={order.typedInCustomers}
+      orderLabel={<OrderIdBadge id={order.id} orderNumber={order.orderNumber} currencyCode={order.currencyCode} hideCopy />}
       className={className}
     />
   );
@@ -465,13 +479,15 @@ export function MarketingOrdersPage({
           ? () => <TableCellTextPulse className="w-[9rem] max-w-[min(10rem,100%)]" />
           : (order) => (
               // One line: the name ellipses, tags stay visible beside it.
-              <span className="flex min-w-0 max-w-[12rem] items-center gap-1.5" title={order.customerName ?? undefined}>
+              <span className="flex min-w-0 max-w-[16rem] items-center gap-1.5" title={order.customerName ?? undefined}>
                 <span className="min-w-0 truncate font-medium text-app-fg">{clipName(order.customerName, 15)}</span>
                 {/\btest\b/i.test(order.customerName?.trim() ?? '') && (
                   <span className="inline-flex shrink-0 items-center rounded-full border border-danger-300 bg-danger-50 px-1.5 py-0.5 text-micro font-semibold uppercase tracking-wide text-danger-600 dark:border-danger-700 dark:bg-danger-900/30 dark:text-danger-400">Test</span>
                 )}
+                <DuplicatePill order={order} />
                 <OrderSourceTag orderSource={order.orderSource} />
                 {!showMediaBuyerColumn && renderExternalTag(order)}
+                {!showMediaBuyerColumn && renderTypedInTag(order)}
               </span>
             ),
       },
@@ -505,6 +521,7 @@ export function MarketingOrdersPage({
                     {order.mediaBuyerName ? firstName(order.mediaBuyerName) : 'View user'}
                   </Link>
                   {renderExternalTag(order)}
+                  {renderTypedInTag(order)}
                 </span>
               ) : (
                 <span className="text-app-fg-muted">—</span>
@@ -648,14 +665,13 @@ export function MarketingOrdersPage({
               {/\btest\b/i.test(order.customerName?.trim() ?? '') && (
                 <span className="ml-1.5 inline-flex shrink-0 items-center rounded-full border border-danger-300 bg-danger-50 px-1.5 py-0.5 text-micro font-semibold uppercase tracking-wide text-danger-600 dark:border-danger-700 dark:bg-danger-900/30 dark:text-danger-400">Test</span>
               )}
-              {order.isDuplicate === 'FLAGGED' && (
-                <span className="ml-1.5 inline-flex shrink-0 items-center rounded-full border border-warning-300 bg-warning-50 px-1.5 py-0.5 text-micro font-semibold uppercase tracking-wide text-warning-700 dark:border-warning-700 dark:bg-warning-900/30 dark:text-warning-400">Duplicate</span>
-              )}
+              <DuplicatePill order={order} className="ml-1.5" />
               {order.isDuplicate === 'POSSIBLY_DUPLICATE' && (
                 <span className="ml-1.5 inline-flex shrink-0 items-center rounded-full border border-amber-300 bg-amber-50 px-1.5 py-0.5 text-micro font-semibold uppercase tracking-wide text-amber-700 dark:border-amber-700 dark:bg-amber-900/30 dark:text-amber-400">Possible dup</span>
               )}
               <OrderSourceTag orderSource={order.orderSource} />
               {renderExternalTag(order, 'ml-1.5')}
+              {renderTypedInTag(order, 'ml-1.5')}
             </span>
             <OrderIdBadge id={order.id} orderNumber={order.orderNumber} currencyCode={order.currencyCode} textClassName="text-sm font-medium text-app-fg" />
           </div>

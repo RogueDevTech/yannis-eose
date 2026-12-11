@@ -44,6 +44,8 @@ export interface Order {
   cartId?: string | null;
   /** Duplicate flag: FLAGGED | POSSIBLY_DUPLICATE | MERGED | DISMISSED | null */
   isDuplicate?: string | null;
+  /** MB of the order this one duplicates (list rows): Cross-funnel when it differs from mediaBuyerId. */
+  duplicateOfMediaBuyerId?: string | null;
   /** When the order was allocated to logistics; drives the "Overdue" tag. */
   allocatedAt?: string | null;
   /** When its reserved stock was released while still with logistics (migration 0362). */
@@ -65,6 +67,8 @@ export interface Order {
   orderSource?: string | null;
   /** Internal capture marker: 'EXTERNAL_FORM' = sent in by an MB's external form (shown as a tag on Marketing Orders). */
   captureSource?: string | null;
+  /** Different customers who ordered from this order's browser (30 days either side); 3+ = "Typed in" tag. */
+  typedInCustomers?: number | null;
   /** Marketing branch (campaign attribution). */
   branchId?: string | null;
 }
