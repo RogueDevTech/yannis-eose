@@ -2426,13 +2426,35 @@ export const marketingRouter = router({
       }),
     )
     .query(async ({ input, ctx }) => {
-      return getMarketingService().listMyCrossFunnelAttempts(
+      const res = await getMarketingService().listMyCrossFunnelAttempts(
         ctx.user,
         input,
         ctx.currentBranchId,
         ctx.effectiveBranchIds,
         ctx.activeGroupId,
       );
+      // Lead Fortress: same phone rule as Marketing Orders (applyViewerPhoneDisplay).
+      // The raw original-order phone never leaves the API; `customerPhoneDisplay`
+      // is the full number only where this viewer may see it.
+      const shown = await getOrdersService().applyViewerPhoneDisplay(
+        res.rows.map((r) => ({
+          id: r.id,
+          customerPhone: r.originalOrderPhone,
+          customerPhoneDisplay: '',
+          branchId: r.originalOrderBranchId ?? null,
+          currencyCode: r.originalOrderCurrency ?? null,
+        })),
+        ctx.user,
+      );
+      return {
+        ...res,
+        rows: res.rows.map(({ originalOrderPhone: _raw, originalOrderBranchId: _b, ...r }, i) => ({
+          ...r,
+          customerPhone: null,
+          originalOrderPhone: null,
+          customerPhoneDisplay: shown[i]?.customerPhoneDisplay ?? '',
+        })),
+      };
     }),
 
   /**
