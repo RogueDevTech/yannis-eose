@@ -5608,13 +5608,14 @@ export class OrdersService {
     }
 
     const { customerPhone: _rawPhone, ...orderSafe } = order;
-    // Flagged duplicate the hourly clean-up will remove (company cleanupCron = DELETE,
-    // still deletable: early stage, or CONFIRMED with nothing to unwind; see
-    // DELETABLE_CONFIRMED in test-order-purge.service.ts). Drives the CS banner.
+    // Flagged duplicate the hourly clean-up will remove (company cleanupCron = DELETE).
+    // Only the sure cases: early stage and not locked for follow-up (duplicateLosersQuery
+    // skips frozen orders). CONFIRMED copies have extra conditions (DELETABLE_CONFIRMED),
+    // so they keep the "compare and tell your Head of CS" banner. Drives the CS banner.
     const duplicateAutoClear =
       order.isDuplicate === 'FLAGGED' &&
-      (['UNPROCESSED', 'CS_ASSIGNED', 'CS_ENGAGED'].includes(order.status) ||
-        (order.status === 'CONFIRMED' && order.paymentStatus !== 'PAID' && !order.frozenForFollowUp)) &&
+      ['UNPROCESSED', 'CS_ASSIGNED', 'CS_ENGAGED'].includes(order.status) &&
+      !order.frozenForFollowUp &&
       (await this.duplicateRulesFor(order.branchId)).cleanupCron.mode === 'DELETE';
 
     return {
