@@ -15439,4 +15439,3 @@ export function describeDevice(ua: string | null | undefined): string | null {
   if (/Linux/i.test(ua)) return 'Linux computer';
   return 'Unknown device';
 }
-
