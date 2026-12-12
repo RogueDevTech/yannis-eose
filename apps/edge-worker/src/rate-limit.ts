@@ -1,40 +1,24 @@
 /**
- * Per-IP submission rate limiter for `POST /submit`.
+ * Per-IP submission counter for `POST /submit`. It never blocks.
  *
- * Order Capture rule (CEO 2026-10-07, LOCKED): nothing may reject a submitted
- * order on the intake path. Many real customers share one public IP (mobile
- * carrier CGNAT, office / campus Wi-Fi), so the old hard 429 at 5 submissions
- * per 5 minutes turned real orders away, and a 4xx is never buffered by QStash.
+ * CEO 2026-12-11: "Remove restriction on number of orders per IP or user.
+ * Allow all. Flag as necessary." Many real customers share one public IP
+ * (carrier CGNAT, office Wi-Fi) and an MB may enter several orders in one go;
+ * any 4xx here is a lost order (QStash never buffers it). The old hard 429 (5
+ * per 5 min, later 60 per 5 min) is gone.
  *
- * Now:
- *  - up to RATE_LIMIT_SOFT_LIMIT per window: allowed, nothing logged.
- *  - above the soft limit: still allowed, the caller logs a warning (short IP
- *    hash only) so heavy IPs stay visible.
- *  - at RATE_LIMIT_HARD_CEILING: blocked. Only extreme abuse reaches this.
- *
- * Bot protection is the honeypot (handleSubmission step 1a); repeat submits of
- * the same order are caught by the API's double-tap guard.
+ * What is left: a count per IP per 5-minute window so heavy IPs show up in the
+ * logs (short IP hash only). Orders typed in from one device are flagged in the
+ * CRM (Typed in tag); repeats are flagged by the duplicate rules and cleared by
+ * the hourly clean-up. Bot protection is the honeypot (handleSubmission 1a).
  */
 
 export const RATE_LIMIT_WINDOW_SECONDS = 300; // 5 minutes
 
-/** Above this count per IP per window we log, but never block. (Was the hard 429 limit.) */
+/** Above this count per IP per window the caller logs a warning. Never blocks. */
 export const RATE_LIMIT_SOFT_LIMIT = 5;
 
-/**
- * Hard abuse ceiling: submissions per IP per 5-minute window before we block.
- *
- * 60 per 5 minutes is one submit every 5 seconds from a single IP, sustained
- * for 5 minutes. A real customer fills a multi-field form (name, phone, address,
- * state, offer) in well over a minute, so reaching 60 from one IP needs dozens
- * of customers on the same NAT exit submitting inside the same 5 minutes. That
- * is far above any carrier-NAT peak we see on one form set, while a scripted
- * flood (which the honeypot did not catch) still gets cut off within seconds.
- * Raise it, do not lower it: a false block is a lost order.
- */
-export const RATE_LIMIT_HARD_CEILING = 60;
-
-export type RateLimitResult = 'allowed' | 'over_soft_limit' | 'blocked';
+export type RateLimitResult = 'allowed' | 'over_soft_limit';
 
 export interface RateLimitDecision {
   result: RateLimitResult;
@@ -69,10 +53,6 @@ export async function checkRateLimit(
   const parsed = current ? parseInt(current, 10) : 0;
   const count = Number.isFinite(parsed) ? parsed : 0;
 
-  if (count >= RATE_LIMIT_HARD_CEILING) {
-    return { result: 'blocked', count };
-  }
-
   try {
     // Outlives its window a little; the next window uses a new key anyway.
     await store.put(key, String(count + 1), {
@@ -80,7 +60,7 @@ export async function checkRateLimit(
     });
   } catch (kvErr) {
     // KV write quota may be exhausted — non-fatal. The submission still
-    // proceeds; rate limiting degrades to the API's own throttle layer.
+    // proceeds; only the log line is lost.
     console.error(`[rate-limit] KV put skipped: ${kvErr instanceof Error ? kvErr.message : String(kvErr)}`);
   }
 
