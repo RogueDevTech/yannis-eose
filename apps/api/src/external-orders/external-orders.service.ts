@@ -154,8 +154,10 @@ export class ExternalOrdersService {
     if (!mb) {
       return { http: 422, body: { status: 'unknown_mb', message: `No active CRM user matches mbid "${row.mbid}". It must start with the MB's CRM login email.` } };
     }
-    const product = await this.resolveProduct(row.productName, mb.groupId);
-    if (!product) {
+    // A cart needs only name + phone (owner 2026-12-12): a missing or unknown
+    // product makes a cart order without a product line, CS picks it on the call.
+    const product = row.productName ? await this.resolveProduct(row.productName, mb.groupId) : null;
+    if (!product && kind === 'ORDER') {
       return { http: 422, body: { status: 'unknown_product', message: `No active product named "${row.productName}" in this MB's company. Use a name from GET /api/external/products.` } };
     }
 
@@ -173,14 +175,22 @@ export class ExternalOrdersService {
     }
 
     try {
-      const tiers = await this.tiersForProduct(product.id);
+      const tiers = product ? await this.tiersForProduct(product.id) : [];
       const currency = row.currency;
-      const tier = tiers.find((t) => t.quantity === row.quantity && Math.abs((t.prices[currency] ?? -1) - row.cost) < 0.02) ?? null;
-      const flags: string[] = tier ? [] : ['CHECK_PRICE'];
+      // Cart row with no cost: price it from the product's offer for that
+      // quantity (else its first offer), like a cart from our own form.
+      const cartPriceTier = kind === 'CART' && !(row.cost > 0)
+        ? (tiers.find((t) => t.quantity === row.quantity && t.prices[currency] != null) ?? tiers.find((t) => t.prices[currency] != null) ?? null)
+        : null;
+      const cost = cartPriceTier ? (cartPriceTier.prices[currency] ?? 0) : row.cost;
+      const quantity = cartPriceTier ? cartPriceTier.quantity : row.quantity;
+      const tier = cartPriceTier ?? tiers.find((t) => t.quantity === row.quantity && Math.abs((t.prices[currency] ?? -1) - row.cost) < 0.02) ?? null;
+      const flags: string[] = tier || !product ? [] : ['CHECK_PRICE'];
+      if (!product) flags.push('NO_PRODUCT');
       const offerLabel = tier?.label ?? (row.unit ? `${row.quantity} ${row.unit}` : undefined);
 
       let result: { orderId: string | null; duplicate: boolean };
-      if (kind === 'ORDER') {
+      if (kind === 'ORDER' && product) {
         const offerCheck: OfferCheckResult | null = tier
           ? null
           : {
@@ -191,7 +201,7 @@ export class ExternalOrdersService {
             };
         result = await this.createOrder(row, mb.id, mb.branchId, product.id, offerLabel, currency, offerCheck);
       } else {
-        result = await this.createCartOrder(row, mb.id, mb.branchId, product.id, offerLabel, currency);
+        result = await this.createCartOrder({ ...row, cost, quantity }, mb.id, mb.branchId, product?.id ?? null, offerLabel, currency);
       }
 
       const orderNumber = result.orderId ? await this.orderNumberOf(result.orderId) : null;
@@ -281,15 +291,16 @@ export class ExternalOrdersService {
     row: ExternalOrderRow,
     mediaBuyerId: string,
     mbBranchId: string | null,
-    productId: string,
+    productId: string | null,
     offerLabel: string | undefined,
     currency: string,
   ): Promise<{ orderId: string | null; duplicate: boolean }> {
     const phoneHash = this.ordersService.hashPhone(row.phone);
     const tail = row.phone.replace(/\D/g, '').slice(-9);
     const [dupe] = (await this.db.execute(sql`
-      SELECT o.id FROM all_orders o JOIN order_items oi ON oi.order_id = o.id
-      WHERE oi.product_id = ${productId}
+      SELECT o.id FROM all_orders o
+      WHERE (${productId}::uuid IS NULL
+             OR EXISTS (SELECT 1 FROM order_items oi WHERE oi.order_id = o.id AND oi.product_id = ${productId}::uuid))
         AND o.deleted_at IS NULL AND o.status NOT IN ('DELETED', 'CANCELLED')
         AND o.created_at >= now() - interval '24 hours'
         AND (o.customer_phone_hash = ${phoneHash}
@@ -297,7 +308,7 @@ export class ExternalOrdersService {
       ORDER BY o.created_at DESC LIMIT 1
     `)) as unknown as Array<{ id: string }>;
     if (dupe) {
-      await this.recordSkipped(row, mediaBuyerId, mbBranchId, productId, dupe.id, phoneHash);
+      if (productId) await this.recordSkipped(row, mediaBuyerId, mbBranchId, productId, dupe.id, phoneHash);
       return { orderId: dupe.id, duplicate: true };
     }
 
@@ -312,20 +323,22 @@ export class ExternalOrdersService {
           order_source, branch_id, servicing_branch_id, routing_rule_id, routing_team_id, currency_code
         ) VALUES (
           uuidv7(), ${mediaBuyerId}, 'UNPROCESSED', ${row.name}, ${phoneHash}, ${row.phone},
-          ${row.address}, ${row.address}, ${row.cost}::numeric, ${row.laterDetails || null}, ${row.state || null},
+          ${row.address}, ${row.address}, ${productId && row.cost > 0 ? sql`${row.cost}::numeric` : null}, ${row.laterDetails || null}, ${row.state || null},
           ${row.gender || null}, ${row.deliveryTime || null}, 'PAY_ON_DELIVERY', ${row.email || null},
           'online', ${mbBranchId}, ${servicingBranchId}, ${routing?.ruleId ?? null}, ${routing?.teamId ?? null}, ${currency}
         )
         RETURNING id
       `)) as unknown as Array<{ id: string }>;
       const id = created!.id;
-      await tx.execute(sql`
-        INSERT INTO cart_order_items (id, cart_order_id, product_id, quantity, unit_price, offer_label)
-        VALUES (uuidv7(), ${id}, ${productId}, ${row.quantity}, ${row.cost}::numeric, ${offerLabel ?? null})
-      `);
+      if (productId) {
+        await tx.execute(sql`
+          INSERT INTO cart_order_items (id, cart_order_id, product_id, quantity, unit_price, offer_label)
+          VALUES (uuidv7(), ${id}, ${productId}, ${row.quantity}, ${row.cost}::numeric, ${offerLabel ?? null})
+        `);
+      }
       await tx.execute(sql`
         INSERT INTO cart_order_timeline_events (id, cart_order_id, event_type, actor_name, description, metadata, branch_id)
-        VALUES (uuidv7(), ${id}, 'ORDER_RECEIVED', 'System', 'Cart order received from an external form.',
+        VALUES (uuidv7(), ${id}, 'ORDER_RECEIVED', 'System', ${productId ? 'Cart order received from an external form.' : `Cart order received from an external form without a known product${row.productName ? ` ("${row.productName.slice(0, 80)}")` : ''}. Choose the product on the call.`},
                 ${JSON.stringify({ source: EXTERNAL_FORM_CAPTURE_SOURCE, rowId: row.rowid })}::jsonb, ${servicingBranchId})
       `);
       return id;
