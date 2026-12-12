@@ -225,7 +225,9 @@ export class ExternalOrdersService {
     // otherwise make two orders: same phone + product from an external form
     // within 2 minutes returns the first order. Same MB only (CEO 2026-12-11,
     // catch all): another MB's row for the same customer is not a double tap,
-    // it becomes its own order, flagged by the intake duplicate rule.
+    // it becomes its own order, flagged by the intake duplicate rule. Exact
+    // repeats only (same quantity and total, CEO 2026-12-11 "allow all"): a
+    // second order with another quantity or price is created and flagged.
     const phoneHash = this.ordersService.hashPhone(row.phone);
     const [recent] = (await this.db.execute(sql`
       SELECT o.id FROM orders o
@@ -234,7 +236,10 @@ export class ExternalOrdersService {
         AND o.deleted_at IS NULL AND o.status NOT IN ('DELETED', 'CANCELLED')
         AND o.created_at >= now() - interval '2 minutes'
         AND o.media_buyer_id = ${mediaBuyerId}
-        AND EXISTS (SELECT 1 FROM order_items oi WHERE oi.order_id = o.id AND oi.product_id = ${productId})
+        AND EXISTS (SELECT 1 FROM order_items oi WHERE oi.order_id = o.id AND oi.product_id = ${productId}
+                    AND oi.quantity = ${row.quantity})
+        AND (SELECT count(*) FROM order_items oi WHERE oi.order_id = o.id) = 1
+        AND round(o.total_amount * 100) = round(${row.cost}::numeric * 100)
       ORDER BY o.created_at DESC LIMIT 1
     `)) as unknown as Array<{ id: string }>;
     if (recent) {

@@ -10,7 +10,7 @@ import {
 import type { CountryPhoneRule } from '@yannis/shared';
 import { validateSubmission } from './validate';
 import type { CustomFieldValue } from './validate';
-import { checkRateLimit, shortIpHash, RATE_LIMIT_HARD_CEILING } from './rate-limit';
+import { checkRateLimit, shortIpHash } from './rate-limit';
 
 /**
  * Yannis EOSE — Edge Worker
@@ -3828,29 +3828,16 @@ async function handleSubmission(request: Request, env: Env): Promise<Response> {
   }
   const data = validation.data;
 
-  // 3. Rate limit by IP. Never turns a real customer away (Order Capture, LOCKED):
-  //    many customers share one carrier-NAT IP. Over the soft limit we only log;
-  //    only the extreme abuse ceiling (RATE_LIMIT_HARD_CEILING) blocks. The form's
-  //    client JS shows the 429 error, which fires a SERVER_REJECTED /track-submit
-  //    beacon, so a blocked submit still leaves a trace in form_submit_attempts.
-  //    Bot protection is the honeypot (step 1a); the API's double-tap guard
-  //    handles repeat submits of the same order.
+  // 3. Count submits per IP, never block (CEO 2026-12-11: remove the
+  //    restriction on orders per IP or user; allow all, flag as necessary).
+  //    Many customers share one carrier-NAT IP and an MB may enter several
+  //    orders in one go. Heavy IPs are only logged (short IP hash).
   const clientIp = request.headers.get('CF-Connecting-IP') ?? request.headers.get('X-Forwarded-For') ?? 'unknown';
   const rateLimit = await checkRateLimit(clientIp, env.RATE_LIMIT_CACHE);
 
-  if (rateLimit.result === 'blocked') {
-    console.warn(
-      `[rate-limit] BLOCKED submit: ip#${await shortIpHash(clientIp)} reached ${rateLimit.count} submits in window (ceiling ${RATE_LIMIT_HARD_CEILING})`,
-    );
-    return corsResponse(
-      { error: 'Too many submissions. Please wait a few minutes and try again.' },
-      429,
-    );
-  }
-
   if (rateLimit.result === 'over_soft_limit') {
     console.warn(
-      `[rate-limit] over soft limit, let through: ip#${await shortIpHash(clientIp)} submit #${rateLimit.count + 1} in window`,
+      `[rate-limit] busy IP, let through: ip#${await shortIpHash(clientIp)} submit #${rateLimit.count + 1} in window`,
     );
   }
 
