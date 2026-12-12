@@ -3,7 +3,6 @@ import {
   checkRateLimit,
   rateLimitKey,
   shortIpHash,
-  RATE_LIMIT_HARD_CEILING,
   RATE_LIMIT_SOFT_LIMIT,
   RATE_LIMIT_WINDOW_SECONDS,
   type RateLimitStore,
@@ -34,9 +33,15 @@ async function submitTimes(kv: FakeKV, ip: string, n: number) {
 }
 
 describe('checkRateLimit', () => {
-  it('ceiling is far above the old 5-per-window hard block', () => {
+  it('only has a log threshold, no block (CEO 2026-12-11: allow all)', () => {
     expect(RATE_LIMIT_SOFT_LIMIT).toBe(5);
-    expect(RATE_LIMIT_HARD_CEILING).toBe(60);
+  });
+
+  it('never blocks, even 500 submits from one IP in one window', async () => {
+    const kv = new FakeKV();
+    const results = await submitTimes(kv, '1.2.3.4', 500);
+    expect(results.every((r) => r === 'allowed' || r === 'over_soft_limit')).toBe(true);
+    expect(kv.data.get(rateLimitKey('1.2.3.4', NOW))).toBe('500');
   });
 
   it('never blocks a steady pace: one submit every 4 minutes for 5 hours', async () => {
@@ -49,8 +54,8 @@ describe('checkRateLimit', () => {
 
   it('starts a fresh count in the next window', async () => {
     const kv = new FakeKV();
-    await submitTimes(kv, '1.2.3.4', RATE_LIMIT_HARD_CEILING);
-    expect((await checkRateLimit('1.2.3.4', kv, NOW)).result).toBe('blocked');
+    await submitTimes(kv, '1.2.3.4', 60);
+    expect((await checkRateLimit('1.2.3.4', kv, NOW)).result).toBe('over_soft_limit');
     expect((await checkRateLimit('1.2.3.4', kv, NOW + RATE_LIMIT_WINDOW_SECONDS * 1000)).result).toBe('allowed');
   });
 
@@ -71,25 +76,17 @@ describe('checkRateLimit', () => {
     await submitTimes(kv, '1.2.3.4', RATE_LIMIT_SOFT_LIMIT);
     // The 6th submit used to get a 429; now it goes through.
     expect(await checkRateLimit('1.2.3.4', kv, NOW)).toEqual({ result: 'over_soft_limit', count: RATE_LIMIT_SOFT_LIMIT });
-    const rest = await submitTimes(kv, '1.2.3.4', RATE_LIMIT_HARD_CEILING - RATE_LIMIT_SOFT_LIMIT - 1);
+    const rest = await submitTimes(kv, '1.2.3.4', 100);
     expect(rest.every((r) => r === 'over_soft_limit')).toBe(true);
-  });
-
-  it('blocks once the hard ceiling is reached, and does not keep writing', async () => {
-    const kv = new FakeKV();
-    await submitTimes(kv, '1.2.3.4', RATE_LIMIT_HARD_CEILING);
-    const put = vi.spyOn(kv, 'put');
-    expect(await checkRateLimit('1.2.3.4', kv, NOW)).toEqual({ result: 'blocked', count: RATE_LIMIT_HARD_CEILING });
-    expect(put).not.toHaveBeenCalled();
   });
 
   it('counts each IP separately', async () => {
     const kv = new FakeKV();
-    await submitTimes(kv, '1.1.1.1', RATE_LIMIT_HARD_CEILING);
+    await submitTimes(kv, '1.1.1.1', 60);
     expect((await checkRateLimit('2.2.2.2', kv, NOW)).result).toBe('allowed');
   });
 
-  it('still decides when the KV write fails (quota exhausted)', async () => {
+  it('still lets the submit through when the KV write fails (quota exhausted)', async () => {
     const kv = new FakeKV();
     kv.failPuts = true;
     const err = vi.spyOn(console, 'error').mockImplementation(() => {});

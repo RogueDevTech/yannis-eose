@@ -3,6 +3,7 @@ import { Cron } from '@nestjs/schedule';
 import { TRPCError } from '@trpc/server';
 import { createHash } from 'crypto';
 import { eq, and, desc, asc, sql, ilike, or, count, gte, lte, lt, inArray, notInArray, exists, isNull, type SQL } from 'drizzle-orm';
+import { itemsSignature, sameMoney } from './form-repeat';
 import type { PostgresJsDatabase } from 'drizzle-orm/postgres-js';
 import type Redis from 'ioredis';
 import { db as schema } from '@yannis/shared';
@@ -2963,14 +2964,16 @@ export class OrdersService {
     const intakeRules = orderSource === 'edge-form' ? await this.duplicateRulesFor(branchId) : null;
 
     // Same-form rapid resubmit guard (double-tap / refresh within 2 minutes).
-    // Same phone + same campaign + same products = idempotent return.
-    // This is distinct from the 14-day universal dedup below: that one records
-    // CFA rows and blocks creating a second order. This one returns early.
+    // Only an EXACT repeat (same phone + same form + same products, quantities
+    // and total) returns the first order. CEO 2026-12-11 ("allow all, flag as
+    // necessary"): any other submit from the same customer on the same form,
+    // e.g. a second order with another quantity or offer, or an MB entering
+    // several orders in one go, is created; the company's duplicate rules flag
+    // it and the hourly clean-up clears early-stage repeats.
     if (orderSource === 'edge-form' && orderInput.customerPhoneHash && orderInput.campaignId) {
       const twoMinAgo = new Date(Date.now() - 2 * 60 * 1000);
-      const productIds = orderInput.items.map((i) => i.productId);
-      const [recentSameForm] = await this.db
-        .select({ id: schema.orders.id })
+      const recentSameForm = await this.db
+        .select({ id: schema.orders.id, totalAmount: schema.orders.totalAmount })
         .from(schema.orders)
         .where(
           and(
@@ -2979,28 +2982,31 @@ export class OrdersService {
             gte(schema.orders.createdAt, twoMinAgo),
             isNull(schema.orders.deletedAt),
             notInArray(schema.orders.status, ['CANCELLED', 'DELETED']),
-            productIds.length === 1
-              ? exists(
-                  this.db.select({ x: sql`1` }).from(schema.orderItems)
-                    .where(and(
-                      eq(schema.orderItems.orderId, schema.orders.id),
-                      eq(schema.orderItems.productId, productIds[0]!),
-                    )),
-                )
-              : undefined,
           ),
         )
         .orderBy(desc(schema.orders.createdAt))
-        .limit(1);
-      if (recentSameForm) {
+        .limit(5);
+      const exactRepeat = recentSameForm.length === 0 ? undefined : await (async () => {
+        const items = await this.db
+          .select({ orderId: schema.orderItems.orderId, productId: schema.orderItems.productId, quantity: schema.orderItems.quantity })
+          .from(schema.orderItems)
+          .where(inArray(schema.orderItems.orderId, recentSameForm.map((r) => r.id)));
+        const want = itemsSignature(orderInput.items);
+        return recentSameForm.find(
+          (r) =>
+            itemsSignature(items.filter((i) => i.orderId === r.id)) === want &&
+            sameMoney(r.totalAmount, orderInput.totalAmount),
+        );
+      })();
+      if (exactRepeat) {
         this.logger.log(
-          { existingId: recentSameForm.id, phoneHash: orderInput.customerPhoneHash.slice(0, 12) + '…', campaignId: orderInput.campaignId },
-          'same-form idempotency: returning existing order (rapid resubmit within 2min)',
+          { existingId: exactRepeat.id, phoneHash: orderInput.customerPhoneHash.slice(0, 12) + '…', campaignId: orderInput.campaignId },
+          'same-form idempotency: returning existing order (exact resubmit within 2min)',
         );
         if (cartId) {
-          await this.cartService.convert(cartId, recentSameForm.id, actorId ?? undefined).catch(() => {});
+          await this.cartService.convert(cartId, exactRepeat.id, actorId ?? undefined).catch(() => {});
         }
-        return { id: recentSameForm.id, alreadySubmitted: true };
+        return { id: exactRepeat.id, alreadySubmitted: true };
       }
     }
 
@@ -15433,3 +15439,4 @@ export function describeDevice(ua: string | null | undefined): string | null {
   if (/Linux/i.test(ua)) return 'Linux computer';
   return 'Unknown device';
 }
+
