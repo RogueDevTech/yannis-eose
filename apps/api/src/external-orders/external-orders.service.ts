@@ -1,4 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
+import { matchProduct } from './product-match';
 import { createHash } from 'crypto';
 import { and, eq, sql } from 'drizzle-orm';
 import type { PostgresJsDatabase } from 'drizzle-orm/postgres-js';
@@ -156,7 +157,7 @@ export class ExternalOrdersService {
     }
     // A cart needs only name + phone (owner 2026-12-12): a missing or unknown
     // product makes a cart order without a product line, CS picks it on the call.
-    const product = row.productName ? await this.resolveProduct(row.productName, mb.groupId) : null;
+    const product = row.productName ? await this.resolveProduct(row.productName, mb.id, mb.groupId) : null;
     if (!product && kind === 'ORDER') {
       return { http: 422, body: { status: 'unknown_product', message: `No active product named "${row.productName}" in this MB's company. Use a name from GET /api/external/products.` } };
     }
@@ -473,17 +474,25 @@ export class ExternalOrdersService {
     return null;
   }
 
-  /** Active product by name (case and spacing ignored), in the MB's company when known. */
-  private async resolveProduct(name: string, groupId: string | null): Promise<{ id: string } | null> {
-    const n = name.trim().replace(/\s+/g, ' ').toLowerCase();
-    if (!n) return null;
-    const [p] = (await this.db.execute(sql`
-      SELECT id FROM products
-      WHERE status = 'ACTIVE' AND lower(regexp_replace(trim(name), '\\s+', ' ', 'g')) = ${n}
-        AND ${groupId ? sql`group_id = ${groupId}` : sql`true`}
-      ORDER BY created_at DESC LIMIT 1
-    `)) as unknown as Array<{ id: string }>;
-    return p ?? null;
+  /**
+   * Active product by name in the MB's companies (every company the MB has a
+   * branch in, primary first), forgiving spelling: see matchProduct.
+   */
+  private async resolveProduct(name: string, mediaBuyerId: string, groupId: string | null): Promise<{ id: string } | null> {
+    if (!name.trim()) return null;
+    const rows = (await this.db.execute(sql`
+      SELECT p.id, p.name, p.group_id FROM products p
+      WHERE p.status = 'ACTIVE'
+        AND ${groupId
+          ? sql`(p.group_id = ${groupId}
+                 OR p.group_id IN (SELECT b.group_id FROM user_branches ub JOIN branches b ON b.id = ub.branch_id WHERE ub.user_id = ${mediaBuyerId}))`
+          : sql`true`}
+      ORDER BY p.created_at DESC
+    `)) as unknown as Array<{ id: string; name: string; group_id: string | null }>;
+    // The MB's own (primary) company first; another of the MB's companies only if nothing matches there.
+    // MB with no company (no branch): any company, as before.
+    if (!groupId) return matchProduct(name, rows);
+    return matchProduct(name, rows.filter((r) => r.group_id === groupId)) ?? matchProduct(name, rows.filter((r) => r.group_id !== groupId));
   }
 
   private async companyOf(branchId: string): Promise<string | null> {
