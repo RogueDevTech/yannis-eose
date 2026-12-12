@@ -46,7 +46,18 @@ describe('externalOrderRowSchema', () => {
   });
 
   it('reports the missing required fields', () => {
-    const r = externalOrderRowSchema.parse({ ...sample, rowid: '', phone: '12', cost: '' });
+    const r = externalOrderRowSchema.parse({ ...sample, status: 'Order', rowid: '', phone: '12', cost: '' });
     expect(missingRequired(r)).toEqual(['rowid', 'phone', 'cost']);
+  });
+
+  it('a cart row needs only name and phone (plus rowid and mbid)', () => {
+    const r = externalOrderRowSchema.parse({ ...sample, cost: '', product_name: '' });
+    expect(r.isCart).toBe(true);
+    expect(missingRequired(r)).toEqual([]);
+  });
+
+  it('an order row still needs product and cost', () => {
+    const r = externalOrderRowSchema.parse({ ...sample, status: 'Order', cost: '', product_name: '' });
+    expect(missingRequired(r)).toEqual(['product_name', 'cost']);
   });
 });

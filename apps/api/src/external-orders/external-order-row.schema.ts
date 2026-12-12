@@ -53,14 +53,19 @@ export const externalOrderRowSchema = z
 
 export type ExternalOrderRow = z.infer<typeof externalOrderRowSchema>;
 
-/** Fields that must be present; returns the missing names. */
+/**
+ * Fields that must be present; returns the missing names.
+ * A cart row (owner 2026-12-12) needs only name and phone, plus rowid and mbid
+ * to store and credit it: product and cost are optional (an abandoned form
+ * often has no price yet). An order still needs product and cost.
+ */
 export function missingRequired(r: ExternalOrderRow): string[] {
   const miss: string[] = [];
   if (!r.rowid) miss.push('rowid');
   if (r.name.length < 2) miss.push('name');
   if (r.phone.replace(/\D/g, '').length < 7) miss.push('phone');
-  if (!r.productName) miss.push('product_name');
+  if (!r.isCart && !r.productName) miss.push('product_name');
   if (!r.mbid) miss.push('mbid');
-  if (!(r.cost > 0)) miss.push('cost');
+  if (!r.isCart && !(r.cost > 0)) miss.push('cost');
   return miss;
 }
