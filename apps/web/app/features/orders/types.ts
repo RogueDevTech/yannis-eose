@@ -67,6 +67,12 @@ export interface Order {
   orderSource?: string | null;
   /** Internal capture marker: 'EXTERNAL_FORM' = sent in by an MB's external form (shown as a tag on Marketing Orders). */
   captureSource?: string | null;
+  /**
+   * Marketing Orders Cart Abandonment view only: an MB's external form "Cart
+   * Abandonment" row. `id` is the cart order it became (CS calls it from Cart
+   * Orders), `status` is that cart order's status. No cart detail to open.
+   */
+  isExternalCart?: boolean;
   /** Different customers who ordered from this order's browser (30 days either side); 3+ = "Typed in" tag. */
   typedInCustomers?: number | null;
   /** Marketing branch (campaign attribution). */

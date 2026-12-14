@@ -275,6 +275,12 @@ export async function loader({ request }: LoaderFunctionArgs) {
           // duplicate carts visible (rendered with RECOVERED / DUPLICATE_CART
           // badges). CS work queues stay strict and hide recovered carts.
           includeRecovered: true,
+          // Same carts as the Cart Abandonment tile: our own forms plus the
+          // MB's external form rows, narrowed by Form type / Form / Product.
+          sources: formTypeParam === 'external' ? 'external' : formTypeParam === 'crm' ? 'form' : 'all',
+          ...(productIdParam ? { productId: productIdParam } : {}),
+          ...(campaignIdParam ? { campaignId: campaignIdParam } : {}),
+          ...(pageCurrencyFilter ? { currencyCode: pageCurrencyFilter } : {}),
         }),
       );
       const cartsRes = await apiRequest<unknown>(`/trpc/cart.listAbandoned?input=${cartsInput}`, {
@@ -283,11 +289,15 @@ export async function loader({ request }: LoaderFunctionArgs) {
       });
       type AbandonedCart = {
         id: string;
+        source?: 'form' | 'external';
+        cartOrderNumber?: number | null;
+        cartOrderStatus?: string | null;
+        currencyCode?: string | null;
         customerName: string;
         customerPhoneDisplay: string;
         productId: string;
         productName: string | null;
-        campaignId: string;
+        campaignId: string | null;
         campaignName: string | null;
         mediaBuyerId: string | null;
         mediaBuyerName: string | null;
@@ -312,7 +322,29 @@ export async function loader({ request }: LoaderFunctionArgs) {
       }
       const total = cartsData?.total ?? 0;
       const totalPages = total === 0 ? 0 : Math.ceil(total / ORDERS_PER_PAGE);
-      const orders: Order[] = (cartsData?.items ?? []).map((c) => ({
+      const orders: Order[] = (cartsData?.items ?? []).map((c) => c.source === 'external' ? {
+        // External form row: show the cart order it became and its status.
+        id: c.id,
+        cartId: null,
+        isExternalCart: true,
+        captureSource: 'EXTERNAL_FORM',
+        orderNumber: c.cartOrderNumber ?? 0,
+        currencyCode: c.currencyCode ?? undefined,
+        customerName: c.customerName,
+        customerPhoneDisplay: c.customerPhoneDisplay ?? '',
+        status: c.cartOrderStatus ?? 'UNPROCESSED',
+        totalAmount: null,
+        createdAt: c.updatedAt,
+        assignedCsId: null,
+        assignedCsName: null,
+        mediaBuyerId: c.mediaBuyerId,
+        mediaBuyerName: c.mediaBuyerName,
+        primaryProductId: c.productId,
+        primaryProductName: c.productName,
+        itemCount: 1,
+        campaignId: null,
+        campaignName: null,
+      } as Order : {
         id: c.id,
         cartId: c.id,
         orderNumber: 0,
@@ -330,7 +362,7 @@ export async function loader({ request }: LoaderFunctionArgs) {
         itemCount: 1,
         campaignId: c.campaignId,
         campaignName: c.campaignName,
-      }));
+      });
       return { orders, total, totalPages, listFailed: false };
     }
 
