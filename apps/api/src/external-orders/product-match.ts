@@ -8,7 +8,12 @@
  * Two or more equally good candidates = no match (never guess between products).
  */
 export function productKey(name: string): string {
-  return name.toLowerCase().normalize('NFKD').replace(/[^a-z0-9]/g, '');
+  // "ARJUNA AND LASUNA" = "Arjuna-Lasuna" = "Arjuna & Lasuna": joining words are not part of the name.
+  return name
+    .toLowerCase()
+    .normalize('NFKD')
+    .replace(/(^|[^a-z0-9])(and|n|&|\+)(?=[^a-z0-9]|$)/g, '$1')
+    .replace(/[^a-z0-9]/g, '');
 }
 
 export function matchProduct<T extends { id: string; name: string }>(sent: string, products: T[]): T | null {

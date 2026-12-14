@@ -25,4 +25,17 @@ describe('matchProduct', () => {
     expect(matchProduct('Moringa', products)).toBeNull();
     expect(matchProduct('ab', products)).toBeNull();
   });
+
+  it('prod case 2026-12-12: Arjuna-Lasuna is ARJUNA AND LASUNA, not ARJUNA or LASUNA', () => {
+    const prod = [
+      { id: 'a', name: 'ARJUNA' },
+      { id: 'al', name: 'ARJUNA AND LASUNA' },
+      { id: 'l', name: 'LASUNA' },
+    ];
+    expect(matchProduct('Arjuna-Lasuna', prod)?.id).toBe('al');
+    expect(matchProduct('Arjuna & Lasuna', prod)?.id).toBe('al');
+    expect(matchProduct('Arjuna', prod)?.id).toBe('a');
+    expect(matchProduct('Lasuna', prod)?.id).toBe('l');
+    expect(productKey('Sand Andiroba')).toBe('sandandiroba');
+  });
 });
