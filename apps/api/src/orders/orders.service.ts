@@ -6601,6 +6601,9 @@ export class OrdersService {
       teamMemberIds?: string[];
       /** When true, include raw customerPhone in results (for exports). Caller must gate on export permission. */
       includeRawPhone?: boolean;
+      /** When true, compute `typedInCustomers` ("Typed in" tag). Admin / Support only
+       *  (owner 2026-12-14: internal tracking, never shown to MBs or HoM). */
+      includeTypedIn?: boolean;
     },
   ) {
     // Skip the exclusion gate when explicitly querying DELETED orders —
@@ -6949,11 +6952,15 @@ export class OrdersService {
       // from their own phone; one browser ordering for many people is someone
       // typing orders in. Uses orders_session_id_idx. Table-qualified by hand:
       // drizzle drops the table name in a single-table select.
-      typedInCustomers: sql<number | null>`CASE WHEN "orders"."session_id" IS NULL OR "orders"."capture_source" IS NOT NULL THEN NULL ELSE (
+      // Admin / Support only (owner 2026-12-14): everyone else gets NULL, so the
+      // tag never renders and the number never leaves the API.
+      typedInCustomers: listOpts?.includeTypedIn
+        ? sql<number | null>`CASE WHEN "orders"."session_id" IS NULL OR "orders"."capture_source" IS NOT NULL THEN NULL ELSE (
         SELECT count(DISTINCT s.customer_phone_hash)::int FROM all_orders s
         WHERE s.session_id = "orders"."session_id"
           AND s.created_at BETWEEN "orders"."created_at" - interval '30 days' AND "orders"."created_at" + interval '30 days'
-      ) END`,
+      ) END`
+        : sql<number | null>`NULL::int`,
       // "Already a cart order" (cart_order_check) — shown as a badge; blocks Confirm.
       cartOrderCheck: schema.orders.cartOrderCheck,
       // Follow-up flag — shown as a badge when order was reopened via Follow Up page.
