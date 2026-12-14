@@ -902,6 +902,10 @@ export const ordersRouter = router({
           (baseOpts as Record<string, unknown>).teamMemberIds = memberIds;
         }
       }
+      // "Typed in" tag: internal tracking, Admin / Support only (owner 2026-12-14).
+      if (isAdminLevel(ctx.user)) {
+        (baseOpts as Record<string, unknown>).includeTypedIn = true;
+      }
       const opts = Object.keys(baseOpts).length > 0 ? baseOpts : undefined;
       type ListResult = Awaited<ReturnType<ReturnType<typeof getOrdersService>['list']>>;
       const fetchList: () => Promise<ListResult> = effectiveInput.phoneColumn
@@ -2699,10 +2703,14 @@ export const ordersRouter = router({
    * Role-filtered: Sales closers only see CS-relevant events; Logistics only see logistics events; etc.
    * Requires orders.read or marketing.orders permission.
    */
-  /** Details behind the red "Typed in" tag on Marketing Orders (counts only, no phones). */
+  /** Details behind the red "Typed in" tag on Marketing Orders (counts only, no phones). Admin / Support only. */
   typedInDetails: authedProcedure
     .input(z.object({ orderId: z.string().uuid() }))
     .query(async ({ input, ctx }) => {
+      // Internal tracking: Admin / Support only (owner 2026-12-14).
+      if (!isAdminLevel(ctx.user)) {
+        throw new TRPCError({ code: 'FORBIDDEN', message: 'Only Admin and Support can see this.' });
+      }
       await getOrdersService().assertOrderInCompanyScope(input.orderId, ctx.effectiveBranchIds);
       return getOrdersService().getTypedInDetails(input.orderId);
     }),
