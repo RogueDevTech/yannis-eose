@@ -22,6 +22,7 @@ import { BranchScopedLink } from '~/components/ui/branch-scoped-link';
 import { DeferredSection } from '~/components/ui/deferred-section';
 import { Button } from '~/components/ui/button';
 import { Modal } from '~/components/ui/modal';
+import { LastWorkingDayField } from '~/components/ui/last-working-day-field';
 import { InlineNotification } from '~/components/ui/inline-notification';
 import { PageNotification } from '~/components/ui/page-notification';
 import { PageHeaderMobileTools } from '~/components/ui/page-header-mobile-tools';
@@ -2006,6 +2007,7 @@ export function UserDetailPage({
               </li>
             </ul>
           </div>
+          <LastWorkingDayField form="deactivate-user-form" />
           <p className="text-xs text-app-fg-muted">
             Deactivate requires Super Admin, HR Manager, or the users.deactivate permission. To pause
             access without this flow, set status to <strong>Inactive</strong> or <strong>Archived</strong> on
@@ -2026,7 +2028,7 @@ export function UserDetailPage({
             >
               Cancel
             </Button>
-            <Form method="post" data-branch-scoped-action="true">
+            <Form id="deactivate-user-form" method="post" data-branch-scoped-action="true">
               <input type="hidden" name="intent" value="deactivate" />
               <Button
                 type="submit"

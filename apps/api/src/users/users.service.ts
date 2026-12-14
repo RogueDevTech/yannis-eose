@@ -22,6 +22,7 @@ import { AuthService } from '../auth/auth.service';
 import { UserBundleCacheService } from '../auth/user-bundle-cache.service';
 import { withActor } from '../common/db/with-actor';
 import { nigeriaToday } from '../common/utils/date-range';
+import { lastWorkingDayError } from './exit-date';
 import { NotificationsService } from '../notifications/notifications.service';
 import { PermissionsService } from '../permissions/permissions.service';
 import { EventsService } from '../events/events.service';
@@ -105,9 +106,10 @@ const BRANCH_ELIGIBLE_ROLES = new Set([
 ]);
 
 /**
- * A leaver's exit date: the one already on file, else today in Lagos. Nothing
- * else in the app sets `users.exit_date`, and payroll + attendance only keep a
- * non-ACTIVE person for periods up to it (owner ticket 2026-12-07).
+ * A leaver's exit date when HR did not give a last working day: the one already
+ * on file, else today in Lagos. Payroll + attendance only keep a non-ACTIVE
+ * person for periods up to it (owner ticket 2026-12-07). HR should give the real
+ * last working day (see ./exit-date.ts, ticket 2026-12-14).
  */
 const exitDateTodayUnlessSet = () =>
   sql`COALESCE(${schema.users.exitDate}, (now() AT TIME ZONE 'Africa/Lagos')::date)`;
@@ -2087,6 +2089,7 @@ export class UsersService {
         visibleOrderStatuses: schema.users.visibleOrderStatuses,
         restrictProductAccess: schema.users.restrictProductAccess,
         primaryBranchId: schema.users.primaryBranchId,
+        dateOfJoining: schema.users.dateOfJoining,
       })
       .from(schema.users)
       .where(eq(schema.users.id, input.userId))
@@ -2546,7 +2549,13 @@ export class UsersService {
       const leaving = input.status === 'INACTIVE' || input.status === 'ARCHIVED' || input.status === 'DEACTIVATED';
       if (leaving && currentStatus === 'ACTIVE') {
         // Leaving: record the last day worked so payroll prorates and attendance keeps the days worked.
-        updateFields['exitDate'] = exitDateTodayUnlessSet();
+        if (input.exitDate) {
+          const err = lastWorkingDayError(input.exitDate, nigeriaToday(), beforeRow.dateOfJoining);
+          if (err) throw new TRPCError({ code: 'BAD_REQUEST', message: err });
+          updateFields['exitDate'] = input.exitDate;
+        } else {
+          updateFields['exitDate'] = exitDateTodayUnlessSet();
+        }
       } else if (input.status === 'ACTIVE' && currentStatus !== 'ACTIVE') {
         // Back on staff: an old exit date would block attendance and drop them from payroll.
         updateFields['exitDate'] = null;
@@ -3171,7 +3180,7 @@ export class UsersService {
    * - Callers with `users.deactivate` may deactivate non-admin-level users only.
    * - Others: forbidden.
    */
-  async deactivate(userId: string, actor: SessionUser) {
+  async deactivate(userId: string, actor: SessionUser, lastWorkingDay?: string) {
     const permSet = new Set((actor.permissions ?? []).map((c) => canonicalPermissionCode(c)));
     const can =
       actor.role === 'SUPER_ADMIN' ||
@@ -3191,10 +3200,15 @@ export class UsersService {
       });
     }
     const [targetRoleRow] = await this.db
-      .select({ role: schema.users.role })
+      .select({ role: schema.users.role, dateOfJoining: schema.users.dateOfJoining })
       .from(schema.users)
       .where(eq(schema.users.id, userId))
       .limit(1);
+
+    if (lastWorkingDay) {
+      const err = lastWorkingDayError(lastWorkingDay, nigeriaToday(), targetRoleRow?.dateOfJoining);
+      if (err) throw new TRPCError({ code: 'BAD_REQUEST', message: err });
+    }
 
     if (actor.role !== 'SUPER_ADMIN' && targetRoleRow && isAdminLevelRole(targetRoleRow.role as string)) {
       throw new TRPCError({
@@ -3206,9 +3220,13 @@ export class UsersService {
     const updated = await withActor(this.db, actor, async (tx) => {
       const rows = await tx
         .update(schema.users)
-        // exit_date = last day worked (kept if HR already set one): payroll
-        // prorates to it and attendance keeps the days before it.
-        .set({ status: 'DEACTIVATED', exitDate: exitDateTodayUnlessSet(), updatedAt: new Date() })
+        // exit_date = the last working day HR chose (else the one on file, else
+        // today): payroll prorates to it and attendance keeps the days before it.
+        .set({
+          status: 'DEACTIVATED',
+          exitDate: lastWorkingDay ?? exitDateTodayUnlessSet(),
+          updatedAt: new Date(),
+        })
         .where(eq(schema.users.id, userId))
         .returning({
           id: schema.users.id,

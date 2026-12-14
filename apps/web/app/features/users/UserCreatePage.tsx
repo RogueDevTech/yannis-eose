@@ -11,6 +11,10 @@ import { TextInput } from '~/components/ui/text-input';
 import { FormSelect } from '~/components/ui/form-select';
 import { SearchableSelect } from '~/components/ui/searchable-select';
 import { RadioGroup } from '~/components/ui/radio-group';
+import { LastWorkingDayField } from '~/components/ui/last-working-day-field';
+
+/** Statuses that take someone off staff: they need a last working day. */
+const LEAVING_STATUSES = ['INACTIVE', 'DEACTIVATED', 'ARCHIVED'];
 import type {
   UserCreateLoaderData,
   UserCreateProduct,
@@ -391,6 +395,7 @@ export function UserCreatePage({
     payRoles,
   } = picklists ?? EMPTY_USER_PICKLISTS;
   const isEditMode = !!editingUser;
+  const [editStatus, setEditStatus] = useState<string>(editingUser?.status ?? 'PENDING');
   const actionData = useActionData<{
     error?: string;
     success?: boolean;
@@ -1402,11 +1407,13 @@ export function UserCreatePage({
 
             <div>
               {isEditMode ? (
+                <>
                 <RadioGroup
                   name="status"
                   label="Status"
                   layout="horizontal"
-                  defaultValue={editingUser?.status ?? 'PENDING'}
+                  value={editStatus}
+                  onChange={setEditStatus}
                   options={(
                     ['PENDING', 'ACTIVE', 'INACTIVE', 'DEACTIVATED', 'ARCHIVED'] as const
                   ).map((s) => ({
@@ -1414,6 +1421,12 @@ export function UserCreatePage({
                     label: s.charAt(0) + s.slice(1).toLowerCase(),
                   }))}
                 />
+                {editingUser?.status === 'ACTIVE' && LEAVING_STATUSES.includes(editStatus) ? (
+                  <div className="mt-3 max-w-xs">
+                    <LastWorkingDayField />
+                  </div>
+                ) : null}
+                </>
               ) : (
                 <>
                   <label className="block text-sm font-medium text-app-fg-muted mb-1.5">
