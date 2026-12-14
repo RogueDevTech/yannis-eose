@@ -17,6 +17,15 @@ export interface TypedInDetails {
   forms: number;
   mediaBuyers: number;
   device: string | null;
+  /** External form with the tracking script: typing signals over this device's rows. */
+  external?: {
+    rows: number;
+    medianFillSeconds: number | null;
+    pastedRows: number;
+    noTypingRows: number;
+    maxTries: number | null;
+    deviceSubmits: number | null;
+  } | null;
 }
 
 function KeyboardIcon({ className }: { className?: string }) {
@@ -47,7 +56,8 @@ function Row({ label, value }: { label: string; value: ReactNode }) {
 /**
  * Small red icon (owner 2026-12-11) on an order submitted from a browser that
  * also ordered for other customers (typedInCustomers >= TYPED_IN_MIN_CUSTOMERS):
- * someone typing orders into our form, not the customer. Tapping it opens an
+ * someone typing orders into the form, not the customer. Works for our form
+ * and for an external form that runs our tracking script. Tapping it opens an
  * info modal with what that device did. A flag only: nothing is blocked.
  */
 export function TypedInTag({
@@ -100,7 +110,7 @@ export function TypedInTag({
           </div>
           <p className="mt-4 text-sm text-app-fg-muted">
             This order was submitted from a device that also placed orders for {typedInCustomers} different customers.
-            A customer orders from their own phone, so someone most likely typed this order into our form.
+            A customer orders from their own phone, so someone most likely typed this order into the form.
           </p>
           <div className="mt-3 space-y-2 text-sm">
             {fetcher.state !== 'idle' && !d ? (
@@ -112,10 +122,22 @@ export function TypedInTag({
                 <Row label="Orders from this device" value={d.orders} />
                 <Row label="Within 2 min of the last one" value={d.within2Min} />
                 <Row label="Shortest gap between orders" value={formatGap(d.shortestGapSeconds)} />
-                <Row label="Forms used" value={d.forms} />
+                {d.forms > 0 ? <Row label="Forms used" value={d.forms} /> : null}
                 {d.mediaBuyers > 1 ? <Row label="Media buyers credited" value={d.mediaBuyers} /> : null}
                 <Row label="First order" value={formatOrderTimestamp(d.firstOrderAt)} />
                 <Row label="Last order" value={formatOrderTimestamp(d.lastOrderAt)} />
+                {d.external ? (
+                  <>
+                    <p className="pt-2 text-xs font-semibold uppercase tracking-wide text-app-fg-muted">External form</p>
+                    <Row label="Usual time to fill the form" value={formatGap(d.external.medianFillSeconds)} />
+                    <Row label="Orders with pasted details" value={`${d.external.pastedRows} of ${d.external.rows}`} />
+                    {d.external.noTypingRows > 0 ? (
+                      <Row label="Orders with no typing at all" value={`${d.external.noTypingRows} of ${d.external.rows}`} />
+                    ) : null}
+                    {d.external.maxTries != null ? <Row label="Most submit presses for one order" value={d.external.maxTries} /> : null}
+                    {d.external.deviceSubmits != null ? <Row label="Submits from this browser" value={d.external.deviceSubmits} /> : null}
+                  </>
+                ) : null}
                 <p className="pt-1 text-xs text-app-fg-muted">Counted over 30 days either side of this order.</p>
               </>
             ) : fetcher.data?.error ? (

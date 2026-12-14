@@ -40,11 +40,22 @@ export const externalOrderRows = pgTable(
     orderNumber: integer('order_number'),
     mediaBuyerId: uuid('media_buyer_id').references(() => users.id),
     flags: text('flags').array().notNull().default(sql`'{}'::text[]`),
+    /** Typing signals from the external form's tracking script (0380). All optional. */
+    deviceId: text('device_id'),
+    userAgent: text('user_agent'),
+    fillSeconds: integer('fill_seconds'),
+    /** Submit presses for this order on the page. */
+    tries: integer('tries'),
+    /** Submit presses from this browser, all time. */
+    deviceSubmits: integer('device_submits'),
+    keysTyped: integer('keys_typed'),
+    pasted: integer('pasted'),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
   },
   (t) => ({
     keyRowUidx: unique('external_order_rows_key_row_uidx').on(t.apiKeyId, t.rowId),
     orderIdx: index('external_order_rows_order_idx').on(t.orderId),
     createdIdx: index('external_order_rows_created_idx').on(t.createdAt),
+    deviceIdx: index('external_order_rows_device_idx').on(t.deviceId),
   }),
 );
