@@ -40,11 +40,49 @@ export const externalOrderRows = pgTable(
     orderNumber: integer('order_number'),
     mediaBuyerId: uuid('media_buyer_id').references(() => users.id),
     flags: text('flags').array().notNull().default(sql`'{}'::text[]`),
+    /** Typing signals from the external form's tracking script (0380). All optional. */
+    deviceId: text('device_id'),
+    userAgent: text('user_agent'),
+    fillSeconds: integer('fill_seconds'),
+    /** Submit presses for this order on the page. */
+    tries: integer('tries'),
+    /** Submit presses from this browser, all time. */
+    deviceSubmits: integer('device_submits'),
+    keysTyped: integer('keys_typed'),
+    pasted: integer('pasted'),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
   },
   (t) => ({
     keyRowUidx: unique('external_order_rows_key_row_uidx').on(t.apiKeyId, t.rowId),
     orderIdx: index('external_order_rows_order_idx').on(t.orderId),
     createdIdx: index('external_order_rows_created_idx').on(t.createdAt),
+    deviceIdx: index('external_order_rows_device_idx').on(t.deviceId),
+  }),
+);
+
+/**
+ * Signals the tracking script beacons on submit (0380, script-only mode). The
+ * phone is stored only as a hash of its last 9 digits, to match the Sheet row
+ * that arrives later (30 minutes). Log table, no history.
+ */
+export const externalFormSignals = pgTable(
+  'external_form_signals',
+  {
+    id: uuidv7Pk(),
+    deviceId: text('device_id').notNull(),
+    userAgent: text('user_agent'),
+    fillSeconds: integer('fill_seconds'),
+    tries: integer('tries'),
+    deviceSubmits: integer('device_submits'),
+    keysTyped: integer('keys_typed'),
+    pasted: integer('pasted'),
+    phoneTailHash: text('phone_tail_hash'),
+    page: text('page'),
+    matchedRowId: uuid('matched_row_id').references(() => externalOrderRows.id),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => ({
+    phoneIdx: index('external_form_signals_phone_idx').on(t.phoneTailHash, t.createdAt),
+    createdIdx: index('external_form_signals_created_idx').on(t.createdAt),
   }),
 );

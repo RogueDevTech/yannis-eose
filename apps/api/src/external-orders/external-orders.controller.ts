@@ -2,6 +2,7 @@ import { Body, Controller, Get, Headers, HttpCode, Logger, Post, Res } from '@ne
 import type { Response } from 'express';
 import { Public } from '../common/decorators/public.decorator';
 import { ExternalOrdersService } from './external-orders.service';
+import { EXTERNAL_TRACK_SCRIPT } from './track-script';
 import { externalOrderRowSchema, missingRequired } from './external-order-row.schema';
 
 /**
@@ -14,6 +15,36 @@ export class ExternalOrdersController {
   private readonly logger = new Logger(ExternalOrdersController.name);
 
   constructor(private readonly service: ExternalOrdersService) {}
+
+  /** Tracking script for the external form (no key: it only fills hidden form fields). */
+  @Public()
+  @Get('track.js')
+  trackScript(@Res() res: Response) {
+    res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
+    res.setHeader('Cache-Control', 'public, max-age=3600');
+    res.setHeader('Access-Control-Allow-Origin', '*');
+    // helmet() sends Cross-Origin-Resource-Policy: same-origin, which stops
+    // another site's page from loading this script.
+    res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
+    return res.status(200).send(EXTERNAL_TRACK_SCRIPT);
+  }
+
+  /**
+   * Beacon from track.js on submit (no key: it only records signals, never
+   * creates or changes an order). Always 204 so the form is never affected.
+   */
+  @Public()
+  @Post('track')
+  @HttpCode(204)
+  async track(@Body() body: unknown, @Res() res: Response) {
+    res.setHeader('Access-Control-Allow-Origin', '*');
+    if (body && typeof body === 'object') {
+      await this.service.recordSignal(body as Record<string, unknown>).catch((err) => {
+        this.logger.warn(`external track signal not saved: ${err instanceof Error ? err.message : err}`);
+      });
+    }
+    return res.status(204).end();
+  }
 
   @Public()
   @Get('products')

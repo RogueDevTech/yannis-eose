@@ -23,11 +23,11 @@ sudo docker logs yannis-eose-api-1 --since 3m 2>&1 | grep -i "\[Cart\]"
 
 cd ~/yannis-eose && git pull origin main && sudo docker compose build api && sudo docker compose up -d api
 
-PGPASSWORD='586686586686' pg_dump -h 34.105.212.253 -U postgres -d postgres -t follow_up_orders -t follow_up_order_items -t follow_up_order_timeline_events --data-only --inserts -f /tmp/followup_recovery.sql
+PGPASSWORD=<PASSWORD> pg_dump -h 34.105.212.253 -U postgres -d postgres -t follow_up_orders -t follow_up_order_items -t follow_up_order_timeline_events --data-only --inserts -f /tmp/followup_recovery.sql
 
 sudo docker exec yannis-eose-api-1 grep -c "INSERT INTO cart_orders" /app/dist/main.js
 
-pg_dump "postgresql://postgres:586686586686@34.105.212.253:5432/postgres?sslmode=require" -t follow_up_orders -t follow_up_order_items -t follow_up_order_timeline_events --data-only --inserts -f /tmp/followup_recovery.sql
+pg_dump "postgresql://postgres:<PASSWORD>@34.105.212.253:5432/postgres?sslmode=require" -t follow_up_orders -t follow_up_order_items -t follow_up_order_timeline_events --data-only --inserts -f /tmp/followup_recovery.sql
 
 grep -r "sql.raw" dist/apps/api/ 2>/dev/null || echo "Not found — build didn't include the fix"
 
@@ -73,23 +73,22 @@ terraform plan -state=prod.tfstate -var-file=terraform.tfvars.prod
 
 sed -i '' 's/machine_type = "e2-standard-4"/machine_type = "e2-custom-2-4096"/' terraform.tfvars.prod
 
-# pg_dump --no-owner --no-acl "postgresql://postgres:586686@34.35.38.230:5432/postgres?sslmode=require" > yannis_full_dump.sql
+# pg_dump --no-owner --no-acl "postgresql://postgres:<PASSWORD>@34.35.38.230:5432/postgres?sslmode=require" > yannis_full_dump.sql
 
-# /opt/homebrew/opt/postgresql@18/bin/pg_dump --no-owner --no-acl "postgresql://postgres:586686@34.35.38.230:5432/postgres?sslmode=require" > yannis_full_dump.sql
+# /opt/homebrew/opt/postgresql@18/bin/pg_dump --no-owner --no-acl "postgresql://postgres:<PASSWORD>@34.35.38.230:5432/postgres?sslmode=require" > yannis_full_dump.sql
 
-# Yannis-586686
 
 # DB PROD
 
-# DATABASE_URL=postgresql://postgres:Yannis-eoseprod5866@34.51.148.220:5432/postgres?sslmode=require
+# DATABASE_URL=postgresql://postgres:<PASSWORD>@34.51.148.220:5432/postgres?sslmode=require
 
 # NEW PROD DB
 Lets check for the 42 orders if cs did change the price at any point and it did not stick.
-# DATABASE_URL=postgresql://yannis_app:586686586686@34.39.26.212:5432/yannis?sslmode=require
+# DATABASE_URL=postgresql://yannis_app:<PASSWORD>@34.39.26.212:5432/yannis?sslmode=require
 
-# export OLD_URL='postgresql://postgres:Yannis-eoseprod5866@34.51.148.220:5432/postgres'
+# export OLD_URL='postgresql://postgres:<PASSWORD>@34.51.148.220:5432/postgres'
 
-# export NEW_URL='postgresql://yannis_app:586686586686@34.39.26.212:5432/yannis'
+# export NEW_URL='postgresql://yannis_app:<PASSWORD>@34.39.26.212:5432/yannis'
 
 # pg_dump --format=custom --no-owner --no-privileges "$OLD_URL" \
 
@@ -225,15 +224,15 @@ binding = "CAMPAIGN_CACHE"
 id = "7a4c4ff13803430fa1173674e88ff5b0"
 preview_id = "36f748275dec4c669b6fe26dca9cf8db"
 
-EDGE_API_KEY = "fa281444318a48163471c0469b8f23fa1a4ab5e2923bc492ea469ff50449c116"
+EDGE_API_KEY = "<EDGE_API_KEY>"
 
 site key=0x4AAAAAACwS5uc-71js3fAy
-secret key=0x4AAAAAACwS5ss9tTk4mAVWT0jI_Nm-1Hw
+secret key=<TURNSTILE_SECRET_KEY>
 
 QSTASH_URL = ""
 QSTASH_TOKEN = ""
-EDGE_API_KEY = "fa281444318a48163471c0469b8f23fa1a4ab5e2923bc492ea469ff50449c116"
-TURNSTILE_SECRET_KEY = "0x4AAAAAACwS5ss9tTk4mAVWT0jI_Nm-1Hw"
+EDGE_API_KEY = "<EDGE_API_KEY>"
+TURNSTILE_SECRET_KEY = "<TURNSTILE_SECRET_KEY>"
 
 [
 {

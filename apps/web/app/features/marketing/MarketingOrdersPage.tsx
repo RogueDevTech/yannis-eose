@@ -466,7 +466,7 @@ export function MarketingOrdersPage({
         render: showSkeletonRows
           ? () => <TableCellTextPulse className="w-[7rem]" />
           : (order) =>
-              order.status === 'CART' || order.status === 'ABANDONED' || order.status === 'RECOVERED' ? (
+              order.isExternalCart || order.status === 'CART' || order.status === 'ABANDONED' || order.status === 'RECOVERED' ? (
                 // Cart / abandoned rows have no order detail page — copyable id only.
                 <OrderIdBadge id={order.id} orderNumber={order.orderNumber} currencyCode={order.currencyCode} />
               ) : (
@@ -625,7 +625,10 @@ export function MarketingOrdersPage({
                   {order.lastCsComment && (
                     <CsCommentIcon comment={order.lastCsComment.comment} actorName={order.lastCsComment.actorName} />
                   )}
-                  {order.status === 'ABANDONED' || order.status === 'RECOVERED' || order.status === 'DUPLICATE_CART' ? (
+                  {order.isExternalCart ? (
+                    // External form row: CS works it from Cart Orders; nothing to open here.
+                    <span className="text-xs text-app-fg-muted whitespace-nowrap">In Cart Orders</span>
+                  ) : order.status === 'ABANDONED' || order.status === 'RECOVERED' || order.status === 'DUPLICATE_CART' ? (
                     <CompactTableActionButton onClick={() => openCartDetail(order)}>View</CompactTableActionButton>
                   ) : (
                     <CompactTableActionButton to={orderDetailHref('/admin/orders', order.id, 'marketing')}>View</CompactTableActionButton>
@@ -707,6 +710,9 @@ export function MarketingOrdersPage({
 
       // Cart / abandoned / recovered / duplicate rows open the quick-detail modal;
       // real orders open the peek modal.
+      if (order.isExternalCart) {
+        return <div className="space-y-1.5">{body}</div>;
+      }
       if (order.status === 'CART' || order.status === 'ABANDONED' || order.status === 'RECOVERED' || order.status === 'DUPLICATE_CART') {
         return (
           <button
@@ -1103,7 +1109,7 @@ export function MarketingOrdersPage({
                         (activeSecondary.abandonedCartCount ?? 0) > 0
                           ? 'text-amber-600 dark:text-amber-400'
                           : 'text-app-fg',
-                      title: 'Abandoned marketing forms',
+                      title: 'Abandoned forms: our forms plus external form (Sheet) cart rows',
                       active: selectedStatus === FROM_CART_STATUS_VALUE,
                       ...(enableFromCartStatusOption
                         ? { onClick: () => handleStatusChange(FROM_CART_STATUS_VALUE) }

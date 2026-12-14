@@ -478,9 +478,9 @@ describe.skipIf(SKIP_IF_NO_DB)('stat strip vs table parity', () => {
       });
     }
 
-    it('External form: no cart abandonment count (external forms have no carts here)', async () => {
+    it('External form: the Cart Abandonment tile still shows (external Sheet cart rows count)', async () => {
       const { abandonedCartCount } = await marketingPage(hom(), { filters: { formType: 'external' } });
-      expect(abandonedCartCount).toBeNull();
+      expect(abandonedCartCount).not.toBeNull();
     });
   });
 

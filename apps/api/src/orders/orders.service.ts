@@ -5419,6 +5419,15 @@ export class OrdersService {
     forms: number;
     mediaBuyers: number;
     device: string | null;
+    /** External form only (tracking script, 0380): signals over this device's rows. */
+    external: {
+      rows: number;
+      medianFillSeconds: number | null;
+      pastedRows: number;
+      noTypingRows: number;
+      maxTries: number | null;
+      deviceSubmits: number | null;
+    } | null;
   } | null> {
     const [row] = (await this.db.execute(sql`
       WITH me AS (SELECT session_id, created_at FROM all_orders WHERE id = ${orderId} AND session_id IS NOT NULL),
@@ -5437,13 +5446,30 @@ export class OrdersService {
              extract(epoch FROM min(gap))::int AS shortest_gap_seconds,
              count(DISTINCT campaign_id)::int AS forms,
              count(DISTINCT media_buyer_id)::int AS media_buyers,
-             (SELECT cv.user_agent FROM campaign_views cv, me WHERE cv.session_id = me.session_id
-               ORDER BY cv.viewed_at DESC LIMIT 1) AS user_agent
+             COALESCE(
+               (SELECT cv.user_agent FROM campaign_views cv, me WHERE cv.session_id = me.session_id
+                 ORDER BY cv.viewed_at DESC LIMIT 1),
+               (SELECT e.user_agent FROM external_order_rows e, me
+                 WHERE me.session_id LIKE 'ext:%' AND e.device_id = substr(me.session_id, 5) AND e.user_agent IS NOT NULL
+                 ORDER BY e.created_at DESC LIMIT 1)
+             ) AS user_agent,
+             (SELECT jsonb_build_object(
+                       'rows', count(*),
+                       'medianFillSeconds', percentile_disc(0.5) WITHIN GROUP (ORDER BY e.fill_seconds),
+                       'pastedRows', count(*) FILTER (WHERE e.pasted > 0),
+                       'noTypingRows', count(*) FILTER (WHERE e.keys_typed = 0),
+                       'maxTries', max(e.tries),
+                       'deviceSubmits', max(e.device_submits))
+                FROM external_order_rows e, me
+               WHERE me.session_id LIKE 'ext:%' AND e.device_id = substr(me.session_id, 5)
+                 AND e.created_at BETWEEN me.created_at - interval '30 days' AND me.created_at + interval '30 days'
+             ) AS external
       FROM s
       HAVING count(*) > 0
     `)) as unknown as Array<{
       customers: number; orders: number; first_order_at: Date | string | null; last_order_at: Date | string | null;
       within_2_min: number; shortest_gap_seconds: number | null; forms: number; media_buyers: number; user_agent: string | null;
+      external: { rows: number; medianFillSeconds: number | null; pastedRows: number; noTypingRows: number; maxTries: number | null; deviceSubmits: number | null } | null;
     }>;
     if (!row) return null;
     const iso = (v: Date | string | null) => (v == null ? null : new Date(v).toISOString());
@@ -5457,6 +5483,7 @@ export class OrdersService {
       forms: row.forms,
       mediaBuyers: row.media_buyers,
       device: describeDevice(row.user_agent),
+      external: row.external && row.external.rows > 0 ? row.external : null,
     };
   }
 
@@ -6601,6 +6628,9 @@ export class OrdersService {
       teamMemberIds?: string[];
       /** When true, include raw customerPhone in results (for exports). Caller must gate on export permission. */
       includeRawPhone?: boolean;
+      /** When true, compute `typedInCustomers` ("Typed in" tag). Admin / Support only
+       *  (owner 2026-12-14: internal tracking, never shown to MBs or HoM). */
+      includeTypedIn?: boolean;
     },
   ) {
     // Skip the exclusion gate when explicitly querying DELETED orders —
@@ -6947,13 +6977,19 @@ export class OrdersService {
       // "Typed in" tag (owner 2026-12-11): how many different customers ordered
       // from this order's browser within 30 days either side. A customer orders
       // from their own phone; one browser ordering for many people is someone
-      // typing orders in. Uses orders_session_id_idx. Table-qualified by hand:
+      // typing orders in. External-form orders count too when the form runs
+      // our tracking script (session_id = 'ext:<device>', 0380). Uses
+      // orders_session_id_idx. Table-qualified by hand:
       // drizzle drops the table name in a single-table select.
-      typedInCustomers: sql<number | null>`CASE WHEN "orders"."session_id" IS NULL OR "orders"."capture_source" IS NOT NULL THEN NULL ELSE (
+      // Admin / Support only (owner 2026-12-14): everyone else gets NULL, so the
+      // tag never renders and the number never leaves the API.
+      typedInCustomers: listOpts?.includeTypedIn
+        ? sql<number | null>`CASE WHEN "orders"."session_id" IS NULL OR ("orders"."capture_source" IS NOT NULL AND "orders"."capture_source" <> 'EXTERNAL_FORM') THEN NULL ELSE (
         SELECT count(DISTINCT s.customer_phone_hash)::int FROM all_orders s
         WHERE s.session_id = "orders"."session_id"
           AND s.created_at BETWEEN "orders"."created_at" - interval '30 days' AND "orders"."created_at" + interval '30 days'
-      ) END`,
+      ) END`
+        : sql<number | null>`NULL::int`,
       // "Already a cart order" (cart_order_check) — shown as a badge; blocks Confirm.
       cartOrderCheck: schema.orders.cartOrderCheck,
       // Follow-up flag — shown as a badge when order was reopened via Follow Up page.

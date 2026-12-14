@@ -101,6 +101,14 @@ export const cartRouter = router({
           // carts in the list. CS work queues omit it → strict (open-only) so a
           // cart already recovered into an order can't be re-worked on front call.
           includeRecovered: z.boolean().optional(),
+          // Marketing Orders: also list the MB's external form "Cart Abandonment"
+          // rows ('all'), or only those ('external'). Default: our own forms only.
+          sources: z.enum(['form', 'external', 'all']).optional(),
+          productId: z.string().uuid().optional(),
+          campaignId: z.string().uuid().optional(),
+          // Page currency filter; with `sources` the top-bar country applies too
+          // (same countries as the Marketing Orders Cart Abandonment tile).
+          currencyCode: z.string().trim().toUpperCase().max(5).optional(),
         })
         .optional(),
     )
@@ -137,6 +145,12 @@ export const cartRouter = router({
         startDate: input?.startDate,
         endDate: input?.endDate,
         includeRecovered: input?.includeRecovered ?? false,
+        sources: input?.sources,
+        currencyCodes: input?.sources
+          ? [selectedCountryCode(ctx), input.currencyCode].filter((c): c is string => !!c)
+          : null,
+        productId: input?.productId,
+        campaignId: input?.campaignId,
       });
       const shown = await cartPhonesForViewer(result.items, ctx.user);
       return {
