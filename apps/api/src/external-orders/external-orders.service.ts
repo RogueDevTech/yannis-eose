@@ -209,7 +209,11 @@ export class ExternalOrdersService {
       await this.db.execute(sql`
         UPDATE external_order_rows
         SET result = ${result.duplicate ? 'DUPLICATE' : 'CREATED'}, order_id = ${result.orderId},
-            order_number = ${orderNumber}, flags = ${sql.raw(`ARRAY[${flags.map((f) => `'${f}'`).join(',')}]::text[]`)}
+            order_number = ${orderNumber}, flags = ${sql.raw(`ARRAY[${flags.map((f) => `'${f}'`).join(',')}]::text[]`)},
+            device_id = ${row.tracking.deviceId}, user_agent = ${row.tracking.userAgent},
+            fill_seconds = ${row.tracking.fillSeconds}, tries = ${row.tracking.tries},
+            device_submits = ${row.tracking.deviceSubmits}, keys_typed = ${row.tracking.keysTyped},
+            pasted = ${row.tracking.pasted}
         WHERE id = ${ledgerId}
       `);
       await this.cache.delPattern('cache:orders:aggregates:*').catch(() => {});
@@ -274,6 +278,8 @@ export class ExternalOrdersService {
       items: [{ productId, quantity: row.quantity, unitPrice: row.cost, offerLabel }],
       totalAmount: row.cost,
       currencyCode: currency,
+      // Device from the tracking script: the Typed in tag counts customers per device.
+      sessionId: externalSessionId(row),
     } as CreateOrderInput;
     const res = await this.ordersService.create(input, null, 'edge-form', {
       captureSource: EXTERNAL_FORM_CAPTURE_SOURCE,
@@ -331,6 +337,8 @@ export class ExternalOrdersService {
         RETURNING id
       `)) as unknown as Array<{ id: string }>;
       const id = created!.id;
+      const sessionId = externalSessionId(row);
+      if (sessionId) await tx.execute(sql`UPDATE all_orders SET session_id = ${sessionId} WHERE id = ${id}`);
       if (productId) {
         await tx.execute(sql`
           INSERT INTO cart_order_items (id, cart_order_id, product_id, quantity, unit_price, offer_label)
@@ -504,4 +512,9 @@ export class ExternalOrdersService {
     const [r] = (await this.db.execute(sql`SELECT order_number FROM all_orders WHERE id = ${orderId}`)) as unknown as Array<{ order_number: number | null }>;
     return r?.order_number ?? null;
   }
+}
+
+/** orders.session_id for an external row: the tracking script's device, namespaced so it never matches our own form's ids. */
+export function externalSessionId(row: Pick<ExternalOrderRow, 'tracking'>): string | undefined {
+  return row.tracking.deviceId ? `ext:${row.tracking.deviceId}` : undefined;
 }
