@@ -117,3 +117,8 @@ export function getPresetRange(preset: DatePreset): { startDate: string; endDate
       return { startDate: today, endDate: today };
   }
 }
+
+/** Today's date in Africa/Lagos as YYYY-MM-DD. */
+export function lagosToday(): string {
+  return toYMD(new Date());
+}

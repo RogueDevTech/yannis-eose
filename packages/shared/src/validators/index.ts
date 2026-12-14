@@ -173,6 +173,7 @@ export {
   userCompensationSchema,
   createStaffSchema,
   updateStaffSchema,
+  lastWorkingDaySchema,
   listUsersSchema,
   usersRosterSummarySchema,
   // Multi-country staff phone: one rule for the API, the form and the importer.

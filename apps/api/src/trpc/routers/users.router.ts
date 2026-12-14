@@ -3,6 +3,7 @@ import { router, authedProcedure, permissionProcedure } from '../trpc';
 import {
   createStaffSchema,
   updateStaffSchema,
+  lastWorkingDaySchema,
   listUsersSchema,
   usersRosterSummarySchema,
   searchUsersForPushTargetSchema,
@@ -381,9 +382,16 @@ export const usersRouter = router({
    */
   deactivate: permissionProcedure('users.deactivate')
     .meta({ branchScopedMutation: true })
-    .input(z.object({ userId: z.string().uuid(), branchId: z.string().uuid().optional() }))
+    .input(
+      z.object({
+        userId: z.string().uuid(),
+        branchId: z.string().uuid().optional(),
+        // Last working day (YYYY-MM-DD), saved as exit_date. Omitted = today.
+        lastWorkingDay: lastWorkingDaySchema.optional(),
+      }),
+    )
     .mutation(async ({ input, ctx }) => {
-      return getUsersService().deactivate(input.userId, ctx.user);
+      return getUsersService().deactivate(input.userId, ctx.user, input.lastWorkingDay);
     }),
 
   /**
