@@ -126,12 +126,20 @@ export function CachedAwait<T>({
   // swap to fresh data. The dependency on `resolve` re-runs this effect when
   // the loader produces a new promise (e.g. after revalidation or filter
   // change), which is exactly what we want.
+  // One quiet automatic retry per page key. The server cuts a deferred
+  // section off after ABORT_DELAY (15s) and it arrives as "Unexpected Server
+  // Error"; this happens mostly on the first open after a quiet spell, when the
+  // database and caches are cold. The second load is warm and usually fast, so
+  // retry once behind the loading skeleton before showing the error card.
+  const autoRetriedRef = useRef<Set<string>>(new Set());
+
   useEffect(() => {
     let cancelled = false;
     setError(null);
     Promise.resolve(resolve)
       .then((data) => {
         if (cancelled) return;
+        autoRetriedRef.current.delete(cacheKey);
         setCachedLoaderEntry(cacheKey, data);
         if (loaderShell && deferredKey) {
           setFullLoaderEntry(cacheKey, { ...loaderShell, [deferredKey]: data });
@@ -141,6 +149,11 @@ export function CachedAwait<T>({
       })
       .catch((err: unknown) => {
         if (cancelled) return;
+        if (!autoRetriedRef.current.has(cacheKey)) {
+          autoRetriedRef.current.add(cacheKey);
+          runSafeRevalidate(() => revalidator.revalidate());
+          return;
+        }
         setError(err instanceof Error ? err : new Error(String(err)));
       });
     return () => {
@@ -180,7 +193,9 @@ export function CachedAwait<T>({
             Couldn’t load this section
           </p>
           <p className="text-xs text-danger-700 dark:text-danger-300 mt-1">
-            {error.message || 'The server took too long to respond.'}
+            {!error.message || /unexpected server error/i.test(error.message)
+              ? 'The server took too long to respond. Please try again.'
+              : error.message}
           </p>
         </div>
         <button
