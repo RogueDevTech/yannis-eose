@@ -641,9 +641,25 @@ export class CartService {
      * second CS agent re-works it on front call. Defaults to strict.
      */
     includeRecovered?: boolean;
+    /**
+     * Which abandoned forms to list: 'form' (default, our own forms), 'external'
+     * (an MB's external Sheet form, see `externalCartConditions`) or 'all'.
+     * Same meaning as `countAllCarts` so the Marketing Orders tile and list agree.
+     */
+    sources?: CartSources;
+    /** Country filter(s), as `countAllCarts`. */
+    currencyCodes?: string[] | null;
+    /** Marketing Orders Form / Product filters, as `countAllCarts`. */
+    campaignId?: string | null;
+    productId?: string | null;
   } = {}): Promise<{
     items: Array<{
       id: string;
+      /** 'form' = our own form's cart; 'external' = an MB's external form row (id = its cart order). */
+      source: 'form' | 'external';
+      /** External rows: the cart order it became, for the MB to follow. Null for form carts. */
+      cartOrderNumber: number | null;
+      cartOrderStatus: string | null;
       customerName: string;
       customerPhoneDisplay: string;
       customerPhone: string | null;
@@ -653,7 +669,8 @@ export class CartService {
       branchId: string | null;
       productId: string | null;
       productName: string | null;
-      campaignId: string;
+      /** Null for external form rows (no campaign). */
+      campaignId: string | null;
       campaignName: string | null;
       // Media buyer who owns the cart's campaign — surfaced so the cart-
       // abandonment view shows attribution, same as the orders table.
@@ -704,19 +721,59 @@ export class CartService {
     const baseConditions = opts.includeRecovered
       ? this.abandonedCartConditions(opts)
       : this.openCartConditions(opts);
-    const abandonedWhere = and(...baseConditions, searchClause);
-    const totalRows = await this.db
-      .select({ count: count() })
-      .from(schema.cartAbandonments)
-      .leftJoin(schema.campaigns, eq(schema.cartAbandonments.campaignId, schema.campaigns.id))
-      .where(abandonedWhere);
-    const total = Number(totalRows[0]?.count ?? 0);
+    const abandonedWhere = and(
+      ...baseConditions,
+      ...this.cartCountryConditions(opts.currencyCodes),
+      ...this.cartFormFilterConditions(opts),
+      searchClause,
+    ) ?? sql`true`;
+    const sources = opts.sources ?? 'form';
+    const useForm = sources !== 'external';
+    const useExternal = sources !== 'form';
+    const externalScope: ExternalCartScope = { ...opts, search: trimmedSearch ?? null };
+    const [formTotal, externalTotal] = await Promise.all([
+      useForm
+        ? this.db
+            .select({ count: count() })
+            .from(schema.cartAbandonments)
+            .leftJoin(schema.campaigns, eq(schema.cartAbandonments.campaignId, schema.campaigns.id))
+            .where(abandonedWhere)
+            .then((r) => Number(r[0]?.count ?? 0))
+        : Promise.resolve(0),
+      useExternal ? this.countExternalCarts(externalScope) : Promise.resolve(0),
+    ]);
+    const total = formTotal + externalTotal;
     const totalPages = total === 0 ? 0 : Math.ceil(total / limit);
     if (totalPages > 0 && page > totalPages) page = totalPages;
 
     const offset = (page - 1) * limit;
 
-    const rows = await this.db
+    // One page across both sources, newest first: pick the page's ids, then
+    // load each source's rows. Form-only keeps the single query below.
+    let formIds: string[] | null = null;
+    let pageKeys: Array<{ src: 'form' | 'external'; id: string }> = [];
+    if (useExternal) {
+      pageKeys = (await this.db.execute(sql`
+        SELECT src, id FROM (
+          ${useForm
+            ? sql`SELECT 'form'::text AS src, ${schema.cartAbandonments.id} AS id, ${schema.cartAbandonments.updatedAt} AS ts
+                  FROM ${schema.cartAbandonments}
+                  LEFT JOIN ${schema.campaigns} ON ${schema.cartAbandonments.campaignId} = ${schema.campaigns.id}
+                  WHERE ${abandonedWhere}
+                  UNION ALL`
+            : sql``}
+          SELECT 'external'::text AS src, co.id AS id, r.created_at AS ts
+          FROM external_order_rows r
+          JOIN cart_orders co ON co.id = r.order_id
+          WHERE ${this.externalCartConditions(externalScope)}
+        ) u
+        ORDER BY ts DESC, id DESC
+        LIMIT ${limit} OFFSET ${offset}
+      `)) as unknown as Array<{ src: 'form' | 'external'; id: string }>;
+      formIds = pageKeys.filter((k) => k.src === 'form').map((k) => k.id);
+    }
+
+    const rows = formIds !== null && formIds.length === 0 ? [] : await this.db
       .select({
         id: schema.cartAbandonments.id,
         customerName: schema.cartAbandonments.customerName,
@@ -770,14 +827,16 @@ export class CartService {
           sql`coalesce(${schema.cartAbandonments.mediaBuyerId}, ${schema.campaigns.mediaBuyerId})`,
         ),
       )
-      .where(abandonedWhere)
+      .where(formIds !== null ? inArray(schema.cartAbandonments.id, formIds) : abandonedWhere)
       .orderBy(desc(schema.cartAbandonments.updatedAt))
       .limit(limit)
-      .offset(offset);
+      .offset(formIds !== null ? 0 : offset);
 
-    return {
-      items: rows.map((r) => ({
+    const formItems = rows.map((r) => ({
         id: r.id,
+        source: 'form' as 'form' | 'external',
+        cartOrderNumber: null as number | null,
+        cartOrderStatus: null as string | null,
         customerName: r.customerName,
         customerPhoneDisplay: maskCartPhone(r.customerPhone, r.customerPhoneHash, r.currencyCode),
         // Raw, never reformatted: "Convert to order" copies it into a new order
@@ -787,7 +846,7 @@ export class CartService {
         branchId: r.campaignBranchId ?? null,
         productId: r.productId,
         productName: r.productName ?? null,
-        campaignId: r.campaignId,
+        campaignId: r.campaignId as string | null,
         campaignName: r.campaignName ?? null,
         mediaBuyerId: r.mediaBuyerId ?? null,
         mediaBuyerName: r.mediaBuyerName ?? null,
@@ -808,11 +867,82 @@ export class CartService {
         duplicateOfOrderId: r.duplicateOfOrderId ?? null,
         duplicateOfCartOrderId: r.duplicateOfCartOrderId ?? null,
         duplicateOfFollowUpOrderId: r.duplicateOfFollowUpOrderId ?? null,
-      })),
-      total,
-      page,
-      limit,
-    };
+      }));
+    if (!useExternal) return { items: formItems, total, page, limit };
+
+    const externalIds = pageKeys.filter((k) => k.src === 'external').map((k) => k.id);
+    const externalItems = await this.loadExternalCartItems(externalIds, opts.includeRawPhone === true);
+    const byKey = new Map<string, (typeof formItems)[number]>();
+    for (const it of formItems) byKey.set(`form:${it.id}`, it);
+    for (const it of externalItems) byKey.set(`external:${it.id}`, it);
+    const items = pageKeys.map((k) => byKey.get(`${k.src}:${k.id}`)).filter((it): it is (typeof formItems)[number] => !!it);
+    return { items, total, page, limit };
+  }
+
+  /** List rows for external form cart abandonments, same shape as `listAbandoned` items. */
+  private async loadExternalCartItems(cartOrderIds: string[], includeRawPhone: boolean) {
+    if (cartOrderIds.length === 0) return [];
+    const rows = (await this.db.execute(sql`
+      SELECT co.id, co.order_number, co.status::text AS status, co.customer_name,
+             co.customer_phone, co.customer_phone_hash, co.currency_code, co.branch_id,
+             r.media_buyer_id, u.name AS media_buyer_name, r.created_at,
+             ci.product_id, p.name AS product_name, ci.offer_label, ci.quantity,
+             co.customer_email, co.customer_address, co.delivery_address, co.delivery_state,
+             co.delivery_notes, co.customer_gender, co.preferred_delivery_date::text AS preferred_delivery_date,
+             co.payment_method::text AS payment_method
+      FROM external_order_rows r
+      JOIN cart_orders co ON co.id = r.order_id
+      LEFT JOIN users u ON u.id = r.media_buyer_id
+      LEFT JOIN LATERAL (
+        SELECT x.product_id, x.offer_label, x.quantity FROM cart_order_items x
+        WHERE x.cart_order_id = co.id ORDER BY x.id LIMIT 1
+      ) ci ON true
+      LEFT JOIN products p ON p.id = ci.product_id
+      WHERE r.kind = 'CART' AND co.id IN (${sql.join(cartOrderIds.map((id) => sql`${id}::uuid`), sql`, `)})
+    `)) as unknown as Array<{
+      id: string; order_number: number | null; status: string | null; customer_name: string;
+      customer_phone: string | null; customer_phone_hash: string; currency_code: string | null; branch_id: string | null;
+      media_buyer_id: string | null; media_buyer_name: string | null; created_at: Date | string;
+      product_id: string | null; product_name: string | null; offer_label: string | null; quantity: number | null;
+      customer_email: string | null; customer_address: string | null; delivery_address: string | null;
+      delivery_state: string | null; delivery_notes: string | null; customer_gender: string | null;
+      preferred_delivery_date: string | null; payment_method: string | null;
+    }>;
+    return rows.map((r) => ({
+      id: r.id,
+      source: 'external' as const,
+      cartOrderNumber: r.order_number ?? null,
+      cartOrderStatus: r.status ?? null,
+      customerName: r.customer_name,
+      customerPhoneDisplay: maskCartPhone(r.customer_phone, r.customer_phone_hash, r.currency_code),
+      customerPhone: includeRawPhone ? r.customer_phone ?? null : null,
+      currencyCode: r.currency_code ?? null,
+      branchId: r.branch_id ?? null,
+      productId: r.product_id ?? null,
+      productName: r.product_name ?? null,
+      campaignId: null,
+      campaignName: null,
+      mediaBuyerId: r.media_buyer_id ?? null,
+      mediaBuyerName: r.media_buyer_name ?? null,
+      offerLabel: r.offer_label ?? null,
+      updatedAt: new Date(r.created_at),
+      customerEmail: r.customer_email ?? null,
+      customerAddress: r.customer_address ?? null,
+      deliveryAddress: r.delivery_address ?? null,
+      deliveryState: r.delivery_state ?? null,
+      deliveryNotes: r.delivery_notes ?? null,
+      customerGender: r.customer_gender ?? null,
+      preferredDeliveryDate: r.preferred_delivery_date ?? null,
+      paymentMethod: r.payment_method ?? null,
+      quantity: r.quantity ?? null,
+      customFieldValues: null,
+      // Already in the Cart Orders pipeline: CS calls it from there.
+      recovered: true,
+      skipReason: null,
+      duplicateOfOrderId: null,
+      duplicateOfCartOrderId: null,
+      duplicateOfFollowUpOrderId: null,
+    }));
   }
 
   /**
@@ -1433,8 +1563,32 @@ export class CartService {
       campaignId?: string | null;
       /** Marketing Orders Product filter: only carts for this product. */
       productId?: string | null;
+      /**
+       * Which abandoned forms to count. 'form' (default) = carts from our own
+       * forms (cart_abandonments). 'external' = an MB's external Sheet form
+       * "Cart Abandonment" rows. 'all' = both. See `externalCartConditions`.
+       */
+      sources?: CartSources;
     } = {},
   ): Promise<number> {
+    const sources = opts.sources ?? 'form';
+    const [formCount, externalCount] = await Promise.all([
+      sources === 'external' ? Promise.resolve(0) : this.countFormCarts(opts),
+      sources === 'form' ? Promise.resolve(0) : this.countExternalCarts(opts),
+    ]);
+    return formCount + externalCount;
+  }
+
+  private async countFormCarts(opts: {
+    mediaBuyerId?: string | null;
+    branchId?: string | null;
+    effectiveBranchIds?: string[] | null;
+    startDate?: string | null;
+    endDate?: string | null;
+    currencyCodes?: string[] | null;
+    campaignId?: string | null;
+    productId?: string | null;
+  }): Promise<number> {
     const conditions: SQL[] = [
       eq(schema.cartAbandonments.status, 'ABANDONED'),
     ];
@@ -1465,7 +1619,70 @@ export class CartService {
       .where(and(...conditions));
     return Number(res[0]?.count ?? 0);
   }
+
+  // ── External form cart abandonments ─────────────────────────────────
+
+  /**
+   * "Cart Abandonment" rows from an MB's external Sheet form (owner
+   * 2026-12-14). The Sheet sends them straight in as a cart order for CS, so
+   * they never get a cart_abandonments row and the MB could not see them.
+   * One definition, shared by the count and the list so the tile and its list
+   * agree: rows that made a cart order (result CREATED; a resend or a
+   * duplicate of an existing order is not a new abandoned form), credited to
+   * the row's MB, dated when we received the row, scoped by the cart order's
+   * branch (the MB's branch) and country. External forms have no campaign, so
+   * a Form filter leaves them all out.
+   * Query alias: `r` = external_order_rows, `co` = cart_orders.
+   */
+  private externalCartConditions(opts: ExternalCartScope): SQL {
+    const c: SQL[] = [sql`r.kind = 'CART'`, sql`r.result = 'CREATED'`];
+    if (opts.mediaBuyerId) {
+      c.push(opts.mediaBuyerId === '__system__' ? sql`false` : sql`r.media_buyer_id = ${opts.mediaBuyerId}::uuid`);
+    }
+    if (opts.branchId) {
+      c.push(sql`co.branch_id = ${opts.branchId}::uuid`);
+    } else if (opts.effectiveBranchIds && opts.effectiveBranchIds.length > 0) {
+      c.push(sql`co.branch_id IN (${sql.join(opts.effectiveBranchIds.map((id) => sql`${id}::uuid`), sql`, `)})`);
+    }
+    if (opts.startDate) c.push(sql`r.created_at >= ${nigeriaDayStart(opts.startDate).toISOString()}::timestamptz`);
+    if (opts.endDate) c.push(sql`r.created_at <= ${nigeriaDayEnd(opts.endDate).toISOString()}::timestamptz`);
+    for (const code of normalizeCountryCodes(opts.currencyCodes)) {
+      c.push(sql`upper(co.currency_code) = ${code}`);
+    }
+    if (opts.campaignId) c.push(sql`false`);
+    if (opts.productId) {
+      c.push(sql`EXISTS (SELECT 1 FROM cart_order_items ci WHERE ci.cart_order_id = co.id AND ci.product_id = ${opts.productId}::uuid)`);
+    }
+    const search = opts.search?.trim();
+    if (search) c.push(sql`co.customer_name ILIKE ${`%${search}%`}`);
+    return sql.join(c, sql` AND `);
+  }
+
+  private async countExternalCarts(opts: ExternalCartScope): Promise<number> {
+    const rows = (await this.db.execute(sql`
+      SELECT count(*)::int AS n
+      FROM external_order_rows r
+      JOIN cart_orders co ON co.id = r.order_id
+      WHERE ${this.externalCartConditions(opts)}
+    `)) as unknown as Array<{ n: number }>;
+    return Number(rows[0]?.n ?? 0);
+  }
 }
+
+/** Which abandoned forms a cart count or list covers. */
+export type CartSources = 'form' | 'external' | 'all';
+
+type ExternalCartScope = {
+  mediaBuyerId?: string | null;
+  branchId?: string | null;
+  effectiveBranchIds?: string[] | null;
+  startDate?: string | null;
+  endDate?: string | null;
+  currencyCodes?: string[] | null;
+  campaignId?: string | null;
+  productId?: string | null;
+  search?: string | null;
+};
 
 /** Distinct, upper-cased, non-empty currency codes. */
 function normalizeCountryCodes(codes: string[] | null | undefined): string[] {
