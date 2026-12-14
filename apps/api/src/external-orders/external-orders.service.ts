@@ -10,7 +10,7 @@ import { OrdersService, type OfferCheckResult } from '../orders/orders.service';
 import { CartOrdersService } from '../cart-orders/cart-orders.service';
 import { EXTERNAL_FORM_CAPTURE_SOURCE } from '../cart-orders/unsubmitted-form';
 import { CacheService } from '../common/cache/cache.service';
-import type { ExternalOrderRow } from './external-order-row.schema';
+import { trackingFrom, type ExternalOrderRow } from './external-order-row.schema';
 
 /**
  * External order form intake (owner 2026-12-08).
@@ -176,6 +176,9 @@ export class ExternalOrdersService {
     }
 
     try {
+      // Script-only tracking: the form's script beaconed its signals on submit;
+      // match them to this row by phone (30 min) unless the row carries its own.
+      const signalId = row.tracking.deviceId ? null : await this.takeSignal(row);
       const tiers = product ? await this.tiersForProduct(product.id) : [];
       const currency = row.currency;
       // Cart row with no cost: price it from the product's offer for that
@@ -216,6 +219,9 @@ export class ExternalOrdersService {
             pasted = ${row.tracking.pasted}
         WHERE id = ${ledgerId}
       `);
+      if (signalId) {
+        await this.db.execute(sql`UPDATE external_form_signals SET matched_row_id = ${ledgerId} WHERE id = ${signalId}`);
+      }
       await this.cache.delPattern('cache:orders:aggregates:*').catch(() => {});
       return { http: 200, body: { status: result.duplicate ? 'duplicate' : 'created', orderNumber, type } };
     } catch (err) {
@@ -353,6 +359,69 @@ export class ExternalOrdersService {
       return id;
     });
     return { orderId, duplicate: false };
+  }
+
+  // ── Tracking script signals (script-only mode) ───────────────────────
+
+  /**
+   * The newest unmatched signal for this row's phone from the last 30 minutes:
+   * copies it onto row.tracking and returns its id (marked matched by the caller).
+   */
+  private async takeSignal(row: ExternalOrderRow): Promise<string | null> {
+    try {
+      const tailHash = phoneTailHash(row.phone);
+      if (!tailHash) return null;
+      const [sig] = (await this.db.execute(sql`
+        SELECT id, device_id, user_agent, fill_seconds, tries, device_submits, keys_typed, pasted
+        FROM external_form_signals
+        WHERE phone_tail_hash = ${tailHash} AND matched_row_id IS NULL AND created_at >= now() - interval '30 minutes'
+        ORDER BY created_at DESC LIMIT 1
+      `)) as unknown as Array<Record<string, unknown> & { id: string }>;
+      if (!sig) return null;
+      row.tracking = trackingFrom(sig);
+      return row.tracking.deviceId ? sig.id : null;
+    } catch {
+      return null; // tracking never changes the intake answer
+    }
+  }
+
+  /**
+   * POST /api/external/track: the script's beacon on submit. Stores the
+   * signals (phone only as a hash). If the Sheet row already arrived (last 30
+   * min, same phone, no device yet), attaches the device to it now.
+   */
+  async recordSignal(body: Record<string, unknown>): Promise<void> {
+    const tracking = trackingFrom(body);
+    if (!tracking.deviceId) return;
+    const digits = String(body['phone'] ?? '').replace(/\D/g, '');
+    const tail = digits.length >= 9 && digits.length <= 15 ? digits.slice(-9) : null;
+    const tailHash = phoneTailHash(digits);
+    const page = String(body['page'] ?? '').slice(0, 200) || null;
+    const [sig] = (await this.db.execute(sql`
+      INSERT INTO external_form_signals (device_id, user_agent, fill_seconds, tries, device_submits, keys_typed, pasted, phone_tail_hash, page)
+      VALUES (${tracking.deviceId}, ${tracking.userAgent}, ${tracking.fillSeconds}, ${tracking.tries},
+              ${tracking.deviceSubmits}, ${tracking.keysTyped}, ${tracking.pasted}, ${tailHash}, ${page})
+      RETURNING id
+    `)) as unknown as Array<{ id: string }>;
+    if (!tail || !sig) return;
+
+    const [late] = (await this.db.execute(sql`
+      SELECT e.id, e.order_id FROM external_order_rows e JOIN all_orders o ON o.id = e.order_id
+      WHERE right(regexp_replace(coalesce(o.customer_phone, ''), '\\D', '', 'g'), 9) = ${tail} AND e.device_id IS NULL AND e.result = 'CREATED'
+        AND e.created_at >= now() - interval '30 minutes'
+      ORDER BY e.created_at DESC LIMIT 1
+    `)) as unknown as Array<{ id: string; order_id: string }>;
+    if (!late) return;
+    await this.db.execute(sql`
+      UPDATE external_order_rows SET device_id = ${tracking.deviceId}, user_agent = ${tracking.userAgent},
+             fill_seconds = ${tracking.fillSeconds}, tries = ${tracking.tries}, device_submits = ${tracking.deviceSubmits},
+             keys_typed = ${tracking.keysTyped}, pasted = ${tracking.pasted}
+      WHERE id = ${late.id}
+    `);
+    await withActor(this.db, { id: SYSTEM_ACTOR_ID }, (tx) =>
+      tx.execute(sql`UPDATE all_orders SET session_id = ${`ext:${tracking.deviceId}`} WHERE id = ${late.order_id} AND session_id IS NULL`),
+    );
+    await this.db.execute(sql`UPDATE external_form_signals SET matched_row_id = ${late.id} WHERE id = ${sig.id}`);
   }
 
   // ── Cross-funnel trace ───────────────────────────────────────────────
@@ -517,4 +586,11 @@ export class ExternalOrdersService {
 /** orders.session_id for an external row: the tracking script's device, namespaced so it never matches our own form's ids. */
 export function externalSessionId(row: Pick<ExternalOrderRow, 'tracking'>): string | undefined {
   return row.tracking.deviceId ? `ext:${row.tracking.deviceId}` : undefined;
+}
+
+/** Hash of a phone's last 9 digits: 0803... and 803... (and +234 803...) match. Never stored raw. */
+export function phoneTailHash(phone: string): string | null {
+  const digits = phone.replace(/\D/g, '');
+  if (digits.length < 9 || digits.length > 15) return null;
+  return createHash('sha256').update(`yannis:phone-tail:${digits.slice(-9)}`).digest('hex');
 }
