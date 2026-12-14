@@ -29,6 +29,14 @@ export const externalOrderRowSchema = z
     status: text,
     mbid: text,
     currency: text,
+    // Tracking script fields (0380, optional): see External_Form_Tracking_Guide.
+    device_id: text,
+    user_agent: text,
+    fill_seconds: text,
+    tries: text,
+    device_submits: text,
+    keys_typed: text,
+    pasted: text,
   })
   .passthrough()
   .transform((r) => ({
@@ -49,7 +57,23 @@ export const externalOrderRowSchema = z
     currency: (r.currency || 'NGN').toUpperCase().slice(0, 5),
     /** "Cart Abandonment" (any case/spacing) = filled but not submitted. Anything else = an order. */
     isCart: /cart/i.test(r.status) && /abandon/i.test(r.status),
+    tracking: {
+      deviceId: /^[A-Za-z0-9-]{8,64}$/.test(r.device_id) ? r.device_id : null,
+      userAgent: r.user_agent ? r.user_agent.slice(0, 400) : null,
+      fillSeconds: count(r.fill_seconds),
+      tries: count(r.tries),
+      deviceSubmits: count(r.device_submits),
+      keysTyped: count(r.keys_typed),
+      pasted: count(r.pasted),
+    },
   }));
+
+/** A whole number 0..1,000,000 from a Sheet cell, else null. */
+function count(v: string): number | null {
+  if (!/^\d{1,7}$/.test(v)) return null;
+  const n = Number(v);
+  return n <= 1_000_000 ? n : null;
+}
 
 export type ExternalOrderRow = z.infer<typeof externalOrderRowSchema>;
 

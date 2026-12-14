@@ -60,4 +60,25 @@ describe('externalOrderRowSchema', () => {
     const r = externalOrderRowSchema.parse({ ...sample, status: 'Order', cost: '', product_name: '' });
     expect(missingRequired(r)).toEqual(['product_name', 'cost']);
   });
+
+  it('reads the tracking script fields, and drops bad values', () => {
+    const r = externalOrderRowSchema.parse({
+      ...sample, device_id: '3f1a2b4c-5d6e-4b55-9d0e-0193a4f27c1e', user_agent: 'Mozilla/5.0 (Linux; Android 13; itel S665L)',
+      fill_seconds: '42', tries: '1', device_submits: '318', keys_typed: '0', pasted: '6',
+    });
+    expect(r.tracking).toEqual({
+      deviceId: '3f1a2b4c-5d6e-4b55-9d0e-0193a4f27c1e', userAgent: 'Mozilla/5.0 (Linux; Android 13; itel S665L)',
+      fillSeconds: 42, tries: 1, deviceSubmits: 318, keysTyped: 0, pasted: 6,
+    });
+    const bad = externalOrderRowSchema.parse({ ...sample, device_id: "x'; drop", fill_seconds: '-3', tries: 'abc' });
+    expect(bad.tracking.deviceId).toBeNull();
+    expect(bad.tracking.fillSeconds).toBeNull();
+    expect(bad.tracking.tries).toBeNull();
+  });
+
+  it('rows without the tracking script still work', () => {
+    const r = externalOrderRowSchema.parse(sample);
+    expect(r.tracking.deviceId).toBeNull();
+    expect(missingRequired(r)).toEqual([]);
+  });
 });
