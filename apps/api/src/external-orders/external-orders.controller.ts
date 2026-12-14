@@ -29,6 +29,23 @@ export class ExternalOrdersController {
     return res.status(200).send(EXTERNAL_TRACK_SCRIPT);
   }
 
+  /**
+   * Beacon from track.js on submit (no key: it only records signals, never
+   * creates or changes an order). Always 204 so the form is never affected.
+   */
+  @Public()
+  @Post('track')
+  @HttpCode(204)
+  async track(@Body() body: unknown, @Res() res: Response) {
+    res.setHeader('Access-Control-Allow-Origin', '*');
+    if (body && typeof body === 'object') {
+      await this.service.recordSignal(body as Record<string, unknown>).catch((err) => {
+        this.logger.warn(`external track signal not saved: ${err instanceof Error ? err.message : err}`);
+      });
+    }
+    return res.status(204).end();
+  }
+
   @Public()
   @Get('products')
   async products(@Headers('x-api-key') apiKey: string | undefined, @Res() res: Response) {
