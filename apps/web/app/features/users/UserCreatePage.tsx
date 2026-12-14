@@ -12,9 +12,6 @@ import { FormSelect } from '~/components/ui/form-select';
 import { SearchableSelect } from '~/components/ui/searchable-select';
 import { RadioGroup } from '~/components/ui/radio-group';
 import { LastWorkingDayField } from '~/components/ui/last-working-day-field';
-
-/** Statuses that take someone off staff: they need a last working day. */
-const LEAVING_STATUSES = ['INACTIVE', 'DEACTIVATED', 'ARCHIVED'];
 import type {
   UserCreateLoaderData,
   UserCreateProduct,
@@ -39,6 +36,9 @@ import {
 // HoCS / HoM / HoLogistics + HR_MANAGER: existing ACTIVE+PENDING holders shown
 // as a soft warning only. Multiple holders are allowed; HR is company-wide too.
 import { ORG_WIDE_DEPARTMENT_HEAD_ROLES } from '~/lib/rbac';
+
+/** Statuses that take someone off staff: they need a last working day. */
+const LEAVING_STATUSES = ['INACTIVE', 'DEACTIVATED', 'ARCHIVED'];
 const HEAD_ROLES = ['HEAD_OF_CS', 'HEAD_OF_MARKETING', 'HEAD_OF_LOGISTICS', 'HR_MANAGER'];
 
 /** Roles where Marketing/CS squad placement on create is optional (org-first staff). */
