@@ -264,6 +264,14 @@ export type CreateStaffInput = z.infer<typeof createStaffSchema>;
 // Update Staff — modify user details
 // ============================================
 
+/**
+ * A leaver's last working day (YYYY-MM-DD, Lagos), saved as users.exit_date.
+ * Payroll pays up to it; attendance shows the person only for months up to it.
+ */
+export const lastWorkingDaySchema = z
+  .string()
+  .regex(/^\d{4}-\d{2}-\d{2}$/, 'Last working day must be YYYY-MM-DD');
+
 export const updateStaffSchema = z.object({
   userId: z.string().uuid(),
   name: z.string().min(2).optional(),
@@ -277,6 +285,9 @@ export const updateStaffSchema = z.object({
   capacity: z.number().int().min(1).max(100).optional(),
   logisticsLocationId: z.string().uuid().nullable().optional(),
   status: z.enum(['PENDING', 'ACTIVE', 'INACTIVE', 'DEACTIVATED', 'ARCHIVED']).optional(),
+  // Last working day (YYYY-MM-DD) when this edit takes an ACTIVE person off staff
+  // (INACTIVE / DEACTIVATED / ARCHIVED). Saved as users.exit_date. Omitted = today.
+  exitDate: lastWorkingDaySchema.optional(),
   phone: staffPhoneSchema.nullable().optional(),
   visibleOrderStatuses: z.array(visibleOrderStatusSchema).nullable().optional(),
   restrictProductAccess: z.boolean().optional(),

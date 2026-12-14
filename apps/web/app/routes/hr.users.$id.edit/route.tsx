@@ -459,6 +459,11 @@ export async function action({ request, params }: ActionFunctionArgs) {
   const status = formData.get('status')?.toString();
   if (status && status !== target.status) {
     body.status = status;
+    // Taking someone off staff: send the last working day (saved as exit date).
+    const lastWorkingDay = formData.get('lastWorkingDay')?.toString().trim();
+    if (lastWorkingDay && target.status === 'ACTIVE' && ['INACTIVE', 'DEACTIVATED', 'ARCHIVED'].includes(status)) {
+      body.exitDate = lastWorkingDay;
+    }
   }
 
   const capacityStr = formData.get('capacity')?.toString();

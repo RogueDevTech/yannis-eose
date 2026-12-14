@@ -462,10 +462,11 @@ export async function action({ request, params }: ActionFunctionArgs) {
       return json({ error: 'Only the SuperAdmin can deactivate another Admin.' }, { status: 403 });
     }
 
+    const lastWorkingDay = formData.get('lastWorkingDay')?.toString().trim() || undefined;
     const res = await apiRequest<unknown>('/trpc/users.deactivate', {
       method: 'POST',
       cookie,
-      body: { userId },
+      body: { userId, ...(lastWorkingDay ? { lastWorkingDay } : {}) },
     });
 
     if (!res.ok) {
