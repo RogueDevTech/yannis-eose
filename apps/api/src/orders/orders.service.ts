@@ -2974,7 +2974,7 @@ export class OrdersService {
     // order (owner 2026-12-17, replaces the double-tap guard that returned the
     // first order). Not a setting: flagged whatever the company's duplicate
     // rules say, and never blocked by them. The flag is a label only; where the
-    // company's clean-up is on, the hourly clean-up clears early-stage repeats.
+    // company's clean-up is on, the 2-hourly clean-up clears early-stage repeats.
     // System resends (edge worker Redis / QStash retries) land here too.
     if (opts?.repeatOfOrderId) {
       exactRepeatWinner = await this.loadOrderAsDedupWinner(opts.repeatOfOrderId);
@@ -5733,7 +5733,7 @@ export class OrdersService {
     }
 
     const { customerPhone: _rawPhone, ...orderSafe } = order;
-    // Flagged duplicate the hourly clean-up will remove (company cleanupCron = DELETE).
+    // Flagged duplicate the 2-hourly clean-up will remove (company cleanupCron = DELETE).
     // Only the sure cases: early stage and not locked for follow-up (duplicateLosersQuery
     // skips frozen orders). CONFIRMED copies have extra conditions (DELETABLE_CONFIRMED),
     // so they keep the "compare and tell your Head of CS" banner. Drives the CS banner.
@@ -5741,6 +5741,9 @@ export class OrdersService {
       order.isDuplicate === 'FLAGGED' &&
       ['UNPROCESSED', 'CS_ASSIGNED', 'CS_ENGAGED'].includes(order.status) &&
       !order.frozenForFollowUp &&
+      // Paid online or paying: the clean-up never deletes it (duplicateLosersQuery).
+      order.paymentStatus !== 'PAID' &&
+      order.paymentStatus !== 'PENDING' &&
       (await this.duplicateRulesFor(order.branchId)).cleanupCron.mode === 'DELETE';
 
     return {
