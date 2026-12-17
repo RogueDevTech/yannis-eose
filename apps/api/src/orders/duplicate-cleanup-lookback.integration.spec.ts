@@ -152,6 +152,22 @@ describe.skipIf(SKIP_IF_NO_DB)('duplicate cleanup lookback', () => {
     expect((await losers(off)).has(flaggedEarly)).toBe(false);
   });
 
+  it('keeps a repeat on the list for at least an hour before deleting it (CEO 2026-12-17)', async () => {
+    const ctx = await setup();
+    const minsAgo = (n: number) => new Date(Date.now() - n * 60_000);
+    await order(ctx, { createdAt: minsAgo(180), status: 'CS_ASSIGNED' });
+    const fresh = await order(ctx, { createdAt: minsAgo(10), status: 'UNPROCESSED', isDuplicate: 'FLAGGED' });
+    const freshUnflagged = await order(ctx, { createdAt: minsAgo(5), status: 'UNPROCESSED' });
+    const hourOld = await order(ctx, { createdAt: minsAgo(70), status: 'UNPROCESSED', isDuplicate: 'FLAGGED' });
+    const found = await losers(ctx.rules);
+    expect(found.has(fresh)).toBe(false);
+    expect(found.has(freshUnflagged)).toBe(false);
+    expect(found.has(hourOld)).toBe(true);
+    // Flag-only companies still flag a new repeat straight away.
+    const flagMode = { ...ctx.rules, companyRules: ctx.rules.companyRules.map((r) => ({ ...r, mode: 'FLAG' as const })) };
+    expect((await losers(flagMode)).has(freshUnflagged)).toBe(true);
+  });
+
   it('deletes CONFIRMED copies (even already flagged) unless paid online; FLAG mode leaves flagged ones', async () => {
     const ctx = await setup();
     const kept = await order(ctx, { createdAt: daysAgo(6), status: 'REMITTED', deliveredAt: daysAgo(1) });

@@ -1449,7 +1449,7 @@ export class CartService {
       /** Marketing Orders Product filter: only carts for this product. */
       productId?: string | null;
     } = {},
-  ): Promise<{ converted: number; pending: number; abandoned: number; blocked: number; total: number }> {
+  ): Promise<{ converted: number; pending: number; abandoned: number; blocked: number; cleared: number; total: number }> {
     const conditions: SQL[] = [];
     if (opts.mediaBuyerId) {
       if (opts.mediaBuyerId === '__system__') {
@@ -1482,8 +1482,8 @@ export class CartService {
     const pending = by('PENDING');
     const abandoned = by('ABANDONED');
 
-    // Submissions the dedup guard refused. A blocked attempt never produced a
-    // cart_abandonments row at all, so this is a FOURTH destination rather than
+    // Submissions the dedup guard refused, and repeat orders the clean-up
+    // removed. Neither is a cart_abandonments row, so this is a FOURTH destination rather than
     // a slice of the three above. Scoped the same way (media buyer + branch +
     // date) so it stays comparable with the rest of the strip.
     const cfaConditions: SQL[] = [];
@@ -1515,18 +1515,28 @@ export class CartService {
         ),
       );
     }
+    // Two kinds of row live in cross_funnel_attempts: a submit that was refused
+    // (no order), and a repeat ORDER the duplicate clean-up removed later
+    // (duplicate_order_id set). The second was created, flagged and shown, so it
+    // must never be counted as "blocked" (CEO 2026-12-17: 250 repeats in Dec
+    // 12 to 17 were all created orders, the page called them blocked).
     const [cfaRow] = await this.db
-      .select({ count: count() })
+      .select({
+        blocked: sql<number>`count(*) FILTER (WHERE ${schema.crossFunnelAttempts.duplicateOrderId} IS NULL)`,
+        cleared: sql<number>`count(*) FILTER (WHERE ${schema.crossFunnelAttempts.duplicateOrderId} IS NOT NULL)`,
+      })
       .from(schema.crossFunnelAttempts)
       .where(cfaConditions.length > 0 ? and(...cfaConditions) : undefined);
-    const blocked = Number(cfaRow?.count ?? 0);
+    const blocked = Number(cfaRow?.blocked ?? 0);
+    const cleared = Number(cfaRow?.cleared ?? 0);
 
     return {
       converted,
       pending,
       abandoned,
       blocked,
-      total: converted + pending + abandoned + blocked,
+      cleared,
+      total: converted + pending + abandoned + blocked + cleared,
     };
   }
 
