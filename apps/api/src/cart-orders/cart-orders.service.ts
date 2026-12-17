@@ -73,6 +73,9 @@ export type CartOrderFormFilters = {
   productId?: string;
 };
 
+/** Cron runs that pull nothing write a sync-log heartbeat at most this often. */
+const EMPTY_SYNC_LOG_EVERY_MINUTES = 60;
+
 @Injectable()
 export class CartOrdersService {
 
@@ -3426,6 +3429,23 @@ export class CartOrdersService {
     this.logger.log(`[runAutoSync] Found ${carts.length} ABANDONED cart(s) not yet pulled`);
 
     if (carts.length === 0) {
+      // Heartbeat: a run that finds nothing still leaves a trace, at most once an
+      // hour for cron (manual runs always). Dec 14-17 2026 the candidate query
+      // silently matched nothing for 3 days and no row was written, so the stop
+      // was invisible. Hourly "0 pulled" rows while carts keep arriving = alarm.
+      try {
+        const recent =
+          triggeredBy === 'cron'
+            ? ((await this.db.execute(sql`
+                SELECT 1 FROM cart_order_sync_logs
+                WHERE started_at > now() - make_interval(mins => ${EMPTY_SYNC_LOG_EVERY_MINUTES}::int)
+                LIMIT 1
+              `)) as unknown as unknown[])
+            : [];
+        if (recent.length === 0) await this.writeSyncLog(triggeredBy, actorId, startedAt, 0, null);
+      } catch (logErr) {
+        this.logger.warn(`[runAutoSync] Failed to write empty-run sync log: ${logErr instanceof Error ? logErr.message : logErr}`);
+      }
       return { totalPulled: 0 };
     }
 
@@ -3472,21 +3492,31 @@ export class CartOrdersService {
 
     // Write sync log for observability (parameterized via Drizzle)
     try {
-      await withActor(this.db, { id: actorId ?? SYSTEM_ACTOR_ID }, async (tx) => {
-        await tx.insert(schema.cartOrderSyncLogs).values({
-          triggeredBy,
-          triggeredByUserId: actorId ?? null,
-          startedAt,
-          finishedAt: new Date(),
-          totalPulled,
-          errorMessage,
-        });
-      });
+      await this.writeSyncLog(triggeredBy, actorId, startedAt, totalPulled, errorMessage);
     } catch (logErr) {
       this.logger.warn(`[runAutoSync] Failed to write sync log: ${logErr instanceof Error ? logErr.message : logErr}`);
     }
 
     this.logger.log(`[runAutoSync] Done: pulled ${totalPulled} of ${carts.length} cart(s) across ${cartsByGroup.size} company/companies${errorMessage ? ` (errors: ${errorMessage})` : ''}`);
     return { totalPulled };
+  }
+
+  private async writeSyncLog(
+    triggeredBy: 'cron' | 'manual',
+    actorId: string | undefined,
+    startedAt: Date,
+    totalPulled: number,
+    errorMessage: string | null,
+  ): Promise<void> {
+    await withActor(this.db, { id: actorId ?? SYSTEM_ACTOR_ID }, async (tx) => {
+      await tx.insert(schema.cartOrderSyncLogs).values({
+        triggeredBy,
+        triggeredByUserId: actorId ?? null,
+        startedAt,
+        finishedAt: new Date(),
+        totalPulled,
+        errorMessage,
+      });
+    });
   }
 }
