@@ -77,12 +77,16 @@ const DUPLICATE_LOOKBACK_MARGIN_DAYS = 2;
 /**
  * A repeat order stays on the Media Buyer's list at least this long before the
  * clean-up deletes it (CEO 2026-12-17: "let the MB see it, then delete after on
- * the hour mark"). Without it a repeat placed at 11:59 was gone at 12:00; on
- * prod Dec 12 to 17 some were deleted 0 to 3 minutes after they came in. With
- * the hourly run a repeat is visible for 60 to 120 minutes. Flag-only companies
+ * the hour mark"). Without it a repeat placed at 11:59 was gone at 12:00.
+ * 15, not 60 (ticket 2026-12-17): with 60 and a 2-hourly UTC run, repeats sat on
+ * screen up to ~3 hours. With the hourly Lagos run, anything flagged by :45 is
+ * gone at the next hour, anything later at the hour after. Flag-only companies
  * and CONFIRMED+ copies are unaffected (nothing is deleted there).
  */
-export const DUPLICATE_MIN_VISIBLE_MINUTES = 60;
+export const DUPLICATE_MIN_VISIBLE_MINUTES = 15;
+
+/** The clean-up runs on the Lagos hour, not the server's UTC hour. */
+const CLEANUP_TIME_ZONE = 'Africa/Lagos';
 
 type CleanupCronRule = { mode: 'DELETE' | 'FLAG' | 'OFF'; windowDays: number };
 
@@ -516,10 +520,13 @@ export class TestOrderPurgeService implements OnApplicationBootstrap {
   }
 
   /**
-   * Every 2 hours, on the hour (owner 2026-12-17; was hourly from 2026-12-11).
-   * Orders come in and are flagged at intake; this run deletes the duplicates.
+   * Every hour, on the Lagos hour (ticket 2026-12-17). Orders come in and are
+   * flagged at intake; this run deletes the duplicates. Was every 2 hours in
+   * server time (UTC), which fired at 1, 3, 5 PM Lagos: the "2:00 PM clean-up"
+   * staff expected never ran. A failed pass is logged as an error and the next
+   * hour retries it (the query always re-reads every open duplicate).
    */
-  @Cron('0 0 */2 * * *')
+  @Cron('0 0 * * * *', { timeZone: CLEANUP_TIME_ZONE })
   @Exclusive('test-order-purge')
   async handleTestOrderPurge(): Promise<void> {
     try {
@@ -538,9 +545,14 @@ export class TestOrderPurgeService implements OnApplicationBootstrap {
       this.logger.error(`Test follow-up order purge run failed: ${(err as Error)?.message ?? err}`);
     }
     try {
-      await this.purgeUniversalDuplicates();
+      const { deleted } = await this.purgeUniversalDuplicates();
+      // One line per run, so "did the clean-up run at 2 PM?" is a log search.
+      this.logger.log({ event: 'duplicate_cleanup_run', deleted }, `Duplicate clean-up run: ${deleted} removed`);
     } catch (err) {
-      this.logger.error(`Universal duplicate purge run failed: ${(err as Error)?.message ?? err}`);
+      this.logger.error(
+        { event: 'duplicate_cleanup_failed', err: (err as Error)?.message ?? String(err) },
+        `Universal duplicate purge run failed (retried next hour): ${(err as Error)?.message ?? err}`,
+      );
     }
     try {
       await this.purgeFollowUpCopiesReordered();
