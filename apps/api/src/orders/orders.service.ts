@@ -2771,6 +2771,12 @@ export class OrdersService {
       captureSource?: typeof UNSUBMITTED_FORM_CAPTURE_SOURCE | typeof EXTERNAL_FORM_CAPTURE_SOURCE;
       /** Price check result computed by the caller (external form intake has no campaign). */
       offerCheck?: OfferCheckResult | null;
+      /**
+       * The caller found this submit is an exact repeat of an existing order
+       * (external form: same MB, phone, product, quantity and total within 2
+       * minutes). The order is still created, flagged Duplicate of that order.
+       */
+      repeatOfOrderId?: string;
     },
   ): Promise<{ id?: string; authorizationUrl?: string; duplicateRecorded?: true; alreadySubmitted?: true }> {
     const { cartId, ...orderInput } = input;
@@ -2861,14 +2867,12 @@ export class OrdersService {
 
 
 
-    // Idempotency check for edge-form orders — duplicate-order protection is
-    // the API's job (the edge worker no longer keeps its own KV dedup). A
-    // double-tap / refresh / retry / QStash replay can deliver the identical
-    // submission more than once; if an identical order already landed in the
-    // last 24 hours, return THAT order instead of inserting a second. We
-    // return idempotently, never reject: rejecting edge-form orders is what
-    // caused the 2026-05-19 false-positive incident, and an idempotent return
-    // cannot lose a sale. Window extended from 15 min → 24h (CEO 2026-05-24).
+    // Repeat handling for edge-form orders is the API's job (the edge worker
+    // keeps no KV dedup). A double tap, refresh, retry or QStash replay can
+    // deliver the identical submission more than once: since 2026-12-17 each
+    // one is created and flagged Duplicate of the first (exact-repeat flag
+    // below), never rejected (rejecting edge-form orders caused the 2026-05-19
+    // false-positive incident).
     //
     // RACE CONDITION FIX (2026-05-24, hardened 2026-05-29):
     // Concurrent edge-form submissions for the same phone can race past the
@@ -2885,6 +2889,9 @@ export class OrdersService {
     let servicingBranchId: string | null = null;
     // Set when the company's duplicate rules say "create and flag": the order is still created.
     let intakeFlagWinner: DedupWinner | null = null;
+    // Set when the submit is an exact repeat (same phone, form, products,
+    // quantities and total within 2 minutes). Created and flagged, never returned.
+    let exactRepeatWinner: DedupWinner | null = null;
     // "Check price" result, set after the early-return guards below.
     let offerCheck: OfferCheckResult | null = null;
     if (orderSource === 'edge-form' && orderInput.customerPhoneHash) {
@@ -2959,21 +2966,30 @@ export class OrdersService {
     }
 
     // Per-company duplicate rules (DUPLICATE_RULES): intakeBlock. Default OFF;
-    // BLOCK = the previous behaviour. The same-form 2-minute guard below is NOT a
-    // setting: a double tap or refresh is never a new order (owner, 2026-10-07).
+    // BLOCK = the previous behaviour.
     const intakeRules = orderSource === 'edge-form' ? await this.duplicateRulesFor(branchId) : null;
 
-    // Same-form rapid resubmit guard (double-tap / refresh within 2 minutes).
-    // Only an EXACT repeat (same phone + same form + same products, quantities
-    // and total) returns the first order. CEO 2026-12-11 ("allow all, flag as
-    // necessary"): any other submit from the same customer on the same form,
-    // e.g. a second order with another quantity or offer, or an MB entering
-    // several orders in one go, is created; the company's duplicate rules flag
-    // it and the hourly clean-up clears early-stage repeats.
-    if (orderSource === 'edge-form' && orderInput.customerPhoneHash && orderInput.campaignId) {
+    // Exact repeat (same phone + same form + same products, quantities and
+    // total within 2 minutes): let it in and flag it Duplicate of the first
+    // order (owner 2026-12-17, replaces the double-tap guard that returned the
+    // first order). Not a setting: flagged whatever the company's duplicate
+    // rules say, and never blocked by them. The flag is a label only; where the
+    // company's clean-up is on, the 2-hourly clean-up clears early-stage repeats.
+    // System resends (edge worker Redis / QStash retries) land here too.
+    if (opts?.repeatOfOrderId) {
+      exactRepeatWinner = await this.loadOrderAsDedupWinner(opts.repeatOfOrderId);
+    } else if (orderSource === 'edge-form' && orderInput.customerPhoneHash && orderInput.campaignId) {
       const twoMinAgo = new Date(Date.now() - 2 * 60 * 1000);
       const recentSameForm = await this.db
-        .select({ id: schema.orders.id, totalAmount: schema.orders.totalAmount })
+        .select({
+          id: schema.orders.id,
+          totalAmount: schema.orders.totalAmount,
+          mediaBuyerId: schema.orders.mediaBuyerId,
+          status: schema.orders.status,
+          createdAt: schema.orders.createdAt,
+          campaignId: schema.orders.campaignId,
+          orderNumber: schema.orders.orderNumber,
+        })
         .from(schema.orders)
         .where(
           and(
@@ -3001,20 +3017,26 @@ export class OrdersService {
       if (exactRepeat) {
         this.logger.log(
           { existingId: exactRepeat.id, phoneHash: orderInput.customerPhoneHash.slice(0, 12) + '…', campaignId: orderInput.campaignId },
-          'same-form idempotency: returning existing order (exact resubmit within 2min)',
+          'exact repeat within 2min: creating and flagging as duplicate',
         );
-        if (cartId) {
-          await this.cartService.convert(cartId, exactRepeat.id, actorId ?? undefined).catch(() => {});
-        }
-        return { id: exactRepeat.id, alreadySubmitted: true };
+        exactRepeatWinner = {
+          id: exactRepeat.id,
+          mediaBuyerId: exactRepeat.mediaBuyerId ?? null,
+          status: exactRepeat.status,
+          createdAt: exactRepeat.createdAt,
+          source: 'orders',
+          campaignId: exactRepeat.campaignId ?? null,
+          orderNumber: exactRepeat.orderNumber ?? null,
+        };
       }
     }
+    if (exactRepeatWinner) intakeFlagWinner = exactRepeatWinner;
 
     // The customer's properly filled form was already created as an order because
     // they had not pressed submit (capture_source UNSUBMITTED_FORM). If the same
     // browser now submits the same form, return that order: they see "already
     // submitted" and CS keeps one order (owner decision 2026-10-07). Never
-    // rejects; an idempotent return like the double-tap guard above. No
+    // rejects; an idempotent return (the exact-repeat check above flags instead). No
     // timeline note: the order must look like any other order to CS (owner).
     // Only the SAME order counts: same form, same customer (phone hash or last 9
     // digits), same product and quantity, within 24h, and the
@@ -3063,7 +3085,7 @@ export class OrdersService {
     // No order is created. Customer still sees success (pixel fires, redirect works).
     // Per-company intakeBlock: BLOCK (this), FLAG (order created + flagged), OFF.
     const intakeMode = intakeRules?.intakeBlock.mode ?? 'BLOCK';
-    if (orderSource === 'edge-form' && orderInput.customerPhoneHash && intakeMode !== 'OFF') {
+    if (orderSource === 'edge-form' && orderInput.customerPhoneHash && intakeMode !== 'OFF' && !exactRepeatWinner) {
       const productIds = orderInput.items.map((i) => i.productId);
       const winner = await this.findExistingOrderForDedup(
         orderInput.customerPhoneHash,
@@ -3196,7 +3218,7 @@ export class OrdersService {
     }
 
     // Offer/price check: never rejects (see checkEdgeFormLineItems). Runs after
-    // the double-tap and duplicate guards so a replay that returns early does not
+    // the repeat and duplicate guards so a submit that returns early does not
     // pay for it. A mismatch flags the order "Check price"; CS clears it before
     // CONFIRMED.
     if (orderSource === 'edge-form' && orderInput.campaignId) {
@@ -3477,8 +3499,14 @@ export class OrdersService {
         eventType: 'ORDER_DUPLICATE_FLAGGED',
         actorId: null,
         actorName: 'System',
-        description: `Possible duplicate: same phone and product as ${winnerRef}. Created and flagged because duplicate rules are set to flag, not block.`,
-        metadata: { reason: 'INTAKE_FLAG', winnerId: intakeFlagWinner.id, winnerSource: intakeFlagWinner.source },
+        description: exactRepeatWinner
+          ? `Possible duplicate: same customer sent the same order as ${winnerRef} within 2 minutes. Created and flagged.`
+          : `Possible duplicate: same phone and product as ${winnerRef}. Created and flagged because duplicate rules are set to flag, not block.`,
+        metadata: {
+          reason: exactRepeatWinner ? 'EXACT_REPEAT' : 'INTAKE_FLAG',
+          winnerId: intakeFlagWinner.id,
+          winnerSource: intakeFlagWinner.source,
+        },
         branchId: order.branchId ?? null,
       });
     }
@@ -5705,7 +5733,7 @@ export class OrdersService {
     }
 
     const { customerPhone: _rawPhone, ...orderSafe } = order;
-    // Flagged duplicate the hourly clean-up will remove (company cleanupCron = DELETE).
+    // Flagged duplicate the 2-hourly clean-up will remove (company cleanupCron = DELETE).
     // Only the sure cases: early stage and not locked for follow-up (duplicateLosersQuery
     // skips frozen orders). CONFIRMED copies have extra conditions (DELETABLE_CONFIRMED),
     // so they keep the "compare and tell your Head of CS" banner. Drives the CS banner.
@@ -5713,6 +5741,9 @@ export class OrdersService {
       order.isDuplicate === 'FLAGGED' &&
       ['UNPROCESSED', 'CS_ASSIGNED', 'CS_ENGAGED'].includes(order.status) &&
       !order.frozenForFollowUp &&
+      // Paid online or paying: the clean-up never deletes it (duplicateLosersQuery).
+      order.paymentStatus !== 'PAID' &&
+      order.paymentStatus !== 'PENDING' &&
       (await this.duplicateRulesFor(order.branchId)).cleanupCron.mode === 'DELETE';
 
     return {
@@ -13545,6 +13576,32 @@ export class OrdersService {
    * Winner: highest lifecycle status, ties → oldest createdAt.
    * Beyond 14 days, treat as a legitimate repeat purchase.
    */
+  /** An `orders` row as a duplicate winner (exact repeat flag). Null when it is gone. */
+  private async loadOrderAsDedupWinner(orderId: string): Promise<DedupWinner | null> {
+    const [row] = await this.db
+      .select({
+        id: schema.orders.id,
+        mediaBuyerId: schema.orders.mediaBuyerId,
+        status: schema.orders.status,
+        createdAt: schema.orders.createdAt,
+        campaignId: schema.orders.campaignId,
+        orderNumber: schema.orders.orderNumber,
+      })
+      .from(schema.orders)
+      .where(eq(schema.orders.id, orderId))
+      .limit(1);
+    if (!row) return null;
+    return {
+      id: row.id,
+      mediaBuyerId: row.mediaBuyerId ?? null,
+      status: row.status,
+      createdAt: row.createdAt,
+      source: 'orders',
+      campaignId: row.campaignId ?? null,
+      orderNumber: row.orderNumber ?? null,
+    };
+  }
+
   private async findExistingOrderForDedup(
     phoneHash: string,
     productIds: string[],

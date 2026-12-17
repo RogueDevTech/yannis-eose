@@ -1,7 +1,7 @@
 /**
- * "Is this submit an exact repeat?" for the same-form 2-minute guard in
- * OrdersService.create (CEO 2026-12-11: only an exact double tap returns the
- * first order; anything else is created and flagged).
+ * "Is this submit an exact repeat?" for the same-form 2-minute check in
+ * OrdersService.create. An exact repeat is created and flagged Duplicate of
+ * the first order (owner 2026-12-17; it used to return the first order).
  */
 /** Order lines as a comparable key: product x quantity, sorted. */
 export function itemsSignature(items: Array<{ productId: string; quantity: number | string }>): string {

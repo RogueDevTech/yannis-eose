@@ -6,8 +6,9 @@ import { z } from 'zod';
  *
  * DEFAULTS ARE ALL OFF (owner decision 2026-10-07, CEO: "capture every
  * legitimate order first"): a company with no saved row, or a corrupt row, runs
- * with no duplicate rules. The double-tap guard (same phone + form within 2
- * minutes returns the first order) is NOT here: it is always on, not a setting. The windows keep their old values so switching a rule
+ * with no duplicate rules. The exact-repeat flag (same phone + form + products,
+ * quantities and total within 2 minutes is created and flagged Duplicate, owner
+ * 2026-12-17) is NOT here: it is always on, not a setting. The windows keep their old values so switching a rule
  * on restores the previous behaviour. Every read goes through
  * `resolveDuplicateRules`, which never throws: a settings problem must never be
  * the reason an order fails or a cron stops.
@@ -28,7 +29,7 @@ export const duplicateRulesSchema = z.object({
     mode: z.enum(['BLOCK', 'OFF']),
     windowDays,
   }),
-  /** Hourly cleanup cron over the orders table. */
+  /** Cleanup cron over the orders table, every 2 hours. */
   cleanupCron: z.object({
     /** DELETE = early-stage deleted, later flagged. FLAG = flag only. OFF = cron skips duplicates. */
     mode: z.enum(['DELETE', 'FLAG', 'OFF']),

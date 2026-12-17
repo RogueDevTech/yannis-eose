@@ -2819,7 +2819,9 @@ export class CartOrdersService {
         AND ca.status IN ('PENDING', 'ABANDONED')
         AND ca.product_id IS NOT NULL
         AND (ca.customer_phone IS NOT NULL OR ca.customer_phone_hash IS NOT NULL)
-        AND ca.id NOT IN (SELECT source_cart_id FROM cart_orders)
+        -- NOT EXISTS, never NOT IN: external-form cart orders have no source cart
+        -- (source_cart_id NULL), and one NULL makes NOT IN match nothing.
+        AND NOT EXISTS (SELECT 1 FROM cart_orders pulled WHERE pulled.source_cart_id = ca.id)
         ${orderDedupGuardSql}
         -- A live order carries this cart's id (orders.cart_id).
         AND NOT EXISTS (
@@ -3396,8 +3398,10 @@ export class CartOrdersService {
     const startedAt = new Date();
 
     // Find all ABANDONED carts not yet pulled into cart_orders.
-    // Use pg.unsafe() (simple protocol) — Drizzle extended protocol has caused
-    // silent failures with NOT IN subqueries on this table.
+    // "Not yet pulled" is NOT EXISTS, never `NOT IN (SELECT source_cart_id ...)`:
+    // external-form cart orders have no source cart (source_cart_id NULL), and a
+    // single NULL makes NOT IN match nothing. That stopped every cart pull from
+    // Dec 14 2026 ~14:40 Lagos until this fix (no sync log is written on 0 found).
     // Ordered by company so each pull batch below holds carts from ONE company.
     // pullFromAbandonedCarts seeds routing from the FIRST cart in the batch and
     // applies it to every cart in it, so a batch spanning two companies routed
@@ -3409,7 +3413,7 @@ export class CartOrdersService {
       LEFT JOIN branches b ON b.id = c.branch_id
       WHERE ca.status = 'ABANDONED'
         AND ca.product_id IS NOT NULL
-        AND ca.id NOT IN (SELECT source_cart_id FROM cart_orders)
+        AND NOT EXISTS (SELECT 1 FROM cart_orders pulled WHERE pulled.source_cart_id = ca.id)
         AND ca.skip_reason IS NULL
         -- Properly filled forms become ORDERS, not cart orders (see
         -- unsubmitted-form.ts): hold them back while the converter handles them;

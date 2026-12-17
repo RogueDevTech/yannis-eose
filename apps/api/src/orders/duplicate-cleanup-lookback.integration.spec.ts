@@ -168,6 +168,26 @@ describe.skipIf(SKIP_IF_NO_DB)('duplicate cleanup lookback', () => {
     expect((await losers(flagMode)).has(flaggedConfirmed)).toBe(false);
   });
 
+  it('never deletes an early copy that is paid or paying online, and keeps the paid one of a pair', async () => {
+    const ctx = await setup();
+    // Double tap on Pay online: two UNPROCESSED orders, the customer paid the newer one.
+    const unpaidOlder = await order(ctx, { createdAt: daysAgo(2), status: 'UNPROCESSED', paymentStatus: 'PENDING' });
+    const paidNewer = await order(ctx, { createdAt: daysAgo(1), status: 'UNPROCESSED', paymentStatus: 'PAID' });
+    const found = await losers(ctx.rules);
+    expect(found.get(unpaidOlder)).toBe(paidNewer);
+    expect(found.has(paidNewer)).toBe(false);
+    // The unpaid one still has a payment in progress: found (flagged) but never deleted.
+    expect((await deletable(ctx.rules)).get(unpaidOlder)).toBe(false);
+  });
+
+  it('deletes an early unpaid copy of a paid order', async () => {
+    const ctx = await setup();
+    const paid = await order(ctx, { createdAt: daysAgo(2), status: 'UNPROCESSED', paymentStatus: 'PAID' });
+    const cash = await order(ctx, { createdAt: daysAgo(1), status: 'UNPROCESSED' });
+    expect((await losers(ctx.rules)).get(cash)).toBe(paid);
+    expect((await deletable(ctx.rules)).get(cash)).toBe(true);
+  });
+
   async function followUp(
     ctx: { branchId: string; productId: string },
     f: { createdAt: Date; status: string; sourceOrderId?: string; phone?: string; hash?: string },

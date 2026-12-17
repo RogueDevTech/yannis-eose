@@ -140,7 +140,14 @@ export function duplicateLosersQuery(opts: {
       SELECT o.id, o.order_number, o.status, o.is_duplicate, o.customer_name,
              o.customer_phone, o.customer_phone_hash, o.media_buyer_id, o.campaign_id,
              o.branch_id, o.currency_code, o.created_at, o.delivered_at, o.source_follow_up_order_id,
-             (o.status::text IN ('UNPROCESSED', 'CS_ASSIGNED', 'CS_ENGAGED') OR (${DELETABLE_CONFIRMED})) AS deletable,
+             -- Paid online, or a Paystack payment in progress (PENDING): never
+             -- deleted, only flagged. A double tap on Pay online makes two orders
+             -- with two payment links (exact repeats are created since
+             -- 2026-12-17); the customer may pay either one.
+             ((o.status::text IN ('UNPROCESSED', 'CS_ASSIGNED', 'CS_ENGAGED') OR (${DELETABLE_CONFIRMED}))
+               AND o.payment_status IS DISTINCT FROM 'PAID'
+               AND o.payment_status IS DISTINCT FROM 'PENDING') AS deletable,
+             (o.payment_status IS NOT DISTINCT FROM 'PAID') AS paid,
              COALESCE(cfg.mode, ${fallback.mode}::text) AS rule_mode,
              COALESCE(cfg.window_days, ${fallback.windowDays}::int) AS window_days,
              nullif(right(regexp_replace(coalesce(o.customer_phone, ''), '\\D', '', 'g'), 9), '') AS tail,
@@ -237,12 +244,15 @@ export function duplicateLosersQuery(opts: {
            OR (f.id = w.id AND f.source_order_id = l.id)
            OR (f.id = l.id AND f.source_order_id = w.id)
       )
+      -- Keep the most advanced order; at the same stage a paid order wins over
+      -- an unpaid one, then the oldest.
       AND (
         w.rank > l.rank
-        OR (w.rank = l.rank AND w.created_at < l.created_at)
-        OR (w.rank = l.rank AND w.created_at = l.created_at AND w.id < l.id)
+        OR (w.rank = l.rank AND w.paid AND NOT l.paid)
+        OR (w.rank = l.rank AND w.paid = l.paid AND w.created_at < l.created_at)
+        OR (w.rank = l.rank AND w.paid = l.paid AND w.created_at = l.created_at AND w.id < l.id)
       )
-    ORDER BY l.id, w.rank DESC, w.created_at ASC
+    ORDER BY l.id, w.rank DESC, w.paid DESC, w.created_at ASC
     LIMIT ${MAX_PER_RUN}
   `;
 }
@@ -491,10 +501,10 @@ export class TestOrderPurgeService implements OnApplicationBootstrap {
   }
 
   /**
-   * Every hour, on the hour (CEO 2026-12-11: let every order in, flag
-   * duplicates at intake, delete them hourly). Was every 2 hours.
+   * Every 2 hours, on the hour (owner 2026-12-17; was hourly from 2026-12-11).
+   * Orders come in and are flagged at intake; this run deletes the duplicates.
    */
-  @Cron('0 0 * * * *')
+  @Cron('0 0 */2 * * *')
   @Exclusive('test-order-purge')
   async handleTestOrderPurge(): Promise<void> {
     try {
