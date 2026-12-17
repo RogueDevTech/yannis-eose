@@ -203,7 +203,7 @@ export class ExternalOrdersService {
                 tiers.slice(0, 6).map((t) => `"${t.label}" x${t.quantity} at ${t.prices[currency] ?? '-'}`).join('; ') || 'none'
               }.`,
             };
-        result = await this.createOrder(row, mb.id, mb.branchId, product.id, offerLabel, currency, offerCheck);
+        result = await this.createOrder(row, mb.id, product.id, offerLabel, currency, offerCheck);
       } else {
         result = await this.createCartOrder({ ...row, cost, quantity }, mb.id, mb.branchId, product?.id ?? null, offerLabel, currency);
       }
@@ -234,21 +234,19 @@ export class ExternalOrdersService {
   private async createOrder(
     row: ExternalOrderRow,
     mediaBuyerId: string,
-    mbBranchId: string | null,
     productId: string,
     offerLabel: string | undefined,
     currency: string,
     offerCheck: OfferCheckResult | null,
   ): Promise<{ orderId: string | null; duplicate: boolean }> {
-    // Double-tap guard. orders.create only runs its 2-minute "same phone, same
-    // form" guard when there is a campaign, and external rows have none. Two
-    // Sheet rows (two rowids) from one customer pressing submit twice would
-    // otherwise make two orders: same phone + product from an external form
-    // within 2 minutes returns the first order. Same MB only (CEO 2026-12-11,
-    // catch all): another MB's row for the same customer is not a double tap,
-    // it becomes its own order, flagged by the intake duplicate rule. Exact
-    // repeats only (same quantity and total, CEO 2026-12-11 "allow all"): a
-    // second order with another quantity or price is created and flagged.
+    // Exact repeat. orders.create only checks its 2-minute "same phone, same
+    // form" repeat when there is a campaign, and external rows have none. Two
+    // Sheet rows (two rowids) from one MB with the same phone, product,
+    // quantity and total within 2 minutes: the second is still created, flagged
+    // Duplicate of the first (owner 2026-12-17: let it in and flag; was
+    // "return the first order"). The same rowid resent never makes a second
+    // order (ledger above). Another MB's row, or another quantity or price, is
+    // not an exact repeat: the intake duplicate rule decides.
     const phoneHash = this.ordersService.hashPhone(row.phone);
     const [recent] = (await this.db.execute(sql`
       SELECT o.id FROM orders o
@@ -263,10 +261,6 @@ export class ExternalOrdersService {
         AND round(o.total_amount * 100) = round(${row.cost}::numeric * 100)
       ORDER BY o.created_at DESC LIMIT 1
     `)) as unknown as Array<{ id: string }>;
-    if (recent) {
-      await this.recordSkipped(row, mediaBuyerId, mbBranchId, productId, recent.id, phoneHash);
-      return { orderId: recent.id, duplicate: true };
-    }
 
     const input: CreateOrderInput = {
       mediaBuyerId,
@@ -290,6 +284,7 @@ export class ExternalOrdersService {
     const res = await this.ordersService.create(input, null, 'edge-form', {
       captureSource: EXTERNAL_FORM_CAPTURE_SOURCE,
       offerCheck,
+      ...(recent ? { repeatOfOrderId: recent.id } : {}),
     });
     if (res.duplicateRecorded) return { orderId: null, duplicate: true };
     return { orderId: res.id ?? null, duplicate: !!res.alreadySubmitted };

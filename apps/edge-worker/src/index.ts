@@ -809,8 +809,8 @@ async function drainRedisQueue(env: Env): Promise<{ drained: number; requeued: n
 
     // Push back to the pending tail with incremented attempts so fresh orders
     // aren't blocked, THEN remove from processing. Re-queue before remove so a
-    // crash between the two leaves a harmless duplicate (reclaimed + retried;
-    // the API's idempotency check dedups) rather than a lost order.
+    // crash between the two leaves a duplicate (reclaimed + retried; the API
+    // flags it Duplicate of the first order) rather than a lost order.
     await redis.rpush(REDIS_PENDING_KEY, JSON.stringify(queued));
     await removeFromProcessing();
     requeued += 1;
@@ -3842,9 +3842,9 @@ async function handleSubmission(request: Request, env: Env): Promise<Response> {
   }
 
   // 4. Hash phone number (never send raw phone to API).
-  //    Duplicate submissions (double-tap / refresh / retry) are now caught by
-  //    the API's idempotency check (`findRecentIdenticalOrder` in
-  //    OrdersService.create) — the edge no longer keeps its own KV dedup.
+  //    Repeat submissions (double-tap / refresh / retry) are handled by the
+  //    API: an exact repeat within 2 minutes is created and flagged Duplicate
+  //    (OrdersService.create). The edge keeps no KV dedup of its own.
   const phoneHash = await hashPhone(data.customerPhone);
 
   // 7. Build API payload (source: edge-form for audit trail traceability)
