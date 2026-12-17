@@ -79,7 +79,7 @@ const SECTIONS: Section[] = [
     rules: [
       {
         key: 'cleanupCron',
-        title: 'Duplicate cleanup (every 2 hours)',
+        title: 'Duplicate cleanup (every hour)',
         description: 'Early-stage duplicates are deleted, confirmed ones are flagged.',
         modes: [
           { value: 'DELETE', label: 'Delete early-stage, flag the rest' },
