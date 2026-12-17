@@ -1536,7 +1536,7 @@ export const marketingRouter = router({
               currencyCodes: [viewCountry, currencyCode].filter((c): c is string => !!c),
               campaignId: input.campaignId,
               productId: input.productId,
-            }).catch(() => ({ converted: 0, pending: 0, abandoned: 0, blocked: 0, total: 0 }))
+            }).catch(() => ({ converted: 0, pending: 0, abandoned: 0, blocked: 0, cleared: 0, total: 0 }))
           : Promise.resolve(null),
         // Supplementary counts: offline + duplicate — same scope as statusCounts.
         getOrdersService().getSupplementaryCounts(
