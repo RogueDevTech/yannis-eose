@@ -127,7 +127,7 @@ export type MarketingOrdersSecondaryPayload = {
   /** Open (un-recovered) abandoned-cart count, scoped to the viewer's media buyer / branch. */
   /** null = not applicable to the current filter (External form: no carts in our system). */
   abandonedCartCount: number | null;
-  formEntryBreakdown?: { converted: number; pending: number; abandoned: number; blocked: number; total: number } | null;
+  formEntryBreakdown?: { converted: number; pending: number; abandoned: number; blocked: number; cleared?: number; total: number } | null;
   offlineCount: number;
   duplicateCount: number;
   /** Status counts for cart-graduated orders (orderSource='online') — separate strip. */
@@ -1546,7 +1546,7 @@ export function MarketingOrdersPage({
         <div className="p-5 space-y-3">
           <h3 className="text-base font-semibold text-app-fg">Form Entries Breakdown</h3>
           {(() => {
-            const fe = secondary.formEntryBreakdown ?? { converted: 0, pending: 0, abandoned: 0, blocked: 0, total: 0 };
+            const fe = secondary.formEntryBreakdown ?? { converted: 0, pending: 0, abandoned: 0, blocked: 0, cleared: 0, total: 0 };
             // Carry the active period so a drill-down lands on the same window
             // the tile counted, not that page's own default range.
             // Both destinations read `period=all_time` (not periodAllTime) and
@@ -1569,7 +1569,13 @@ export function MarketingOrdersPage({
               ['Became an order', fe.converted, null],
               ['Still in cart pipeline', fe.pending, `/admin/sales/cart-orders?${period}`],
               ['Abandoned, no order', fe.abandoned, `/admin/marketing/orders?fromCart=1&${period}`],
-              ['Blocked as duplicate', fe.blocked, `/admin/marketing/cross-funnel?${period}`],
+              // A repeat ORDER the hourly clean-up removed was created, flagged and
+              // shown first: never call it "blocked" (CEO 2026-12-17).
+              ['Repeat order, cleared at clean-up', fe.cleared ?? 0, `/admin/marketing/cross-funnel?${period}`],
+              // Only a submit that never became an order. Hidden at 0.
+              ...(fe.blocked > 0
+                ? [['Blocked as duplicate', fe.blocked, `/admin/marketing/cross-funnel?${period}`] as [string, number, string | null]]
+                : []),
             ];
             return (
               <div className="space-y-2 text-sm">

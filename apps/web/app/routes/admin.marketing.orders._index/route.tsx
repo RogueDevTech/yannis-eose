@@ -36,7 +36,7 @@ const EMPTY_SECONDARY: MarketingOrdersSecondaryPayload = {
   productsForFilter: [],
   campaignsForFilter: [],
   abandonedCartCount: 0,
-  formEntryBreakdown: { converted: 0, pending: 0, abandoned: 0, blocked: 0, total: 0 },
+  formEntryBreakdown: { converted: 0, pending: 0, abandoned: 0, blocked: 0, cleared: 0, total: 0 },
   offlineCount: 0,
   duplicateCount: 0,
   cartStatusCounts: {},
@@ -415,7 +415,7 @@ export async function loader({ request }: LoaderFunctionArgs) {
                 productsForFilter: Array<{ id: string; name: string }>;
                 campaignsForFilter: Array<{ id: string; name: string }>;
                 abandonedCartCount: number | null;
-                formEntryBreakdown?: { converted: number; pending: number; abandoned: number; blocked: number; total: number } | null;
+                formEntryBreakdown?: { converted: number; pending: number; abandoned: number; blocked: number; cleared?: number; total: number } | null;
                 offlineCount: number;
                 duplicateCount: number;
                 cartStatusCounts?: Record<string, number>;
@@ -463,7 +463,7 @@ export async function loader({ request }: LoaderFunctionArgs) {
         formEntryBreakdown:
           data?.formEntryBreakdown === null
             ? null
-            : data?.formEntryBreakdown ?? { converted: 0, pending: 0, abandoned: 0, blocked: 0, total: 0 },
+            : data?.formEntryBreakdown ?? { converted: 0, pending: 0, abandoned: 0, blocked: 0, cleared: 0, total: 0 },
         offlineCount: data?.offlineCount ?? 0,
         duplicateCount: data?.duplicateCount ?? 0,
         cartStatusCounts: data?.cartStatusCounts ?? {},
@@ -482,7 +482,7 @@ export async function loader({ request }: LoaderFunctionArgs) {
         productsForFilter: [],
         campaignsForFilter: [],
         abandonedCartCount: 0,
-        formEntryBreakdown: { converted: 0, pending: 0, abandoned: 0, blocked: 0, total: 0 },
+        formEntryBreakdown: { converted: 0, pending: 0, abandoned: 0, blocked: 0, cleared: 0, total: 0 },
         offlineCount: 0,
         duplicateCount: 0,
         cartStatusCounts: {},
@@ -520,7 +520,7 @@ export async function loader({ request }: LoaderFunctionArgs) {
                     productsForFilter: Array<{ id: string; name: string }>;
                     campaignsForFilter: Array<{ id: string; name: string }>;
                     abandonedCartCount: number | null;
-                    formEntryBreakdown?: { converted: number; pending: number; abandoned: number; blocked: number; total: number } | null;
+                    formEntryBreakdown?: { converted: number; pending: number; abandoned: number; blocked: number; cleared?: number; total: number } | null;
                     deliveredThisMonth?: number;
                     offlineCount: number;
                     duplicateCount: number;
@@ -544,7 +544,7 @@ export async function loader({ request }: LoaderFunctionArgs) {
             formEntryBreakdown:
               data?.formEntryBreakdown === null
                 ? null
-                : data?.formEntryBreakdown ?? { converted: 0, pending: 0, abandoned: 0, blocked: 0, total: 0 },
+                : data?.formEntryBreakdown ?? { converted: 0, pending: 0, abandoned: 0, blocked: 0, cleared: 0, total: 0 },
             deliveredThisMonth: data?.deliveredThisMonth ?? 0,
             offlineCount: data?.offlineCount ?? 0,
             duplicateCount: data?.duplicateCount ?? 0,

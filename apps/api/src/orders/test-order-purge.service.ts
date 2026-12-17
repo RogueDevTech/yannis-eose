@@ -74,6 +74,16 @@ const DELETABLE_CONFIRMED = sql`o.status::text = 'CONFIRMED'
  */
 const DUPLICATE_LOOKBACK_MARGIN_DAYS = 2;
 
+/**
+ * A repeat order stays on the Media Buyer's list at least this long before the
+ * clean-up deletes it (CEO 2026-12-17: "let the MB see it, then delete after on
+ * the hour mark"). Without it a repeat placed at 11:59 was gone at 12:00; on
+ * prod Dec 12 to 17 some were deleted 0 to 3 minutes after they came in. With
+ * the hourly run a repeat is visible for 60 to 120 minutes. Flag-only companies
+ * and CONFIRMED+ copies are unaffected (nothing is deleted there).
+ */
+export const DUPLICATE_MIN_VISIBLE_MINUTES = 60;
+
 type CleanupCronRule = { mode: 'DELETE' | 'FLAG' | 'OFF'; windowDays: number };
 
 export type DuplicateLoserRow = {
@@ -216,6 +226,11 @@ export function duplicateLosersQuery(opts: {
       AND l.is_duplicate IS DISTINCT FROM 'MERGED'
       -- Flag-only companies: an order already flagged, dismissed or merged is settled.
       AND NOT (l.rule_mode = 'FLAG' AND l.is_duplicate IS NOT NULL)
+      -- Too new to delete: the MB must see the repeat first. Left out entirely
+      -- (not flagged now and deleted later) so it gets one timeline entry and
+      -- one cross-funnel row, at the run that deletes it.
+      AND NOT (l.rule_mode = 'DELETE' AND l.deletable
+               AND l.created_at > NOW() - make_interval(mins => ${DUPLICATE_MIN_VISIBLE_MINUTES}::int))
       -- A flag-only copy that is already flagged needs nothing new (without this
       -- it is re-flagged, with a new timeline entry, every run). In DELETE mode a
       -- deletable copy (early, or CONFIRMED with nothing to unwind) stays in so
