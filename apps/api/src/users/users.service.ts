@@ -1892,6 +1892,81 @@ export class UsersService {
   }
 
   /**
+   * Set ONLY a user's country access ("Countries this user can access") in the
+   * company selected in the header. Nothing else on the user changes. Used by
+   * the user editor's "Save countries" for SUPPORT (read-only for everything
+   * else; owner 2026-12-19) and safe for any users.update holder.
+   *
+   * - Needs one company in the header: grants are per company (0342).
+   * - The target must work in that company (a branch membership there).
+   * - Codes must be active currencies of that company. Empty = base (NGN) only,
+   *   same as the full editor.
+   * - Grants in other companies are never touched.
+   */
+  async setCountryAccess(
+    input: { userId: string; currencyCodes: string[] },
+    actor: SessionUser,
+  ): Promise<{ companyName: string; currencyCodes: string[] }> {
+    const groupId = actor.activeGroupId ?? null;
+    if (!groupId) {
+      throw new TRPCError({
+        code: 'BAD_REQUEST',
+        message: 'Select a company in the header first: country access is set per company.',
+      });
+    }
+    const [company] = await this.db
+      .select({ name: schema.branchGroups.name })
+      .from(schema.branchGroups)
+      .where(eq(schema.branchGroups.id, groupId))
+      .limit(1);
+    if (!company) throw new TRPCError({ code: 'NOT_FOUND', message: 'Company not found.' });
+
+    const memberRes = await this.db.execute(sql`
+      SELECT 1
+      FROM user_branches ub
+      JOIN branches b ON b.id = ub.branch_id
+      WHERE ub.user_id = ${input.userId}::uuid AND b.group_id = ${groupId}::uuid
+      LIMIT 1
+    `);
+    const memberRows = Array.isArray(memberRes) ? memberRes : ((memberRes as unknown as { rows?: unknown[] })?.rows ?? []);
+    if (memberRows.length === 0) {
+      throw new TRPCError({
+        code: 'BAD_REQUEST',
+        message: `This user does not work in ${company.name}. Switch the header to their company.`,
+      });
+    }
+
+    const active = await this.db
+      .select({ code: schema.currencies.code })
+      .from(schema.currencies)
+      .where(and(eq(schema.currencies.groupId, groupId), eq(schema.currencies.active, true)));
+    const activeCodes = new Set(active.map((c) => c.code.trim().toUpperCase()));
+    const wanted = [...new Set(input.currencyCodes.map((c) => c.trim().toUpperCase()).filter(Boolean))];
+    const unknown = wanted.filter((c) => !activeCodes.has(c));
+    if (unknown.length > 0) {
+      throw new TRPCError({
+        code: 'BAD_REQUEST',
+        message: `${company.name} does not sell in: ${unknown.join(', ')}.`,
+      });
+    }
+    const codes = wanted.length > 0 ? wanted : ['NGN'];
+
+    await withActor(this.db, actor, async (tx) => {
+      await tx
+        .delete(schema.userCountries)
+        .where(and(eq(schema.userCountries.userId, input.userId), eq(schema.userCountries.groupId, groupId)));
+      await tx
+        .insert(schema.userCountries)
+        .values(codes.map((currencyCode) => ({ userId: input.userId, groupId, currencyCode })));
+    });
+    void this.userBundleCache.invalidate(input.userId);
+    this.logger.log(
+      `Country access set: ${codes.join(',')} @ ${company.name} for ${input.userId} by ${actor.id} (${actor.role})`,
+    );
+    return { companyName: company.name, currencyCodes: codes };
+  }
+
+  /**
    * List Sales team members (HEAD_OF_CS + CS_CLOSER) for Team page.
    * Gated by cs.teamOverview; does not require users.read.
    */

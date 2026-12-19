@@ -285,6 +285,11 @@ const blockMutationsForSupportRole = t.middleware(async ({ ctx, type, meta, next
   // touch no business data.
   const viewOnlyOk = (meta as Record<string, unknown> | undefined)?.['viewOnlyOk'] === true;
   if (viewOnlyOk) return next();
+  // `supportOk`: a business write SUPPORT is explicitly allowed to make (owner
+  // decision per procedure, e.g. users.setCountryAccess 2026-12-19). Unlike
+  // viewOnlyOk it does NOT lift the mirror-mode guard.
+  const supportOk = (meta as Record<string, unknown> | undefined)?.['supportOk'] === true;
+  if (supportOk) return next();
   throw new TRPCError({ code: 'FORBIDDEN', message: SUPPORT_READ_ONLY_MESSAGE });
 });
 
