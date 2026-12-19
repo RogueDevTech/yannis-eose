@@ -354,6 +354,25 @@ export async function action({ request, params }: ActionFunctionArgs) {
     return redirect(`/hr/users/${userId}`);
   }
 
+  // Country access only (users.setCountryAccess): the one change a SUPPORT
+  // account may save on this page (owner 2026-12-19). Company = the header's.
+  if (intent === 'setCountryAccess') {
+    const currencyCodes = (formData.get('currencyCodes')?.toString() ?? '')
+      .split(',')
+      .map((c) => c.trim())
+      .filter(Boolean);
+    const res = await apiRequest<unknown>('/trpc/users.setCountryAccess', {
+      method: 'POST', cookie, body: { userId, currencyCodes },
+    });
+    if (!res.ok) {
+      return json(
+        { error: extractApiErrorMessage(res.data, 'Could not save countries') },
+        { status: safeStatus(res.status) },
+      );
+    }
+    return json({ success: true });
+  }
+
   // Re-stamp permissions — mirrors the same intent on the user-detail route so
   // operators can fix a stale snapshot without leaving the edit page. Idempotent:
   // safe to click on a healthy user (delta is zero).

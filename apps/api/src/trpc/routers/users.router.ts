@@ -324,6 +324,24 @@ export const usersRouter = router({
     }),
 
   /**
+   * Set only a user's country access in the header's company. `supportOk`:
+   * SUPPORT accounts may run this one write (owner 2026-12-19: Support gives
+   * media buyers their countries); every other write stays refused for them.
+   * Mirror mode still refuses it.
+   */
+  setCountryAccess: permissionProcedure('users.update')
+    .meta({ supportOk: true })
+    .input(z.object({ userId: z.string().uuid(), currencyCodes: z.array(z.string().trim().min(2).max(5)).max(20) }))
+    .mutation(async ({ input, ctx }) => {
+      const res = await getUsersService().setCountryAccess(input, ctx.user);
+      await invalidatePermissionsUserMatrixCache();
+      await getSessionStore()
+        .refreshUserCountryMemberships(input.userId)
+        .catch(() => {});
+      return res;
+    }),
+
+  /**
    * One-click fix for a "hidden from Assign" closer (Team Analysis warning):
    * grants the branch's country in the branch's company. The service re-checks
    * the gap inside the caller's company scope, so only a listed gap can be fixed.
