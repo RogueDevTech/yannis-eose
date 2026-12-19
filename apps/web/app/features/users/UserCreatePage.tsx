@@ -700,6 +700,26 @@ export function UserCreatePage({
       setPermissionOverrides({});
     }
   }, [resetPermsFetcher.data]);
+  // Support accounts are read-only, except country access (owner 2026-12-19):
+  // they save the country list on its own, through users.setCountryAccess.
+  const canSaveCountriesOnly = isEditMode && viewerRole === 'SUPPORT';
+  const countryFetcher = useFetcher<{ success?: boolean; error?: string; message?: string }>();
+  useFetcherToast(countryFetcher.data, { successMessage: 'Countries saved' });
+  const isSavingCountries = countryFetcher.state !== 'idle';
+  const handleSaveCountriesOnly = () => {
+    if (!editingUser) return;
+    countryFetcher.submit(
+      {
+        intent: 'setCountryAccess',
+        // Only this company's countries: "other company" rows are not saved here.
+        currencyCodes: selectedCurrencyCodes
+          .filter((code) => currencyOptions.some((c) => c.code === code && !c.foreign))
+          .join(','),
+      },
+      { method: 'post' },
+    );
+  };
+
   const handleResetPermissionsToDefaults = () => {
     if (!editingUser) return;
     resetPermsFetcher.submit(
@@ -1402,6 +1422,16 @@ export function UserCreatePage({
                 <p className="text-xs text-app-fg-muted">
                   Leave empty for base country only. Media Buyers see every country but can only create forms for the ones ticked here.
                 </p>
+                {canSaveCountriesOnly ? (
+                  <Button
+                    type="button"
+                    variant="primary"
+                    onClick={handleSaveCountriesOnly}
+                    disabled={isSavingCountries}
+                  >
+                    {isSavingCountries ? 'Saving…' : 'Save countries'}
+                  </Button>
+                ) : null}
               </div>
             ) : null}
 

@@ -45,6 +45,7 @@ No state skipping. CANCELLED is legacy-only — use DELETED. CS never marks REMI
 ## RBAC
 - `SUPER_ADMIN` + `SUPPORT` bypass `permissionProcedure`. `ADMIN` has all codes via snapshot.
 - Use `isAdminLevel(user)` — never `role === 'SUPER_ADMIN'`.
+- SUPPORT is read-only for business data (`blockMutationsForSupportRole`). Exceptions are explicit per procedure: `.meta({ viewOnlyOk: true })` = viewer's own session/UI state (also allowed while mirroring), `.meta({ supportOk: true })` = a business write the owner allowed for Support (NOT while mirroring). Today: `filterPreferences.upsert/delete` (viewOnlyOk, refused while mirroring in the router), `users.setCountryAccess` (supportOk, owner 2026-12-19). Never add supportOk to a broad procedure like `users.update`.
 - Use `hasFinanceAccess(user)` — never `role === 'FINANCE_OFFICER'`.
 - Exports: use per-domain export permission codes, never role checks.
 - Finance hat is singleton. Heads are org-wide, multiple holders allowed.
