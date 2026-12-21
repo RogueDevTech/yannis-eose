@@ -43,6 +43,8 @@ export async function loader({ request }: LoaderFunctionArgs) {
   const sortBy = url.searchParams.get('sortBy') || 'createdAt';
   const sortOrder = url.searchParams.get('sortOrder') || 'desc';
   const branchId = url.searchParams.get('branchId') || undefined;
+  // Media buyer's office. The list itself is scoped by the CS branch.
+  const marketingBranchId = url.searchParams.get('mbOffice') || undefined;
   // Currency scope is now driven session-wide by the global country switcher
   // (ctx.effectiveCurrencyCodes), so no per-page `?currency=` filter arg here.
 
@@ -82,6 +84,7 @@ export async function loader({ request }: LoaderFunctionArgs) {
   if (startDate) listInput.startDate = startDate;
   if (endDate) listInput.endDate = endDate;
   if (branchId) listInput.branchId = branchId;
+  if (marketingBranchId) listInput.marketingBranchId = marketingBranchId;
   const listInputStr = encodeURIComponent(JSON.stringify(listInput));
 
   const deferredOpt = { method: 'GET' as const, cookie, timeoutMs: DEFERRED_LOADER_TIMEOUT_MS };
@@ -100,6 +103,7 @@ export async function loader({ request }: LoaderFunctionArgs) {
     userRole: user.role,
     userId: user.id,
     branchId: branchId ?? '',
+    mbOffice: marketingBranchId ?? '',
     startDate: startDate ?? '',
     endDate: endDate ?? '',
     periodAllTime,
@@ -109,11 +113,12 @@ export async function loader({ request }: LoaderFunctionArgs) {
 
   const pageData = (async () => {
     try {
-      const [ordersRes, countsRes, closersRes, branchesRes] = await Promise.all([
+      const [ordersRes, countsRes, closersRes, branchesRes, officesRes] = await Promise.all([
         apiRequest<unknown>(`/trpc/cartOrders.list?input=${listInputStr}`, deferredOpt),
         apiRequest<unknown>(
           `/trpc/cartOrders.getStatusCounts?input=${encodeURIComponent(JSON.stringify({
             ...(branchId ? { branchId } : {}),
+            ...(marketingBranchId ? { marketingBranchId } : {}),
             ...(assignedCsId ? { assignedCsId } : {}),
             ...(startDate ? { startDate } : {}),
             ...(endDate ? { endDate } : {}),
@@ -124,6 +129,9 @@ export async function loader({ request }: LoaderFunctionArgs) {
         (isAdmin || isHoCS)
           ? apiRequest<{ result?: { data?: Array<{ id: string; name: string }> } }>('/trpc/branches.list', { method: 'GET', cookie }).catch(() => ({ ok: false as const, status: 500, data: null }))
           : Promise.resolve({ ok: true as const, status: 200, data: null }),
+        isCSCloser
+          ? Promise.resolve({ ok: true as const, status: 200, data: null })
+          : apiRequest<unknown>('/trpc/cartOrders.marketingOffices', deferredOpt).catch(() => ({ ok: false as const, status: 500, data: null })),
       ]);
 
       type ListResult = { orders: Array<Record<string, unknown>>; total: number; totalPages: number };
@@ -137,6 +145,9 @@ export async function loader({ request }: LoaderFunctionArgs) {
       const branchesData: BranchItem[] = (branchesRes as { ok: boolean; data?: { result?: { data?: BranchItem[] } } }).ok
         ? ((branchesRes as { data?: { result?: { data?: BranchItem[] } } }).data?.result?.data ?? [])
         : [];
+      const marketingOffices: BranchItem[] = (officesRes.ok
+        ? (officesRes.data as { result?: { data?: BranchItem[] } } | null)?.result?.data
+        : null) ?? [];
       // Map cart orders to the Order type used by OrdersListPage
       const orders: Order[] = (ordersRaw?.orders ?? []).map((o) => ({
         id: o.id as string,
@@ -170,6 +181,7 @@ export async function loader({ request }: LoaderFunctionArgs) {
         statusCounts: countsData,
         csClosersForFilter: closersData,
         branchesForMove: branchesData,
+        marketingOffices,
       };
     } catch {
       return {
@@ -179,6 +191,7 @@ export async function loader({ request }: LoaderFunctionArgs) {
         statusCounts: {} as Record<string, number>,
         csClosersForFilter: [] as Array<{ agentId: string; agentName: string }>,
         branchesForMove: [] as Array<{ id: string; name: string }>,
+        marketingOffices: [] as Array<{ id: string; name: string }>,
       };
     }
   })();
@@ -293,6 +306,7 @@ type CartOrdersBundle = {
   statusCounts: Record<string, number>;
   csClosersForFilter: Array<{ agentId: string; agentName: string }>;
   branchesForMove: Array<{ id: string; name: string }>;
+  marketingOffices: Array<{ id: string; name: string }>;
 };
 
 export default function CartOrdersRoute() {
@@ -347,6 +361,12 @@ export default function CartOrdersRoute() {
           statusCounts={data.statusCounts ?? {}}
           csClosersForFilter={data.csClosersForFilter ?? []}
           branchesForMove={data.branchesForMove ?? []}
+          marketingOfficesForFilter={data.marketingOffices ?? []}
+          emptyDescription={
+            shell?.isCloser || shell?.mbOffice
+              ? undefined
+              : 'Carts are listed under the CS branch that calls the customer. To see a media buyer office, choose all branches at the top, then use the Media buyer office filter.'
+          }
           myWorkload={null}
           excludeStatuses={['REMITTED']}
           pageTitle="Cart Orders"

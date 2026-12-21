@@ -43,6 +43,7 @@ export const FILTER_LABELS: Record<string, string> = {
   toLocationId: 'To Location',
   locationId: 'Location',
   branchId: 'Branch',
+  mbOffice: 'Media Buyer Office',
   perPage: 'Per Page',
   fromCart: 'From Cart',
   testOrders: 'Test Orders',
