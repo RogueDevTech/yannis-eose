@@ -5,6 +5,8 @@ name: Deploy to Prod
 # each deploy job is the gate for adding required reviewers in the GitHub
 # Settings → Environments UI; configure that there, not here.
 
+# The GCP deploy job is paused on push (see deploy-gcp below); the build check
+# and the edge worker deploy still run on every push to main.
 on:
   push:
     branches: [main]
@@ -81,7 +83,10 @@ jobs:
     name: Deploy to Prod (GCP)
     runs-on: ubuntu-latest
     needs: build
-    if: ${{ vars.DEPLOY_PLATFORM != 'aws' }}
+    # Paused: production is moving to Coolify (deploy-coolify.yml). Pushes to
+    # main no longer deploy to the GCP VM; run this workflow by hand from the
+    # Actions tab to deploy there as a fallback until GCP is switched off.
+    if: ${{ github.event_name == 'workflow_dispatch' && vars.DEPLOY_PLATFORM != 'aws' }}
     environment: prod
     permissions:
       contents: read
