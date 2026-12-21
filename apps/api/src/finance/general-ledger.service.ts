@@ -5,13 +5,13 @@ import {
   OnApplicationBootstrap,
 } from '@nestjs/common';
 import { TRPCError } from '@trpc/server';
-import { eq, and, desc, gt, sql, inArray, gte, lte, isNull, ilike, type SQL, type AnyColumn } from 'drizzle-orm';
+import { eq, and, desc, gt, sql, inArray, gte, lte, isNull, ilike, or, type SQL, type AnyColumn } from 'drizzle-orm';
 import type { PostgresJsDatabase } from 'drizzle-orm/postgres-js';
 import {
   db as schema,
-  ACCT,
   DEFAULT_CHART_OF_ACCOUNTS,
   GL_MAPPING_KEYS,
+  OPTIONAL_GL_MAPPING_KEYS,
   type GlMappingKey,
   type CreateJournalEntryInput,
   type PostOpeningBalancesInput,
@@ -22,6 +22,7 @@ import {
   type CreateAccountInput,
   type UpdateAccountInput,
   type DeactivateAccountInput,
+  type DeleteAccountInput,
   type ReactivateAccountInput,
   type ListFiscalYearsInput,
   type CreateFiscalYearInput,
@@ -167,9 +168,17 @@ export class GeneralLedgerService implements OnApplicationBootstrap {
     actor: Actor,
   ): Promise<{ seeded: number; linked: number }> {
     return withActor(this.db, actor, async (tx) => {
+      // Default accounts this company deleted stay deleted.
+      const removed = await tx
+        .select({ code: schema.glRemovedDefaultAccounts.code })
+        .from(schema.glRemovedDefaultAccounts)
+        .where(this.groupEqOn(schema.glRemovedDefaultAccounts.groupId, groupId));
+      const removedCodes = new Set(removed.map((r) => r.code));
+
       // Pass 1 — insert all accounts (no parent yet).
       let seeded = 0;
       for (const entry of DEFAULT_CHART_OF_ACCOUNTS) {
+        if (removedCodes.has(entry.code)) continue;
         const inserted = await tx
           .insert(schema.accounts)
           .values({
@@ -438,6 +447,22 @@ export class GeneralLedgerService implements OnApplicationBootstrap {
     return row ? { id: row.id } : null;
   }
 
+  /**
+   * The company's chosen account for a posting (Account mappings, else the default
+   * code), falling back to any active account of the right type.
+   */
+  private async resolveMappedOrTyped(
+    tx: Tx,
+    groupId: string | null,
+    mappingKey: GlMappingKey,
+    accountType: GlAccountTypeTag,
+  ): Promise<{ id: string } | null> {
+    return (
+      (await this.resolveAccountForPosting(tx, groupId, mappingKey)) ??
+      (await this.resolveAccountByType(tx, groupId, accountType))
+    );
+  }
+
   // ─── GL Account Mapping Override Resolution ──────────────────────────────────
 
   /**
@@ -563,7 +588,7 @@ export class GeneralLedgerService implements OnApplicationBootstrap {
       if (invoiceTotal <= 0) return { posted: false, reason: 'zero-revenue' };
 
       // Resolve posting accounts.
-      const debtors = await this.resolveAccountByType(tx, groupId, 'RECEIVABLE', ACCT.AR_CUSTOMERS);
+      const debtors = await this.resolveMappedOrTyped(tx, groupId, 'AR_CUSTOMERS', 'RECEIVABLE');
       const sale = await this.resolveAccountForPosting(tx, groupId, 'PRODUCT_SALES');
       if (!debtors || !sale) {
         return { posted: false, reason: 'missing-ar-or-sale-account' };
@@ -600,9 +625,8 @@ export class GeneralLedgerService implements OnApplicationBootstrap {
         // picked any of the four cost-of-sales accounts (purchase, inbound logistics,
         // handling, import duties), so sales costs scattered across them.
         const cogsAcct =
-          (await this.resolveAccountForPosting(tx, groupId, 'COGS_PURCHASE')) ??
-          (await this.resolveAccountByType(tx, groupId, 'COST_OF_GOODS_SOLD', ACCT.COGS_PURCHASE));
-        const stock = await this.resolveAccountByType(tx, groupId, 'STOCK', ACCT.STOCK_FINISHED_GOODS);
+await this.resolveMappedOrTyped(tx, groupId, 'COGS_PURCHASE', 'COST_OF_GOODS_SOLD');
+        const stock = await this.resolveMappedOrTyped(tx, groupId, 'STOCK_FINISHED_GOODS', 'STOCK');
         if (!cogsAcct || !stock) {
           return { posted: false, reason: 'missing-cogs-or-stock-account' };
         }
@@ -700,7 +724,7 @@ export class GeneralLedgerService implements OnApplicationBootstrap {
 
       // Resolve accounts. Remittances carry no bank field, so cash lands in the
       // company's mapped primary bank (Account Mappings → BANK_PRIMARY).
-      const debtors = await this.resolveAccountByType(tx, groupId, 'RECEIVABLE', ACCT.AR_CUSTOMERS);
+      const debtors = await this.resolveMappedOrTyped(tx, groupId, 'AR_CUSTOMERS', 'RECEIVABLE');
       const bank = await this.resolveAccountForPosting(tx, groupId, 'BANK_PRIMARY');
       if (!debtors || !bank) return { posted: false, reason: 'missing-debtors-or-bank-account' };
       const deliveryFeeAcct =
@@ -775,7 +799,7 @@ export class GeneralLedgerService implements OnApplicationBootstrap {
       const amount = Number(order.totalAmount ?? 0);
       if (amount <= 0) return { posted: false, reason: 'zero-settlement' };
       const groupId = order.groupId ?? null;
-      const debtors = await this.resolveAccountByType(tx, groupId, 'RECEIVABLE', ACCT.AR_CUSTOMERS);
+      const debtors = await this.resolveMappedOrTyped(tx, groupId, 'AR_CUSTOMERS', 'RECEIVABLE');
       const bank = await this.resolveAccountForPosting(tx, groupId, 'BANK_PRIMARY');
       if (!debtors || !bank) return { posted: false, reason: 'missing-debtors-or-bank-account' };
       await this.postVoucher(tx, {
@@ -851,8 +875,8 @@ export class GeneralLedgerService implements OnApplicationBootstrap {
       // Resolve company via destination location → branch → group. location.branch_id
       // is TEXT and branches.id is uuid, so cast for the join.
       const groupId = await this.resolveGroupIdForLocation(tx, ship.destinationLocationId);
-      const stock = await this.resolveAccountByType(tx, groupId, 'STOCK', ACCT.STOCK_FINISHED_GOODS);
-      const creditors = await this.resolveAccountByType(tx, groupId, 'PAYABLE', ACCT.AP_SUPPLIERS);
+      const stock = await this.resolveMappedOrTyped(tx, groupId, 'STOCK_FINISHED_GOODS', 'STOCK');
+      const creditors = await this.resolveMappedOrTyped(tx, groupId, 'AP_SUPPLIERS', 'PAYABLE');
       const vatInput = await this.resolveAccountForPosting(tx, groupId, 'VAT_INPUT_CREDIT');
       if (!stock || !creditors) {
         return { posted: false, reason: 'missing-stock-or-creditors-account' };
@@ -1582,7 +1606,7 @@ export class GeneralLedgerService implements OnApplicationBootstrap {
       if (amt <= 0) return { reversed: false, reason: 'zero-amount' };
 
       const groupId = row.groupId ?? null;
-      const debtors = await this.resolveAccountByType(tx, groupId, 'RECEIVABLE', ACCT.AR_CUSTOMERS);
+      const debtors = await this.resolveMappedOrTyped(tx, groupId, 'AR_CUSTOMERS', 'RECEIVABLE');
       const bank = await this.resolveAccountForPosting(tx, groupId, 'BANK_PRIMARY');
       if (!debtors || !bank) return { reversed: false, reason: 'missing-debtors-or-bank-account' };
 
@@ -1949,7 +1973,7 @@ export class GeneralLedgerService implements OnApplicationBootstrap {
         .values({
           groupId: original.groupId,
           postingDate,
-          description: `Reversal of JE #${original.entryNumber}${reason ? `: ${reason}` : ''}`,
+          description: `Reversal of ${original.referenceNumber ?? `JE #${original.entryNumber}`}${reason ? `: ${reason}` : ''}`,
           totalDebit: original.totalCredit,
           totalCredit: original.totalDebit,
           status: 'POSTED',
@@ -1969,7 +1993,7 @@ export class GeneralLedgerService implements OnApplicationBootstrap {
           credit: Number(l.debit),
           partyType: l.partyType,
           partyId: l.partyId,
-          remarks: `Reversal of JE #${original.entryNumber}`,
+          remarks: `Reversal of ${original.referenceNumber ?? `JE #${original.entryNumber}`}`,
         })),
       });
 
@@ -1992,7 +2016,12 @@ export class GeneralLedgerService implements OnApplicationBootstrap {
     if (input.status) conds.push(eq(schema.journalEntries.status, input.status));
     if (input.startDate) conds.push(gte(schema.journalEntries.postingDate, input.startDate));
     if (input.endDate) conds.push(lte(schema.journalEntries.postingDate, input.endDate));
-    if (input.search) conds.push(ilike(schema.journalEntries.description, `%${input.search}%`));
+    if (input.search) {
+      const term = `%${input.search}%`;
+      conds.push(
+        or(ilike(schema.journalEntries.description, term), ilike(schema.journalEntries.referenceNumber, term)) as SQL,
+      );
+    }
 
     const where = and(...conds);
     const offset = (input.page - 1) * input.limit;
@@ -2069,7 +2098,59 @@ export class GeneralLedgerService implements OnApplicationBootstrap {
       .from(schema.accounts)
       .where(and(...conds))
       .orderBy(schema.accounts.code);
-    return rows;
+    if (rows.length === 0) return [];
+
+    const [postingUses, used] = await Promise.all([
+      this.autoPostingUses(this.db, input.groupId ?? null),
+      this.db
+        .selectDistinct({ accountId: schema.glEntries.accountId })
+        .from(schema.glEntries)
+        .where(this.groupEqOn(schema.glEntries.groupId, input.groupId)),
+    ]);
+    const usedIds = new Set(used.map((u) => u.accountId));
+    return rows.map((r) => ({
+      ...r,
+      hasEntries: usedIds.has(r.id),
+      /** Automatic postings that land on this account; it cannot be switched off while any remain. */
+      postingUses: postingUses.get(r.id) ?? [],
+    }));
+  }
+
+  /**
+   * Which automatic postings land on which account, for one company: the account
+   * chosen in Account mappings, else the active account with the default code.
+   */
+  private async autoPostingUses(db: Tx | Drizzle, groupId: string | null): Promise<Map<string, string[]>> {
+    const [overrides, active] = await Promise.all([
+      db
+        .select({ key: schema.glAccountMappings.mappingKey, accountId: schema.glAccountMappings.accountId })
+        .from(schema.glAccountMappings)
+        .where(this.groupEqOn(schema.glAccountMappings.groupId, groupId)),
+      db
+        .select({ id: schema.accounts.id, code: schema.accounts.code })
+        .from(schema.accounts)
+        .where(and(this.groupEq(groupId), eq(schema.accounts.isActive, true), eq(schema.accounts.isGroup, false))),
+    ]);
+    const chosen = new Map(overrides.map((o) => [o.key, o.accountId]));
+    const idByCode = new Map(active.map((a) => [a.code, a.id]));
+    const uses = new Map<string, string[]>();
+    for (const def of Object.values(GL_MAPPING_KEYS)) {
+      if (OPTIONAL_GL_MAPPING_KEYS.has(def.key)) continue;
+      const accountId = chosen.get(def.key) ?? idByCode.get(def.defaultCode);
+      if (!accountId) continue;
+      uses.set(accountId, [...(uses.get(accountId) ?? []), def.label]);
+    }
+    return uses;
+  }
+
+  /** Stop an account that automatic postings use from being switched off or deleted. */
+  private async assertNotAutoPosted(tx: Tx, account: { id: string; groupId: string | null }, action: string) {
+    const uses = (await this.autoPostingUses(tx, account.groupId ?? null)).get(account.id);
+    if (!uses?.length) return;
+    throw new TRPCError({
+      code: 'BAD_REQUEST',
+      message: `Automatic postings use this account for: ${uses.join(', ')}. Choose another account in Account Config > Mappings, then ${action} this one.`,
+    });
   }
 
   async createAccount(input: CreateAccountInput, actor: Actor) {
@@ -2084,6 +2165,20 @@ export class GeneralLedgerService implements OnApplicationBootstrap {
         throw new TRPCError({ code: 'BAD_REQUEST', message: `Account code "${input.code}" already exists.` });
       }
 
+      if (input.parentAccountId) {
+        const [parent] = await tx
+          .select({ isGroup: schema.accounts.isGroup, isActive: schema.accounts.isActive })
+          .from(schema.accounts)
+          .where(and(this.groupEq(input.groupId), eq(schema.accounts.id, input.parentAccountId)))
+          .limit(1);
+        if (!parent) {
+          throw new TRPCError({ code: 'BAD_REQUEST', message: 'Parent account not found in this company.' });
+        }
+        if (!parent.isGroup || !parent.isActive) {
+          throw new TRPCError({ code: 'BAD_REQUEST', message: 'The parent account must be an active group.' });
+        }
+      }
+
       const [row] = await tx
         .insert(schema.accounts)
         .values({
@@ -2094,6 +2189,7 @@ export class GeneralLedgerService implements OnApplicationBootstrap {
           accountType: input.accountType ?? null,
           isGroup: input.isGroup,
           parentAccountId: input.parentAccountId ?? null,
+          description: input.description || null,
         })
         .returning();
       return row;
@@ -2113,7 +2209,11 @@ export class GeneralLedgerService implements OnApplicationBootstrap {
       this.assertGroupMatch(existing.groupId, activeGroupId, 'account');
       const [updated] = await tx
         .update(schema.accounts)
-        .set({ name: input.name })
+        .set({
+          name: input.name,
+          ...(input.description !== undefined ? { description: input.description || null } : {}),
+          updatedAt: new Date(),
+        })
         .where(eq(schema.accounts.id, input.accountId))
         .returning();
       return updated;
@@ -2134,6 +2234,18 @@ export class GeneralLedgerService implements OnApplicationBootstrap {
       if (!existing.isActive) {
         throw new TRPCError({ code: 'BAD_REQUEST', message: 'Account is already inactive.' });
       }
+      await this.assertNotAutoPosted(tx, existing, 'deactivate');
+      const [activeChild] = await tx
+        .select({ id: schema.accounts.id })
+        .from(schema.accounts)
+        .where(and(eq(schema.accounts.parentAccountId, existing.id), eq(schema.accounts.isActive, true)))
+        .limit(1);
+      if (activeChild) {
+        throw new TRPCError({
+          code: 'BAD_REQUEST',
+          message: 'This group still has active accounts under it. Deactivate those first.',
+        });
+      }
       const [updated] = await tx
         .update(schema.accounts)
         .set({ isActive: false })
@@ -2143,10 +2255,62 @@ export class GeneralLedgerService implements OnApplicationBootstrap {
     });
   }
 
+  /**
+   * Permanently delete an account nothing has used. An account with history is
+   * never deleted (gl_entries keeps a foreign key to it): deactivate it instead.
+   * The deleted row stays in accounts_history with who and when.
+   */
+  async deleteAccount(input: DeleteAccountInput, actor: Actor, activeGroupId?: string | null) {
+    return withActor(this.db, actor, async (tx) => {
+      const [existing] = await tx
+        .select({ id: schema.accounts.id, code: schema.accounts.code, groupId: schema.accounts.groupId })
+        .from(schema.accounts)
+        .where(eq(schema.accounts.id, input.accountId))
+        .limit(1)
+        .for('update');
+      if (!existing) {
+        throw new TRPCError({ code: 'NOT_FOUND', message: 'Account not found.' });
+      }
+      this.assertGroupMatch(existing.groupId, activeGroupId, 'account');
+      await this.assertNotAutoPosted(tx, existing, 'delete');
+
+      const id = existing.id;
+      const [refs] = await tx
+        .select({
+          entries: sql<boolean>`EXISTS (SELECT 1 FROM gl_entries WHERE account_id = ${id})`,
+          children: sql<boolean>`EXISTS (SELECT 1 FROM accounts c WHERE c.parent_account_id = ${id})`,
+          mapped: sql<boolean>`EXISTS (SELECT 1 FROM gl_account_mappings WHERE account_id = ${id})`,
+          // A draft keeps its lines as JSON in idempotency_key until it is approved.
+          drafts: sql<boolean>`EXISTS (SELECT 1 FROM journal_entries WHERE status = 'DRAFT' AND position(${id}::text in idempotency_key) > 0)`,
+          expenses: sql<boolean>`EXISTS (SELECT 1 FROM expense_submissions WHERE gl_account_id = ${id})`,
+          bankRecs: sql<boolean>`EXISTS (SELECT 1 FROM bank_reconciliations WHERE bank_account_id = ${id})`,
+        })
+        .from(schema.accounts)
+        .where(eq(schema.accounts.id, id));
+      const refuse = (message: string) => {
+        throw new TRPCError({ code: 'BAD_REQUEST', message });
+      };
+      if (refs!.children) refuse('This group has accounts under it. Delete those first.');
+      if (refs!.mapped) refuse('This account is chosen in Account Config > Mappings. Choose another one there first.');
+      if (refs!.entries || refs!.drafts || refs!.expenses || refs!.bankRecs) {
+        refuse('This account has been used in records, so it cannot be deleted. Deactivate it instead.');
+      }
+
+      await tx.delete(schema.accounts).where(eq(schema.accounts.id, id));
+      if (DEFAULT_CHART_OF_ACCOUNTS.some((d) => d.code === existing.code)) {
+        await tx
+          .insert(schema.glRemovedDefaultAccounts)
+          .values({ groupId: existing.groupId, code: existing.code, removedBy: actor.id })
+          .onConflictDoNothing();
+      }
+      return { id };
+    });
+  }
+
   async reactivateAccount(input: ReactivateAccountInput, actor: Actor, activeGroupId?: string | null) {
     return withActor(this.db, actor, async (tx) => {
       const [existing] = await tx
-        .select({ id: schema.accounts.id, isActive: schema.accounts.isActive, groupId: schema.accounts.groupId })
+        .select({ id: schema.accounts.id, isActive: schema.accounts.isActive, groupId: schema.accounts.groupId, parentAccountId: schema.accounts.parentAccountId })
         .from(schema.accounts)
         .where(eq(schema.accounts.id, input.accountId))
         .limit(1);
@@ -2156,6 +2320,16 @@ export class GeneralLedgerService implements OnApplicationBootstrap {
       this.assertGroupMatch(existing.groupId, activeGroupId, 'account');
       if (existing.isActive) {
         throw new TRPCError({ code: 'BAD_REQUEST', message: 'Account is already active.' });
+      }
+      if (existing.parentAccountId) {
+        const [parent] = await tx
+          .select({ isActive: schema.accounts.isActive })
+          .from(schema.accounts)
+          .where(eq(schema.accounts.id, existing.parentAccountId))
+          .limit(1);
+        if (parent && !parent.isActive) {
+          throw new TRPCError({ code: 'BAD_REQUEST', message: 'Reactivate the group it sits under first.' });
+        }
       }
       const [updated] = await tx
         .update(schema.accounts)
@@ -3538,7 +3712,7 @@ export class GeneralLedgerService implements OnApplicationBootstrap {
         voucherId: schema.glEntries.voucherId,
         remarks: schema.glEntries.remarks,
         createdAt: schema.glEntries.createdAt,
-        journalEntryNumber: schema.journalEntries.entryNumber,
+        journalReference: schema.journalEntries.referenceNumber,
         journalDescription: schema.journalEntries.description,
         journalStatus: schema.journalEntries.status,
       })
@@ -3586,7 +3760,7 @@ export class GeneralLedgerService implements OnApplicationBootstrap {
         id: e.id,
         postingDate: e.postingDate,
         createdAt: e.createdAt,
-        journalEntryNumber: e.journalEntryNumber,
+        journalReference: e.journalReference,
         description: e.journalDescription ?? e.remarks ?? '',
         debit: e.debit,
         credit: e.credit,
@@ -3703,9 +3877,9 @@ export class GeneralLedgerService implements OnApplicationBootstrap {
 
     // Validate the target account exists and is a leaf
     const [targetAccount] = await this.db
-      .select({ id: schema.accounts.id, isGroup: schema.accounts.isGroup })
+      .select({ id: schema.accounts.id, isGroup: schema.accounts.isGroup, isActive: schema.accounts.isActive })
       .from(schema.accounts)
-      .where(eq(schema.accounts.id, input.accountId))
+      .where(and(eq(schema.accounts.id, input.accountId), this.groupEq(input.groupId)))
       .limit(1);
 
     if (!targetAccount) {
@@ -3715,6 +3889,12 @@ export class GeneralLedgerService implements OnApplicationBootstrap {
       throw new TRPCError({
         code: 'BAD_REQUEST',
         message: 'Cannot map to a group account. Select a leaf account.',
+      });
+    }
+    if (!targetAccount.isActive) {
+      throw new TRPCError({
+        code: 'BAD_REQUEST',
+        message: 'This account is inactive. Reactivate it or choose another one.',
       });
     }
 
@@ -3757,6 +3937,13 @@ export class GeneralLedgerService implements OnApplicationBootstrap {
     const groupId = input.groupId ?? null;
 
     await withActor(this.db, actor, async (tx) => {
+      const { defaultCode } = GL_MAPPING_KEYS[input.mappingKey as GlMappingKey];
+      if (!OPTIONAL_GL_MAPPING_KEYS.has(input.mappingKey) && !(await this.resolveAccountByCode(tx, groupId, defaultCode))) {
+        throw new TRPCError({
+          code: 'BAD_REQUEST',
+          message: `The default account (${defaultCode}) is deactivated or deleted, so this mapping cannot be reset.`,
+        });
+      }
       await tx
         .delete(schema.glAccountMappings)
         .where(

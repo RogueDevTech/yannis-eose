@@ -4,7 +4,6 @@ import { eq, and, desc, sql, isNull, type SQL, type AnyColumn } from 'drizzle-or
 import type { PostgresJsDatabase } from 'drizzle-orm/postgres-js';
 import {
   db as schema,
-  ACCT,
   type SubmitExpenseInput,
   type ApproveExpenseInput,
   type RejectExpenseInput,
@@ -17,8 +16,6 @@ import { assertGroupInScope } from '../common/db/assert-entity-in-scope';
 import { GeneralLedgerService, type PostVoucherLine } from './general-ledger.service';
 import { nigeriaToday } from '../common/utils/date-range';
 
-type Drizzle = PostgresJsDatabase<typeof schema>;
-type Tx = Parameters<Parameters<Drizzle['transaction']>[0]>[0];
 type Actor = { id: string };
 
 /**
@@ -82,7 +79,7 @@ export class ExpenseSubmissionService {
       const groupId = expense.groupId ?? null;
 
       // Resolve the Creditors / Payable account for the credit side.
-      const creditorsAcct = await this.resolveAccountByCode(tx, groupId, ACCT.AP_SUPPLIERS);
+      const creditorsAcct = await this.generalLedger.resolveAccountForPosting(tx, groupId, 'AP_SUPPLIERS');
       if (!creditorsAcct) {
         throw new TRPCError({
           code: 'PRECONDITION_FAILED',
@@ -242,26 +239,6 @@ export class ExpenseSubmissionService {
   }
 
   // ─── Private Helpers ───────────────────────────────────────────────────────
-
-  /** Resolve a postable leaf account by exact code. */
-  private async resolveAccountByCode(
-    tx: Tx,
-    groupId: string | null,
-    code: string,
-  ): Promise<{ id: string } | null> {
-    const [row] = await tx
-      .select({ id: schema.accounts.id })
-      .from(schema.accounts)
-      .where(
-        and(
-          this.groupEqOn(schema.accounts.groupId, groupId),
-          eq(schema.accounts.code, code),
-          eq(schema.accounts.isGroup, false),
-        ),
-      )
-      .limit(1);
-    return row ? { id: row.id } : null;
-  }
 
   /** Handle null group_id (single-company installs). */
   private groupEqOn(col: AnyColumn, groupId: string | null | undefined): SQL {

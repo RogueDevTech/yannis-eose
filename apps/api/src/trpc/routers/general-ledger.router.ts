@@ -10,6 +10,7 @@ import {
   createAccountSchema,
   updateAccountSchema,
   deactivateAccountSchema,
+  deleteAccountSchema,
   reactivateAccountSchema,
   listFiscalYearsSchema,
   createFiscalYearSchema,
@@ -250,6 +251,12 @@ export const generalLedgerRouter = router({
     .input(reactivateAccountSchema)
     .mutation(async ({ input, ctx }) => {
       return getGeneralLedgerService().reactivateAccount(input, { id: ctx.user.id }, resolveGroupId(undefined, ctx.activeGroupId, ctx.user.role));
+    }),
+
+  deleteAccount: permissionProcedure('accounting.write')
+    .input(deleteAccountSchema)
+    .mutation(async ({ input, ctx }) => {
+      return getGeneralLedgerService().deleteAccount(input, { id: ctx.user.id }, resolveGroupId(undefined, ctx.activeGroupId, ctx.user.role));
     }),
 
   // ─── Fiscal Years ────────────────────────────────────────────────────────

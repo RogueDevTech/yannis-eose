@@ -1003,6 +1003,7 @@ function getFormStyles(accentColor: string): string {
 
 function getFormScript(
   workerUrl: string,
+  apiUrl: string,
   campaignId: string,
   products: CampaignConfig['products'],
   mediaBuyerId?: string,
@@ -1017,6 +1018,11 @@ function getFormScript(
   // embed.js runs inside a third-party page where relative paths would hit
   // the host site, so it needs the absolute worker URL.
   const endpointBase = formMode === 'embedded' ? workerUrl : '';
+  // View + leave beacons go straight to the API, not through this worker: they
+  // were 2 of the ~3 worker requests per visit, and the account's daily request
+  // limit took the form down on 2026-12-20. /track-view stays as the fallback
+  // (and for pages opened before this shipped).
+  const viewUrl = apiUrl ? `${apiUrl.replace(/\/+$/, '')}/api/form-view` : `${endpointBase}/track-view`;
   return `
     (function() {
       // ── Form Analytics beacon (fire-and-forget) ──────────────────────────
@@ -1029,6 +1035,13 @@ function getFormScript(
       // it for view→order attribution; if it stays undefined, submission is
       // unaffected. This must NEVER be able to break the frozen intake path.
       try {
+        var __yview = function(data) {
+          var body = JSON.stringify(data);
+          // A plain string body is text/plain: no CORS preflight, no response needed.
+          if (!navigator.sendBeacon(${JSON.stringify(viewUrl)}, body)) {
+            navigator.sendBeacon(${JSON.stringify(endpointBase)} + '/track-view', body);
+          }
+        };
         // Persist the visitor id in localStorage so a refresh/return by the same
         // person REUSES it: "All form views" (COUNT(*)) still +1 per load, while
         // "Unique form views" (COUNT DISTINCT session_id) counts that person once.
@@ -1061,16 +1074,14 @@ function getFormScript(
         } catch (e) { __yhost = null; }
         window.__yannisPageHost = __yhost || undefined;
         if (__yid && navigator.sendBeacon) {
-          navigator.sendBeacon(${JSON.stringify(endpointBase)} + '/track-view',
-            JSON.stringify({ sessionId: __yid, campaignId: ${campaignIdJson}, mediaBuyerId: ${mediaBuyerIdJson}, deploymentType: ${JSON.stringify(formMode)}, pageHost: __yhost || undefined }));
+          __yview({ sessionId: __yid, campaignId: ${campaignIdJson}, mediaBuyerId: ${mediaBuyerIdJson}, deploymentType: ${JSON.stringify(formMode)}, pageHost: __yhost || undefined });
         }
         var __ysent = false;
         var __yleave = function() {
           if (__ysent || !__yid || !navigator.sendBeacon) return;
           __ysent = true;
           try {
-            navigator.sendBeacon(${JSON.stringify(endpointBase)} + '/track-view',
-              JSON.stringify({ sessionId: __yid, dwellMs: Date.now() - __ystart }));
+            __yview({ sessionId: __yid, dwellMs: Date.now() - __ystart });
           } catch (e) {}
         };
         document.addEventListener('visibilitychange', function() { if (document.visibilityState === 'hidden') __yleave(); });
@@ -3000,7 +3011,7 @@ function renderStandardField(
  * Paystack's charge on top of the order (owner 2026-12-08). Same numbers as
  * PAYSTACK_FEE in apps/api/src/payments/online-payment.ts.
  */
-export const PAY_ONLINE_FEE_NOTE =
+const PAY_ONLINE_FEE_NOTE =
   'A small Paystack charge (1.5% + ₦100, at most ₦2,000) is added when you pay online.';
 
 type CampaignCustomField = NonNullable<NonNullable<CampaignConfig['formConfig']>['customFields']>[number];
@@ -3147,7 +3158,7 @@ const FALLBACK_PRODUCTS: CampaignConfig['products'] = [
   { id: FORM_PRODUCT_PLACEHOLDER, name: 'Product', price: '0', offers: [] },
 ];
 
-function renderFallbackForm(campaignId: string, workerUrl: string): Response {
+function renderFallbackForm(campaignId: string, workerUrl: string, apiUrl: string): Response {
   // Render a simplified form without product selection
   const accentColor = DEFAULT_CAMPAIGN_FORM_ACCENT_HEX;
   const html = `<!DOCTYPE html>
@@ -3177,7 +3188,7 @@ function renderFallbackForm(campaignId: string, workerUrl: string): Response {
     </form>
   </div>
   <script>
-    ${getFormScript(workerUrl, campaignId, FALLBACK_PRODUCTS, undefined, 'fallback')}
+    ${getFormScript(workerUrl, apiUrl, campaignId, FALLBACK_PRODUCTS, undefined, 'fallback')}
   </script>
 </body>
 </html>`;
@@ -3197,7 +3208,7 @@ function renderFallbackForm(campaignId: string, workerUrl: string): Response {
 
 // ── Hosted Form Page (GET /form/:campaignId) ───────────────────
 
-function renderHostedForm(config: CampaignConfig, workerUrl: string): Response {
+function renderHostedForm(config: CampaignConfig, workerUrl: string, apiUrl: string): Response {
   const accentColor = sanitizeAccentColor(config.formConfig?.accentColor);
   const html = `<!DOCTYPE html>
 <html lang="en">
@@ -3214,7 +3225,7 @@ function renderHostedForm(config: CampaignConfig, workerUrl: string): Response {
     ${getFormInnerHTML(config)}
   </div>
   <script>
-    ${getFormScript(workerUrl, config.id, config.products, config.mediaBuyerId, 'hosted')}
+    ${getFormScript(workerUrl, apiUrl, config.id, config.products, config.mediaBuyerId, 'hosted')}
   </script>
 </body>
 </html>`;
@@ -3231,7 +3242,7 @@ function renderHostedForm(config: CampaignConfig, workerUrl: string): Response {
 
 // ── Embeddable Script (GET /embed.js?campaign=:id) ─────────────
 
-function renderEmbedScript(config: CampaignConfig, workerUrl: string): Response {
+function renderEmbedScript(config: CampaignConfig, workerUrl: string, apiUrl: string): Response {
   const accentColor = sanitizeAccentColor(config.formConfig?.accentColor);
 
   // Self-executing script that injects form into Shadow DOM.
@@ -3287,7 +3298,7 @@ function renderEmbedScript(config: CampaignConfig, workerUrl: string): Response 
     }
   });
   (function(document) {
-  ${getFormScript(workerUrl, config.id, config.products, config.mediaBuyerId, 'embedded')}
+  ${getFormScript(workerUrl, apiUrl, config.id, config.products, config.mediaBuyerId, 'embedded')}
   })(__ydoc);
 })();`;
 
@@ -3304,7 +3315,7 @@ function renderEmbedScript(config: CampaignConfig, workerUrl: string): Response 
 
 // ── iFrame Form (GET /iframe/:campaignId) ──────────────────────
 
-function renderIframeForm(config: CampaignConfig, workerUrl: string): Response {
+function renderIframeForm(config: CampaignConfig, workerUrl: string, apiUrl: string): Response {
   // Same as hosted but with iframe-friendly styles (no body centering)
   const accentColor = sanitizeAccentColor(config.formConfig?.accentColor);
   const html = `<!DOCTYPE html>
@@ -3323,7 +3334,7 @@ function renderIframeForm(config: CampaignConfig, workerUrl: string): Response {
     ${getFormInnerHTML(config)}
   </div>
   <script>
-    ${getFormScript(workerUrl, config.id, config.products, config.mediaBuyerId, 'iframe')}
+    ${getFormScript(workerUrl, apiUrl, config.id, config.products, config.mediaBuyerId, 'iframe')}
     // Auto-resize iframe height
     var resizeObserver = new ResizeObserver(function() {
       window.parent.postMessage({ type: 'yannis-form-resize', height: document.body.scrollHeight }, '*');
@@ -3412,9 +3423,9 @@ export default {
       const workerUrl = resolveWorkerUrl(request, url, env);
       const config = await getCampaignConfig(campaignId, env);
       if (!config) {
-        return renderFallbackForm(campaignId, workerUrl);
+        return renderFallbackForm(campaignId, workerUrl, env.API_URL);
       }
-      return renderHostedForm(config, workerUrl);
+      return renderHostedForm(config, workerUrl, env.API_URL);
     }
 
     // ── iFrame form ───────────────────────────────────────────
@@ -3426,9 +3437,9 @@ export default {
       const workerUrl = resolveWorkerUrl(request, url, env);
       const config = await getCampaignConfig(campaignId, env);
       if (!config) {
-        return renderFallbackForm(campaignId, workerUrl);
+        return renderFallbackForm(campaignId, workerUrl, env.API_URL);
       }
-      return renderIframeForm(config, workerUrl);
+      return renderIframeForm(config, workerUrl, env.API_URL);
     }
 
     // ── Embeddable Shadow DOM script ──────────────────────────
@@ -3448,7 +3459,7 @@ export default {
           headers: { 'Content-Type': 'application/javascript', ...CORS_HEADERS },
         });
       }
-      return renderEmbedScript(config, workerUrl);
+      return renderEmbedScript(config, workerUrl, env.API_URL);
     }
 
     // ── Cart save (name + phone before submit) ─────────────────
@@ -3620,6 +3631,9 @@ function validateCart(body: unknown): { valid: true; data: CartFormData } | { va
 
 /**
  * Form Analytics beacon endpoint — records form landings + dwell time.
+ *
+ * Since 2026-12-21 the form sends these straight to the API (`/api/form-view`)
+ * to save worker requests. This route only serves the fallback and older pages.
  *
  * FULLY ISOLATED from the frozen intake path: this handler shares NO code with
  * handleSubmission / handleCart, and awaiting its forward here CANNOT slow order

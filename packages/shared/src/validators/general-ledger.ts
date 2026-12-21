@@ -110,12 +110,15 @@ export const createAccountSchema = z.object({
   accountType: z.enum(GL_ACCOUNT_TYPES).nullish(),
   isGroup: z.boolean().default(false),
   parentAccountId: z.string().uuid().nullish(),
+  description: z.string().trim().max(500).nullish(),
 });
 export type CreateAccountInput = z.infer<typeof createAccountSchema>;
 
 export const updateAccountSchema = z.object({
   accountId: z.string().uuid(),
   name: z.string().trim().min(1).max(200),
+  /** Left out = unchanged; empty = cleared. */
+  description: z.string().trim().max(500).nullish(),
 });
 export type UpdateAccountInput = z.infer<typeof updateAccountSchema>;
 
@@ -128,6 +131,11 @@ export const reactivateAccountSchema = z.object({
   accountId: z.string().uuid(),
 });
 export type ReactivateAccountInput = z.infer<typeof reactivateAccountSchema>;
+
+export const deleteAccountSchema = z.object({
+  accountId: z.string().uuid(),
+});
+export type DeleteAccountInput = z.infer<typeof deleteAccountSchema>;
 
 // ─── Fiscal Years ──────────────────────────────────────────────────────────────
 

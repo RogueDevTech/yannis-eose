@@ -236,12 +236,6 @@ export function AccountConfigPage({
     openAccountCreateRef.current = open;
   }, []);
 
-  /** Account IDs referenced by a mapping — powers the deactivate warning. */
-  const mappedAccountIds = useMemo(
-    () => new Set(mappings.map((m) => m.accountId).filter(Boolean)),
-    [mappings],
-  );
-
   const [expanded, setExpanded] = useState<Set<string>>(
     () => new Set(CATEGORY_ORDER),
   );
@@ -387,7 +381,6 @@ export function AccountConfigPage({
           accounts={accountRows}
           canWrite={canWrite}
           hasOpeningBalances={hasOpeningBalances}
-          mappedAccountIds={mappedAccountIds}
           embedded
           onRegisterCreate={registerAccountCreate}
         />

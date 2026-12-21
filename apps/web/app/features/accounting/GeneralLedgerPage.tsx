@@ -19,11 +19,13 @@ import { PageSearchControl } from '~/components/ui/page-search-control';
 import { FormSelect } from '~/components/ui/form-select';
 import { NairaPrice } from '~/components/ui/naira-price';
 import { useDraftFilters } from '~/hooks/useDraftFilters';
+import { journalReference } from './journal-reference';
 import { JournalEntryViewModal } from './JournalEntryViewModal';
 
 interface JournalEntryRow {
   id: string;
   entryNumber: number;
+  referenceNumber?: string | null;
   postingDate: string;
   description: string;
   totalDebit: string;
@@ -91,7 +93,7 @@ export function GeneralLedgerPage({ records, pagination, filters }: GeneralLedge
   const searchControl = (
     <PageSearchControl
       value={filters.search}
-      placeholder="Search description"
+      placeholder="Search number or description"
       title="Search ledger"
       onApply={(query) => setFilter('search', query)}
     />
@@ -100,11 +102,11 @@ export function GeneralLedgerPage({ records, pagination, filters }: GeneralLedge
   const columns: CompactTableColumn<JournalEntryRow>[] = [
     {
       key: 'entryNumber',
-      header: 'JE #',
-      className: 'w-20',
+      header: 'Journal no.',
+      className: 'w-36 whitespace-nowrap',
       render: (r) => (
         <span className="text-xs font-mono text-brand-600 dark:text-brand-400">
-          JE-{String(r.entryNumber).padStart(4, '0')}
+          {journalReference(r)}
         </span>
       ),
     },
@@ -232,7 +234,7 @@ export function GeneralLedgerPage({ records, pagination, filters }: GeneralLedge
               >
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-xs font-mono text-brand-600 dark:text-brand-400">
-                    JE-{String(r.entryNumber).padStart(4, '0')}
+                    {journalReference(r)}
                   </span>
                   <StatusBadge status={r.status} />
                 </div>

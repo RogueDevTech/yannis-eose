@@ -16,6 +16,7 @@ import {
   ChartOfAccountsPage,
   type AccountRow,
 } from '~/features/accounting/ChartOfAccountsPage';
+import { handleAccountIntent, readCreateAccountForm } from '~/features/accounting/account-actions.server';
 
 export const meta: MetaFunction = () => [{ title: 'Chart of Accounts — Accounting — Yannis EOSE' }];
 
@@ -66,21 +67,10 @@ export async function action({ request }: ActionFunctionArgs) {
   const intent = formData.get('intent')?.toString();
 
   if (intent === 'createAccount') {
-    const accountTypeRaw = formData.get('accountType')?.toString() || '';
-    const parentRaw = formData.get('parentAccountId')?.toString() || '';
-    const isGroupRaw = formData.get('isGroup')?.toString();
-    const body = {
-      code: formData.get('code')?.toString() ?? '',
-      name: formData.get('name')?.toString() ?? '',
-      rootType: formData.get('rootType')?.toString() ?? '',
-      accountType: accountTypeRaw || null,
-      isGroup: isGroupRaw === 'true',
-      parentAccountId: parentRaw || null,
-    };
     const res = await apiRequest<unknown>('/trpc/generalLedger.createAccount', {
       method: 'POST',
       cookie,
-      body,
+      body: readCreateAccountForm(formData),
     });
     if (!res.ok) {
       return json({ error: extractApiErrorMessage(res.data) }, { status: 400 });
@@ -88,36 +78,8 @@ export async function action({ request }: ActionFunctionArgs) {
     return json({ success: true });
   }
 
-  if (intent === 'updateAccount') {
-    const body = {
-      accountId: formData.get('accountId')?.toString() ?? '',
-      name: formData.get('name')?.toString()?.trim() ?? '',
-    };
-    const res = await apiRequest<unknown>('/trpc/generalLedger.updateAccount', {
-      method: 'POST',
-      cookie,
-      body,
-    });
-    if (!res.ok) {
-      return json({ error: extractApiErrorMessage(res.data) }, { status: 400 });
-    }
-    return json({ success: true });
-  }
-
-  if (intent === 'deactivateAccount') {
-    const body = {
-      accountId: formData.get('accountId')?.toString() ?? '',
-    };
-    const res = await apiRequest<unknown>('/trpc/generalLedger.deactivateAccount', {
-      method: 'POST',
-      cookie,
-      body,
-    });
-    if (!res.ok) {
-      return json({ error: extractApiErrorMessage(res.data) }, { status: 400 });
-    }
-    return json({ success: true });
-  }
+  const accountResult = await handleAccountIntent(intent, formData, cookie);
+  if (accountResult) return accountResult;
 
   if (intent === 'postOpening') {
     const payloadRaw = formData.get('payload')?.toString() ?? '{}';
@@ -150,7 +112,7 @@ export default function ChartOfAccountsRoute() {
       loaderShell={{ shell }}
       deferredKey="pageData"
     >
-      {(data) => <ChartOfAccountsPage accounts={data.accounts} canWrite={shell.canWrite} hasOpeningBalances={data.hasOpeningBalances} readOnly />}
+      {(data) => <ChartOfAccountsPage accounts={data.accounts} canWrite={shell.canWrite} hasOpeningBalances={data.hasOpeningBalances} />}
     </CachedAwait>
   );
 }

@@ -120,6 +120,11 @@ CEO escalation: CPA up, "orders stuck in Carts". Rule: every customer who presse
 - **Customer pays the Paystack fee (owner 2026-12-08):** Paystack is charged `onlineChargeKobo(total)` = total + fee (1.5% + ₦100, ₦100 waived under ₦2,500, cap ₦2,000; `PAYSTACK_FEE` in `apps/api/src/payments/online-payment.ts`), so we net the full total. The order total never includes the fee. Every amount check uses `paysOrderTotal` (total alone or total + fee). `PAYSTACK_CUSTOMER_PAYS_FEE=false` turns it off; never also switch on Paystack's dashboard "pass charges to customer" (double fee). Form note text: `PAY_ONLINE_FEE_NOTE` in the edge worker.
 - Pay online is offered for NGN only, everywhere (live form, builder preview, staff modals). Other countries need their own Paystack account (owner: Nigeria only for now).
 - The edge worker never rejects Pay online for a missing/bad email: it becomes Pay on delivery (validate.ts and the browser script).
+## Chart of accounts + journal numbers (ticket 2026-12-21)
+- Each company runs its own chart: `accounting.write` can add, edit, deactivate and delete accounts on Chart of Accounts and Account Config. Delete is only for accounts nothing uses; anything with history is deactivated. A deleted default account is remembered in `gl_removed_default_accounts` so the boot seeder never brings it back.
+- An account automatic postings use cannot be deactivated or deleted until another one is chosen in Account Config > Mappings. New posting code must resolve accounts through `resolveAccountForPosting` / `resolveMappedOrTyped` with a `GL_MAPPING_KEYS` key, never by a fixed code, or that guard misses it.
+- Journal numbers `ACC-JV-<year>-<nnn>` (`journal_entries.reference_number`) come from a database trigger (0382): one sequence per company per accounting year, restarts at 001 each year, never changed or reused. A rejected draft keeps its number. Never set it in code.
+
 ## Export Columns
 - Every column key in `EXPORT_CONFIGS` (`apps/web/app/lib/export-config.ts`) must exist in `reportColumnsByKey` (`packages/shared/src/validators/reports.ts`), or the whole export fails with an invalid enum error. Enforced by `export-config.spec.ts`. When adding a column: validator enum + export-config + the `reports.service.ts` row and column list, all three.
 

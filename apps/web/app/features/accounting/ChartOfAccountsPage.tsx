@@ -12,6 +12,7 @@ import { SearchableSelect } from '~/components/ui/searchable-select';
 import { PageSearchControl } from '~/components/ui/page-search-control';
 import { ToolbarFiltersCollapsible } from '~/components/ui/toolbar-filters-collapsible';
 import { TextInput } from '~/components/ui/text-input';
+import { Textarea } from '~/components/ui/textarea';
 import { NairaPrice } from '~/components/ui/naira-price';
 import { RealMoneyTag } from '~/components/ui/real-money-tag';
 import { ConfirmActionModal } from '~/components/ui/confirm-action-modal';
@@ -37,18 +38,17 @@ export interface AccountRow {
   parentAccountId: string | null;
   balance: string;
   isActive: boolean;
+  description?: string | null;
+  /** Something was posted to it: it can be deactivated, never deleted. */
+  hasEntries?: boolean;
+  /** Automatic postings that land here. Choose another account before switching it off. */
+  postingUses?: string[];
 }
 
 export interface ChartOfAccountsPageProps {
   accounts: AccountRow[];
   canWrite: boolean;
   hasOpeningBalances?: boolean;
-  /**
-   * IDs of accounts referenced by an active posting-key mapping. Used to warn
-   * before deactivating a still-wired account. Empty when mappings aren't
-   * available to this surface (standalone page); populated on Account Config.
-   */
-  mappedAccountIds?: Set<string>;
   /**
    * When rendered inside the Account Config page's Accounts tab, suppress the
    * page-level header (the host page owns title/description) and render a
@@ -60,13 +60,6 @@ export interface ChartOfAccountsPageProps {
    * receives the open-create handler so a host header can drive it instead.
    */
   onRegisterCreate?: (open: (kind: 'leaf' | 'group') => void) => void;
-  /**
-   * View-only mode: hides all write controls (Add Account, edit, add leaf,
-   * deactivate/reactivate, opening-balance actions) regardless of `canWrite`.
-   * The standalone Chart of Accounts page uses this; account CRUD lives on
-   * Account Config.
-   */
-  readOnly?: boolean;
 }
 
 const ROOT_TYPES = [
@@ -119,6 +112,20 @@ function typeLabel(accountType: string | null): string {
   return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
+/** Pages that list or pick accounts: reload them after a change, or a new account would not show. */
+function refreshAccountPickers() {
+  for (const path of [
+    '/admin/accounting/accounts',
+    '/admin/accounting/account-config',
+    '/admin/accounting/journal-entries/new',
+    '/admin/accounting/opening-balances',
+    '/admin/accounting/bank-reconciliation',
+    '/admin/accounting/expenses',
+  ]) {
+    invalidateCachedLoader(path);
+  }
+}
+
 /** Order accounts as a tree (parent immediately above its children) + depth. */
 function toTree(accounts: AccountRow[]): Array<AccountRow & { depth: number }> {
   const byParent = new Map<string | null, AccountRow[]>();
@@ -143,16 +150,12 @@ function toTree(accounts: AccountRow[]): Array<AccountRow & { depth: number }> {
 
 export function ChartOfAccountsPage({
   accounts: accountsProp,
-  canWrite: canWriteProp,
+  canWrite,
   hasOpeningBalances = false,
-  mappedAccountIds,
   embedded = false,
-  readOnly = false,
   onRegisterCreate,
 }: ChartOfAccountsPageProps) {
   const revalidator = useRevalidator();
-  // Single gate for every write control on this surface.
-  const canWrite = canWriteProp && !readOnly;
   const serverAccounts = Array.isArray(accountsProp) ? accountsProp : [];
   const [createOpen, setCreateOpen] = useState(false);
   /** Explicit kind: group = header only; leaf = postable. */
@@ -162,6 +165,7 @@ export function ChartOfAccountsPage({
   const [editAccount, setEditAccount] = useState<AccountRow | null>(null);
   const [deactivateTarget, setDeactivateTarget] = useState<AccountRow | null>(null);
   const [reactivateTarget, setReactivateTarget] = useState<AccountRow | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<AccountRow | null>(null);
   const [parentId, setParentId] = useState('');
   const [search, setSearch] = useState('');
   const [rootTypeFilter, setRootTypeFilter] = useState('');
@@ -213,22 +217,38 @@ export function ChartOfAccountsPage({
   const editFetcher = useFetcher<{ success?: boolean; error?: string }>();
   const deactivateFetcher = useFetcher<{ success?: boolean; error?: string }>();
   const reactivateFetcher = useFetcher<{ success?: boolean; error?: string }>();
+  const deleteFetcher = useFetcher<{ success?: boolean; error?: string }>();
 
   useFetcherToast(createFetcher.data);
   useFetcherToast(editFetcher.data);
   useFetcherToast(deactivateFetcher.data);
   useFetcherToast(reactivateFetcher.data);
+  useFetcherToast(deleteFetcher.data, { successMessage: 'Account deleted' });
 
   useCloseOnFetcherSuccess(createFetcher, () => {
     setCreateOpen(false);
     setParentId('');
     setCreateKind('leaf');
     setCreateRootType('ASSET');
-    invalidateCachedLoader('/admin/accounting/accounts');
-    invalidateCachedLoader('/admin/accounting/account-config');
+    refreshAccountPickers();
     revalidator.revalidate();
   });
-  useCloseOnFetcherSuccess(editFetcher, () => setEditAccount(null));
+  useCloseOnFetcherSuccess(editFetcher, () => {
+    setEditAccount(null);
+    refreshAccountPickers();
+  });
+  useCloseOnFetcherSuccess(deactivateFetcher, () => {
+    setDeactivateTarget(null);
+    refreshAccountPickers();
+  });
+  useCloseOnFetcherSuccess(reactivateFetcher, () => {
+    setReactivateTarget(null);
+    refreshAccountPickers();
+  });
+  useCloseOnFetcherSuccess(deleteFetcher, () => {
+    setDeleteTarget(null);
+    refreshAccountPickers();
+  });
 
   const buildCreateRows = useCallback((fd: FormData, intent: string) => {
     if (intent !== 'createAccount') return null;
@@ -250,6 +270,7 @@ export function ChartOfAccountsPage({
         parentAccountId,
         balance: '0',
         isActive: true,
+        description: fd.get('description')?.toString()?.trim() || null,
       } satisfies AccountRow,
     ];
   }, []);
@@ -259,7 +280,7 @@ export function ChartOfAccountsPage({
     const id = fd.get('accountId')?.toString();
     const name = fd.get('name')?.toString()?.trim();
     if (!id || !name) return null;
-    return [{ id, patch: { name } }];
+    return [{ id, patch: { name, description: fd.get('description')?.toString()?.trim() || null } }];
   }, []);
   const buildDeactivatePatches = useCallback((fd: FormData, intent: string) => {
     if (intent !== 'deactivateAccount') return null;
@@ -373,7 +394,6 @@ export function ChartOfAccountsPage({
       { intent: 'deactivateAccount', accountId: deactivateTarget.id },
       { method: 'post' },
     );
-    setDeactivateTarget(null);
   }, [deactivateFetcher, deactivateTarget]);
 
   const handleReactivateConfirm = useCallback(() => {
@@ -382,12 +402,35 @@ export function ChartOfAccountsPage({
       { intent: 'reactivateAccount', accountId: reactivateTarget.id },
       { method: 'post' },
     );
-    setReactivateTarget(null);
   }, [reactivateFetcher, reactivateTarget]);
 
-  // Warnings surfaced in the deactivate confirm (deactivate-only, warn not block).
-  const deactivateIsMapped =
-    deactivateTarget != null && (mappedAccountIds?.has(deactivateTarget.id) ?? false);
+  /** Deactivate / Delete go here first: an account automatic postings use needs a replacement. */
+  const [blockedTarget, setBlockedTarget] = useState<AccountRow | null>(null);
+  const askDeactivate = (r: AccountRow) => (r.postingUses?.length ? setBlockedTarget(r) : setDeactivateTarget(r));
+
+  const hasSubAccounts = useMemo(
+    () => new Set(accounts.map((a) => a.parentAccountId).filter(Boolean) as string[]),
+    [accounts],
+  );
+  const rowMenu = (r: AccountRow, where: string) => (
+    <ActionDropdown
+      id={`coa-row-${where}-${r.id}`}
+      openMenuId={openMenuId}
+      setOpenMenuId={setOpenMenuId}
+      trigger={where === 'mobile' ? 'ellipsis' : 'actions'}
+      items={[
+        ...(r.isGroup && r.isActive ? [{ label: 'Add account under it', onClick: () => openCreate('leaf', r.id) }] : []),
+        { label: 'Edit', onClick: () => setEditAccount(r) },
+        r.isActive
+          ? { label: 'Deactivate', variant: 'warning' as const, onClick: () => askDeactivate(r) }
+          : { label: 'Reactivate', variant: 'success' as const, onClick: () => setReactivateTarget(r) },
+        // Only offered when nothing depends on the account; the API checks again.
+        ...(!r.hasEntries && !r.postingUses?.length && !hasSubAccounts.has(r.id)
+          ? [{ label: 'Delete', variant: 'danger' as const, onClick: () => setDeleteTarget(r) }]
+          : []),
+      ]}
+    />
+  );
   const deactivateHasBalance =
     deactivateTarget != null && Number(deactivateTarget.balance) !== 0;
 
@@ -471,11 +514,7 @@ export function ChartOfAccountsPage({
       <>
       <PageHeader
         title="Chart of Accounts"
-        description={
-          readOnly
-            ? 'The full account tree with balances. Manage accounts and mappings on Account Config.'
-            : 'Create groups and leaf accounts here. Wire leaves to auto-posting on Account Mappings.'
-        }
+        description="Add, edit and switch off accounts to match your company."
         mobileInlineActions
         actions={
           <PageHeaderMobileTools
@@ -500,6 +539,20 @@ export function ChartOfAccountsPage({
             desktop={
               <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
                 <PageRefreshButton />
+                {canWrite && (
+                  <ActionDropdown
+                    id="coa-add-account-desktop"
+                    openMenuId={openMenuId}
+                    setOpenMenuId={setOpenMenuId}
+                    trigger="button"
+                    triggerVariant="primary"
+                    triggerLabel="Add Account"
+                    items={[
+                      { label: 'Leaf (postable)', onClick: () => openCreate('leaf') },
+                      { label: 'Group (header)', onClick: () => openCreate('group') },
+                    ]}
+                  />
+                )}
               </div>
             }
             sheet={
@@ -643,7 +696,7 @@ export function ChartOfAccountsPage({
       {accounts.length === 0 ? (
         <EmptyState
           title="No accounts yet"
-          description="The chart seeds on server boot. Use Add Account to add a group or leaf, then map leaves on Account Mappings for auto-posting."
+          description="Use Add Account to add a group or an account."
         />
       ) : rows.length === 0 ? (
         <EmptyState title="No matches" description="No accounts match the current filters." />
@@ -718,16 +771,11 @@ export function ChartOfAccountsPage({
                             View
                           </Link>
                         )}
-                        {embedded && canWrite && (
-                          <button
-                            type="button"
-                            onClick={() => setEditAccount(r)}
-                            className="md:hidden shrink-0 text-xs font-medium text-brand-600 dark:text-brand-400 hover:underline pt-0.5"
-                          >
-                            Edit
-                          </button>
-                        )}
+                        {canWrite && <span className="md:hidden shrink-0 -my-1.5">{rowMenu(r, 'mobile')}</span>}
                       </div>
+                      {r.description && (
+                        <p className="mt-0.5 text-xs text-app-fg-muted line-clamp-2 md:truncate">{r.description}</p>
+                      )}
                       <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-app-fg-muted md:hidden">
                         <span className="font-mono tabular-nums">{r.code}</span>
                         <span>{r.rootType}</span>
@@ -751,33 +799,6 @@ export function ChartOfAccountsPage({
                             inactive
                           </span>
                         )}
-                        {canWrite && r.isGroup && (
-                          <button
-                            type="button"
-                            onClick={() => openCreate('leaf', r.id)}
-                            className="font-medium text-brand-600 dark:text-brand-400"
-                          >
-                            Add leaf
-                          </button>
-                        )}
-                        {canWrite &&
-                          (r.isActive ? (
-                            <button
-                              type="button"
-                              onClick={() => setDeactivateTarget(r)}
-                              className="font-medium text-app-fg-muted hover:text-danger-600 dark:hover:text-danger-400"
-                            >
-                              Deactivate
-                            </button>
-                          ) : (
-                            <button
-                              type="button"
-                              onClick={() => setReactivateTarget(r)}
-                              className="font-medium text-success-600 dark:text-success-400"
-                            >
-                              Reactivate
-                            </button>
-                          ))}
                       </div>
                     </div>
 
@@ -803,61 +824,19 @@ export function ChartOfAccountsPage({
                         </span>
                       )}
                       <div className="flex items-center justify-end gap-3 shrink-0">
-                        {embedded ? (
-                          canWrite && (
-                            <>
-                              {r.isGroup && (
-                                <button
-                                  type="button"
-                                  onClick={() => openCreate('leaf', r.id)}
-                                  className="text-xs font-medium text-brand-600 dark:text-brand-400 hover:underline shrink-0"
-                                >
-                                  Add leaf
-                                </button>
-                              )}
-                              <button
-                                type="button"
-                                onClick={() => setEditAccount(r)}
-                                className="text-xs font-medium text-brand-600 dark:text-brand-400 hover:underline shrink-0"
+                        {!embedded && (
+                          <span className="w-8 shrink-0 text-right">
+                            {!r.isGroup && (
+                              <Link
+                                to={`/admin/accounting/accounts/${r.id}`}
+                                className="text-xs font-medium text-brand-600 dark:text-brand-400 hover:underline"
                               >
-                                Edit
-                              </button>
-                            </>
-                          )
-                        ) : !r.isGroup ? (
-                          <Link
-                            to={`/admin/accounting/accounts/${r.id}`}
-                            className="text-xs font-medium text-brand-600 dark:text-brand-400 hover:underline shrink-0"
-                          >
-                            View
-                          </Link>
-                        ) : canWrite ? (
-                          <button
-                            type="button"
-                            onClick={() => openCreate('leaf', r.id)}
-                            className="text-xs font-medium text-brand-600 dark:text-brand-400 hover:underline shrink-0"
-                          >
-                            Add leaf
-                          </button>
-                        ) : null}
-                        {canWrite &&
-                          (r.isActive ? (
-                            <button
-                              type="button"
-                              onClick={() => setDeactivateTarget(r)}
-                              className="text-xs font-medium text-app-fg-muted hover:text-danger-600 dark:hover:text-danger-400 hover:underline shrink-0"
-                            >
-                              Deactivate
-                            </button>
-                          ) : (
-                            <button
-                              type="button"
-                              onClick={() => setReactivateTarget(r)}
-                              className="text-xs font-medium text-success-600 dark:text-success-400 hover:underline shrink-0"
-                            >
-                              Reactivate
-                            </button>
-                          ))}
+                                View
+                              </Link>
+                            )}
+                          </span>
+                        )}
+                        {canWrite && rowMenu(r, 'desktop')}
                       </div>
                     </div>
                   </div>
@@ -886,7 +865,7 @@ export function ChartOfAccountsPage({
             <p className="text-sm text-app-fg-muted">
               {createKind === 'group'
                 ? 'Groups organise the tree and cannot receive postings.'
-                : 'Leaves are postable. Map them on Account Mappings to receive auto-posting.'}
+                : 'You can use this account in journal entries as soon as it is created.'}
             </p>
             <div className="flex gap-2">
               <button
@@ -918,6 +897,13 @@ export function ChartOfAccountsPage({
               <input type="hidden" name="parentAccountId" value={parentId} />
               <TextInput label="Code" name="code" required placeholder={createKind === 'group' ? 'e.g. 1100' : 'e.g. 1113'} />
               <TextInput label="Name" name="name" required placeholder={createKind === 'group' ? 'e.g. Current Assets' : 'e.g. Secondary Bank'} />
+              <Textarea
+                label="Description (optional)"
+                name="description"
+                rows={2}
+                maxLength={500}
+                placeholder="What this account is for"
+              />
               <FormSelect
                 name="rootType"
                 label="Root type"
@@ -988,14 +974,8 @@ export function ChartOfAccountsPage({
             : ''
         }
         details={
-          deactivateIsMapped || deactivateHasBalance ? (
+          deactivateHasBalance ? (
             <ul className="space-y-1 text-xs">
-              {deactivateIsMapped && (
-                <li>
-                  This account is still wired to a posting mapping. Auto-posting to it will fail
-                  until you remap that key on the Mappings tab.
-                </li>
-              )}
               {deactivateHasBalance && deactivateTarget && (
                 <li>
                   It has a nonzero balance of{' '}
@@ -1029,18 +1009,70 @@ export function ChartOfAccountsPage({
         onConfirm={handleReactivateConfirm}
       />
 
+      <ConfirmActionModal
+        open={!!deleteTarget}
+        onClose={() => setDeleteTarget(null)}
+        title="Delete account"
+        description={
+          deleteTarget
+            ? `Delete "${deleteTarget.code} ${displayName(deleteTarget.name)}"? Nothing has used this account. It cannot be restored, but you can add it again.`
+            : ''
+        }
+        confirmLabel="Delete"
+        variant="danger"
+        loading={deleteFetcher.state !== 'idle'}
+        onConfirm={() => {
+          if (!deleteTarget) return;
+          deleteFetcher.submit({ intent: 'deleteAccount', accountId: deleteTarget.id }, { method: 'post' });
+        }}
+      />
+
+      {blockedTarget && (
+        <Modal open onClose={() => setBlockedTarget(null)} maxWidth="max-w-md">
+          <div className="p-6 space-y-4">
+            <h2 className="text-lg font-semibold text-app-fg">Choose another account first</h2>
+            <p className="text-sm text-app-fg-muted">
+              Automatic postings use &quot;{blockedTarget.code} {displayName(blockedTarget.name)}&quot; for:
+            </p>
+            <ul className="list-disc pl-5 text-sm text-app-fg">
+              {blockedTarget.postingUses?.map((use) => <li key={use}>{use}</li>)}
+            </ul>
+            <p className="text-sm text-app-fg-muted">
+              Pick another account for these on the Mappings tab of Account Config, then deactivate this one.
+            </p>
+            <div className="flex justify-end gap-2 pt-2">
+              <Button type="button" variant="secondary" onClick={() => setBlockedTarget(null)}>
+                Close
+              </Button>
+              {!embedded && (
+                <Link to="/admin/accounting/account-config" className="btn-primary">
+                  Open Account Config
+                </Link>
+              )}
+            </div>
+          </div>
+        </Modal>
+      )}
+
       {editAccount && (
         <Modal open onClose={() => setEditAccount(null)} maxWidth="max-w-md">
           <div className="p-6 space-y-4">
             <h2 className="text-lg font-semibold text-app-fg">Account Details</h2>
             <p className="text-sm text-app-fg-muted">
-              Only the account name can be changed. Code, type, and structure are locked after creation.
+              You can change the name and description. Code and type are locked after creation.
             </p>
             <editFetcher.Form method="post" className="space-y-3">
               <input type="hidden" name="intent" value="updateAccount" />
               <input type="hidden" name="accountId" value={editAccount.id} />
               <TextInput label="Code" value={editAccount.code} disabled />
               <TextInput label="Name" name="name" defaultValue={editAccount.name} required />
+              <Textarea
+                label="Description (optional)"
+                name="description"
+                rows={2}
+                maxLength={500}
+                defaultValue={editAccount.description ?? ''}
+              />
               <div className="grid grid-cols-2 gap-3">
                 <TextInput label="Root type" value={editAccount.rootType} disabled />
                 <TextInput label="Normal balance" value={normalBalance(editAccount.rootType)} disabled />

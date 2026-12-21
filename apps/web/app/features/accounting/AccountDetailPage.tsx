@@ -41,7 +41,7 @@ export interface LedgerEntryRow {
   id: string;
   postingDate: string;
   createdAt?: string | null;
-  journalEntryNumber: number | null;
+  journalReference: string | null;
   description: string;
   debit: string;
   credit: string;
@@ -87,11 +87,6 @@ function typeLabel(accountType: string | null): string {
   return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
-function formatJeNumber(n: number | null): string {
-  if (n == null) return '';
-  return `JE-${String(n).padStart(4, '0')}`;
-}
-
 // ─── Component ──────────────────────────────────────────────────────────────
 
 export function AccountDetailPage({
@@ -124,15 +119,15 @@ export function AccountDetailPage({
       ),
     },
     {
-      key: 'journalEntryNumber',
-      header: 'JE #',
+      key: 'journalReference',
+      header: 'Journal no.',
       render: (r) =>
-        r.journalEntryNumber ? (
+        r.journalReference ? (
           <Link
-            to={`/admin/accounting/journal-entries?search=${encodeURIComponent(formatJeNumber(r.journalEntryNumber))}`}
+            to={`/admin/accounting/journal-entries?search=${encodeURIComponent(r.journalReference)}`}
             className="text-xs font-mono text-brand-600 hover:underline"
           >
-            {formatJeNumber(r.journalEntryNumber)}
+            {r.journalReference}
           </Link>
         ) : (
           <span className="text-xs text-app-fg-muted">{r.voucherType}</span>
@@ -185,12 +180,12 @@ export function AccountDetailPage({
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-2">
             <DateTimeText at={r.createdAt} dateOnly={r.postingDate} className="text-xs" />
-            {r.journalEntryNumber ? (
+            {r.journalReference ? (
               <Link
-                to={`/admin/accounting/journal-entries?search=${encodeURIComponent(formatJeNumber(r.journalEntryNumber))}`}
+                to={`/admin/accounting/journal-entries?search=${encodeURIComponent(r.journalReference)}`}
                 className="text-xs font-mono text-brand-600"
               >
-                {formatJeNumber(r.journalEntryNumber)}
+                {r.journalReference}
               </Link>
             ) : (
               <span className="text-[10px] text-app-fg-muted uppercase">{r.voucherType}</span>
