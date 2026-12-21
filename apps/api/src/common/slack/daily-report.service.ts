@@ -27,6 +27,9 @@ interface ReportCompany {
 }
 
 const UNASSIGNED_COMPANY_NAME = 'Unassigned';
+
+/** Yannis leads the report (owner 2026-12-21); every other company follows A to Z. */
+const isLeadCompany = (company: { name: string }) => /^yannis\b/i.test(company.name.trim());
 const FALLBACK_CURRENCY_CODE = 'NGN';
 
 @Injectable()
@@ -118,7 +121,9 @@ export class SlackDailyReportService {
       });
     }
 
-    return [...byCompany.values()].sort((a, b) => a.name.localeCompare(b.name));
+    return [...byCompany.values()].sort(
+      (a, b) => Number(isLeadCompany(b)) - Number(isLeadCompany(a)) || a.name.localeCompare(b.name),
+    );
   }
 
   /**
