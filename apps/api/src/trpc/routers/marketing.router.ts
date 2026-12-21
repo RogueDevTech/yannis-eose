@@ -1,3 +1,4 @@
+import { formViewBeaconSchema, recordFormViewBeacon } from '../../marketing/form-view-beacon';
 import {
   createFundingSchema,
   verifyFundingSchema,
@@ -2533,41 +2534,9 @@ export const marketingRouter = router({
    * (sessionId + dwellMs).
    */
   trackView: publicProcedure
-    .input(
-      z.object({
-        sessionId: z.string().min(1).max(128),
-        campaignId: z.string().uuid().optional(),
-        mediaBuyerId: z.string().uuid().optional(),
-        deploymentType: z.string().max(32).optional(),
-        dwellMs: z.number().int().nonnegative().max(86_400_000).optional(),
-        /** Host website hostname (0356). Loose on purpose: a bad value is dropped server-side, never a rejected view. */
-        pageHost: z.string().max(300).optional().catch(undefined),
-      }),
-    )
+    .input(formViewBeaconSchema)
     .mutation(async ({ input, ctx }) => {
-      try {
-        if (typeof input.dwellMs === 'number') {
-          // Leave beacon — enrich the open landing row with dwell time.
-          await getMarketingService().recordFormDwell(input.sessionId, input.dwellMs);
-        } else if (input.campaignId) {
-          // Landing beacon — record the view. Referrer / UA / country from CF edge headers.
-          const headers = ctx.req.headers;
-          const headerStr = (v: string | string[] | undefined): string | null =>
-            Array.isArray(v) ? (v[0] ?? null) : (v ?? null);
-          await getMarketingService().recordFormView({
-            sessionId: input.sessionId,
-            campaignId: input.campaignId,
-            mediaBuyerId: input.mediaBuyerId ?? null,
-            deploymentType: input.deploymentType ?? null,
-            referrer: headerStr(headers['referer']),
-            hostDomain: input.pageHost ?? null,
-            userAgent: headerStr(headers['user-agent']),
-            country: headerStr(headers['cf-ipcountry']),
-          });
-        }
-      } catch {
-        // Telemetry must never fail the caller.
-      }
+      await recordFormViewBeacon(getMarketingService(), input, ctx.req.headers);
       return { ok: true as const };
     }),
 

@@ -369,8 +369,12 @@ export function FormsPage({
   // the height. The shadow variant injects into a dedicated, campaign-scoped
   // `#yannis-form-:id` div that shrinks to the form rather than the host
   // funnel section it was pasted into.
+  // `loading="lazy"`: the form only loads when the visitor scrolls near it, so
+  // people who leave the page early cost no Cloudflare request (2026-12-20 outage).
+  // Browsers without support simply load it at once. Do not swap this for a script:
+  // page builders strip scripts, and then the form would never show.
   const iframeSnippet = deploymentModal
-    ? `<iframe id="yannis-frame-${deploymentModal.id}" src="${edgeWorkerUrl}/iframe/${deploymentModal.id}" width="100%" height="600" frameBorder="0" scrolling="no" style="border:0;width:100%"></iframe>\n<script>(function(){var f=document.getElementById("yannis-frame-${deploymentModal.id}");window.addEventListener("message",function(e){if(f&&e.data&&e.data.type==="yannis-form-resize"&&typeof e.data.height==="number"){f.style.height=e.data.height+"px";}});})();</script>`
+    ? `<iframe loading="lazy" id="yannis-frame-${deploymentModal.id}" src="${edgeWorkerUrl}/iframe/${deploymentModal.id}" width="100%" height="600" frameBorder="0" scrolling="no" style="border:0;width:100%"></iframe>\n<script>(function(){var f=document.getElementById("yannis-frame-${deploymentModal.id}");window.addEventListener("message",function(e){if(f&&e.data&&e.data.type==="yannis-form-resize"&&typeof e.data.height==="number"){f.style.height=e.data.height+"px";}});})();</script>`
     : '';
   const shadowSnippet = deploymentModal
     ? `<div id="yannis-form-${deploymentModal.id}"></div><script src="${edgeWorkerUrl}/embed.js?campaign=${deploymentModal.id}"></script>`
@@ -841,7 +845,8 @@ export function FormsPage({
                   </code>
                 </div>
                 <p className="text-xs text-app-fg-muted mt-1">
-                  Embed the form as an iframe on any website or landing page.
+                  Embed the form as an iframe on any website or landing page. It loads when the visitor scrolls near it, so
+                  Form Views count people who got near the form, not everyone who opened the page.
                 </p>
               </div>
 
