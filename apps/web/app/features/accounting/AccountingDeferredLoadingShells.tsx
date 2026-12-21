@@ -91,7 +91,7 @@ export function ChartOfAccountsLoadingShell() {
   return (
     <AccountingChromeShell
       title="Chart of Accounts"
-      description="IFRS-compliant account tree for double-entry ledger postings."
+      description="Add, edit and switch off accounts to match your company."
       showSearch
       searchPlaceholder="Search accounts..."
       stats={[{ label: 'Accounts' }, { label: 'Active' }, { label: 'Groups' }]}
@@ -118,7 +118,7 @@ export function JournalEntryCreateLoadingShell() {
       <PageHeader
         title="New Journal Entry"
         mobileInlineActions
-        description="Post a balanced entry to the general ledger."
+        description="Post a balanced entry. The journal number is assigned when you save."
         actions={<PageRefreshButton />}
       />
       <div className="card p-4 space-y-3">

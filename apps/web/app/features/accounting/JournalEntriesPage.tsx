@@ -28,11 +28,13 @@ import {
   useOptimisticListPatches,
 } from '~/hooks/useOptimisticListPatches';
 import { DateTimeText } from '~/components/ui/date-time-text';
+import { journalReference } from './journal-reference';
 import { JournalEntryViewModal } from './JournalEntryViewModal';
 
 export interface JournalEntryRow {
   id: string;
   entryNumber: number;
+  referenceNumber?: string | null;
   postingDate: string;
   /** Wall-clock when the JE was recorded (has time). Posting date is date-only. */
   createdAt?: string | null;
@@ -109,8 +111,8 @@ export function JournalEntriesPage({
   const columns: CompactTableColumn<JournalEntryRow>[] = [
     {
       key: 'entryNumber',
-      header: 'JE #',
-      render: (r) => <span className="font-mono text-xs text-app-fg-muted">#{r.entryNumber}</span>,
+      header: 'Journal no.',
+      render: (r) => <span className="font-mono text-xs text-app-fg-muted whitespace-nowrap">{journalReference(r)}</span>,
     },
     {
       key: 'postingDate',
@@ -214,7 +216,7 @@ export function JournalEntriesPage({
           searchRow={
             <PageSearchControl
               value={filters.search}
-              placeholder="Search description"
+              placeholder="Search number or description"
               title="Search journal entries"
               onApply={(query) => setFilter('search', query)}
             />
@@ -274,7 +276,7 @@ export function JournalEntriesPage({
                 className="-mx-3 -my-2.5 block w-[calc(100%+1.5rem)] px-3 py-2.5 space-y-1 text-left"
               >
                 <div className="flex items-center justify-between gap-2">
-                  <span className="font-mono text-xs text-app-fg-muted">#{r.entryNumber}</span>
+                  <span className="font-mono text-xs text-app-fg-muted whitespace-nowrap">{journalReference(r)}</span>
                   <StatusBadge status={r.status} />
                 </div>
                 <p className="text-sm font-medium text-app-fg truncate">{r.description}</p>
@@ -294,7 +296,7 @@ export function JournalEntriesPage({
       {reverseTarget && (
         <Modal open onClose={() => setReverseTarget(null)} maxWidth="max-w-md">
           <div className="p-6 space-y-4">
-            <h2 className="text-lg font-semibold text-app-fg">Reverse JE #{reverseTarget.entryNumber}?</h2>
+            <h2 className="text-lg font-semibold text-app-fg">Reverse {journalReference(reverseTarget)}?</h2>
             <p className="text-sm text-app-fg-muted">
               This creates a new entry with debit and credit swapped, and marks the original cancelled.
               The ledger is never edited; the reversal nets the original to zero.
@@ -319,7 +321,7 @@ export function JournalEntriesPage({
       {approveTarget && (
         <Modal open onClose={() => setApproveTarget(null)} maxWidth="max-w-md">
           <div className="p-6 space-y-4">
-            <h2 className="text-lg font-semibold text-app-fg">Approve JE #{approveTarget.entryNumber}?</h2>
+            <h2 className="text-lg font-semibold text-app-fg">Approve {journalReference(approveTarget)}?</h2>
             <p className="text-sm text-app-fg-muted">
               Posts <NairaPrice amount={approveTarget.totalDebit} /> to the general ledger:{' '}
               {approveTarget.description}
@@ -341,7 +343,7 @@ export function JournalEntriesPage({
       {rejectTarget && (
         <Modal open onClose={() => setRejectTarget(null)} maxWidth="max-w-md">
           <div className="p-6 space-y-4">
-            <h2 className="text-lg font-semibold text-app-fg">Reject JE #{rejectTarget.entryNumber}?</h2>
+            <h2 className="text-lg font-semibold text-app-fg">Reject {journalReference(rejectTarget)}?</h2>
             <p className="text-sm text-app-fg-muted">
               The draft will be cancelled and will not post to the ledger.
             </p>

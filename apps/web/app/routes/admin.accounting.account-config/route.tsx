@@ -17,6 +17,7 @@ import {
   type AccountOption,
 } from '~/features/accounting/AccountMappingsPage';
 import type { AccountRow } from '~/features/accounting/ChartOfAccountsPage';
+import { handleAccountIntent, readCreateAccountForm } from '~/features/accounting/account-actions.server';
 import { extractTrpc } from '~/lib/trpc-extract.server';
 
 export const meta: MetaFunction = () => [
@@ -113,17 +114,8 @@ export async function action({ request }: ActionFunctionArgs) {
   const intent = formData.get('intent')?.toString();
 
   if (intent === 'createAccount') {
-    const accountTypeRaw = formData.get('accountType')?.toString() || '';
-    const parentRaw = formData.get('parentAccountId')?.toString() || '';
     const assignToMappingKey = formData.get('assignToMappingKey')?.toString() || '';
-    const body = {
-      code: formData.get('code')?.toString() ?? '',
-      name: formData.get('name')?.toString() ?? '',
-      rootType: formData.get('rootType')?.toString() ?? '',
-      accountType: accountTypeRaw || null,
-      isGroup: formData.get('isGroup')?.toString() === 'true',
-      parentAccountId: parentRaw || null,
-    };
+    const body = readCreateAccountForm(formData);
     const res = await apiRequest<unknown>('/trpc/generalLedger.createAccount', {
       method: 'POST',
       cookie,
@@ -223,47 +215,8 @@ export async function action({ request }: ActionFunctionArgs) {
   }
 
   // ── Account lifecycle intents (Accounts tab) ──────────────────────────────
-  if (intent === 'updateAccount') {
-    const body = {
-      accountId: formData.get('accountId')?.toString() ?? '',
-      name: formData.get('name')?.toString() ?? '',
-    };
-    const res = await apiRequest<unknown>('/trpc/generalLedger.updateAccount', {
-      method: 'POST',
-      cookie,
-      body,
-    });
-    if (!res.ok) {
-      return json({ error: extractApiErrorMessage(res.data) }, { status: 400 });
-    }
-    return json({ success: true });
-  }
-
-  if (intent === 'deactivateAccount') {
-    const body = { accountId: formData.get('accountId')?.toString() ?? '' };
-    const res = await apiRequest<unknown>('/trpc/generalLedger.deactivateAccount', {
-      method: 'POST',
-      cookie,
-      body,
-    });
-    if (!res.ok) {
-      return json({ error: extractApiErrorMessage(res.data) }, { status: 400 });
-    }
-    return json({ success: true });
-  }
-
-  if (intent === 'reactivateAccount') {
-    const body = { accountId: formData.get('accountId')?.toString() ?? '' };
-    const res = await apiRequest<unknown>('/trpc/generalLedger.reactivateAccount', {
-      method: 'POST',
-      cookie,
-      body,
-    });
-    if (!res.ok) {
-      return json({ error: extractApiErrorMessage(res.data) }, { status: 400 });
-    }
-    return json({ success: true });
-  }
+  const accountResult = await handleAccountIntent(intent, formData, cookie);
+  if (accountResult) return accountResult;
 
   return json({ error: 'Unknown intent' }, { status: 400 });
 }

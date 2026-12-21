@@ -7,10 +7,12 @@ import { Spinner } from '~/components/ui/spinner';
 import { getBrowserApiBaseUrl } from '~/lib/browser-api-base';
 import { DateTimeText } from '~/components/ui/date-time-text';
 import { formatDateOnly } from '~/lib/format-date';
+import { journalReference } from './journal-reference';
 
 export interface JournalEntryViewSummary {
   id: string;
   entryNumber: number;
+  referenceNumber?: string | null;
   postingDate: string;
   createdAt?: string | null;
   description: string;
@@ -97,7 +99,7 @@ export function JournalEntryViewModal({
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
             <h2 className="text-lg font-semibold text-app-fg">
-              Journal Entry #{entry.entryNumber}
+              Journal Entry {journalReference(entry)}
             </h2>
             <p className="mt-0.5 text-sm text-app-fg-muted break-words">{entry.description}</p>
           </div>
