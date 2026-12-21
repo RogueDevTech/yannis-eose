@@ -55,6 +55,18 @@ export const accounts = pgTable('accounts', {
   isActive: boolean('is_active').notNull().default(true),
   ...temporalColumns,
   ...timestampColumns,
+  description: text('description'),
+});
+
+/**
+ * Default accounts a company deleted. The boot seeder skips these codes, so a
+ * restart never brings a deleted account back (0382).
+ */
+export const glRemovedDefaultAccounts = pgTable('gl_removed_default_accounts', {
+  groupId: uuid('group_id').references(() => branchGroups.id),
+  code: text('code').notNull(),
+  removedBy: uuid('removed_by'),
+  removedAt: timestamp('removed_at', { withTimezone: true }).notNull().defaultNow(),
 });
 
 /**
@@ -99,6 +111,11 @@ export const journalEntries = pgTable('journal_entries', {
   idempotencyKey: text('idempotency_key'),
   ...temporalColumns,
   ...timestampColumns,
+  /**
+   * ACC-JV-2026-001: set by a database trigger on insert (0382), one sequence per
+   * company per accounting year. Never set or change it in code.
+   */
+  referenceNumber: text('reference_number'),
 });
 
 /**

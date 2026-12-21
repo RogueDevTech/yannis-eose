@@ -99,7 +99,7 @@ export function JournalEntryCreatePage({ accounts }: JournalEntryCreatePageProps
     <div className="space-y-6">
       <PageHeader
         title="New Journal Entry"
-        description="Post a balanced entry to the general ledger."
+        description="Post a balanced entry. The journal number is assigned when you save."
         backTo="/admin/accounting/journal-entries"
       />
 
