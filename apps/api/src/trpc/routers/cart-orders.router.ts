@@ -43,7 +43,7 @@ export const cartOrdersRouter = router({
     }),
 
   getStatusCounts: permissionProcedure('orders.read')
-    .input(listCartOrdersSchema.pick({ assignedCsId: true, branchId: true, startDate: true, endDate: true, currencyCode: true }))
+    .input(listCartOrdersSchema.pick({ assignedCsId: true, branchId: true, marketingBranchId: true, startDate: true, endDate: true, currencyCode: true }))
     .query(async ({ input, ctx }) => {
       const viewerCloserId = ctx.user.role === 'CS_CLOSER' ? ctx.user.id : null;
       return getCartOrdersService().getStatusCounts(
@@ -58,8 +58,15 @@ export const cartOrdersRouter = router({
         undefined, // mediaBuyerIds
         input.currencyCode, // currencyCode — strip mirrors the list's currency filter
         ctx.effectiveCurrencyCodes, // country data-scope
+        undefined, // formFilters
+        input.marketingBranchId, // media buyer office — strip mirrors the list
       );
     }),
+
+  /** Media buyer offices that have cart orders in the viewer's scope, for the Cart Orders filter. */
+  marketingOffices: permissionProcedure('orders.read').query(async ({ ctx }) =>
+    getCartOrdersService().listMarketingOffices(ctx.currentBranchId, ctx.effectiveBranchIds),
+  ),
 
   /**
    * One orders table (0371): an old cart order id that became its graduated

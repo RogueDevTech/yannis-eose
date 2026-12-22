@@ -11,6 +11,9 @@
  * (-top-1.5 -right-1.5). It calls `e.stopPropagation()` before `onClear` so a
  * click on the badge doesn't open the underlying dropdown. This is the
  * platform-wide pattern that replaces the old single "Clear filters" button.
+ *
+ * The size is `!important`: the phone tools sheet stretches every button inside
+ * it to full width, which made this badge cover the filter it clears.
  */
 export function FilterDismiss({ onClear }: { onClear: () => void }) {
   return (
@@ -20,7 +23,7 @@ export function FilterDismiss({ onClear }: { onClear: () => void }) {
         e.stopPropagation();
         onClear();
       }}
-      className="absolute -top-1.5 -right-1.5 z-10 flex h-4 w-4 items-center justify-center rounded-full bg-danger-500 text-white shadow-sm transition-colors hover:bg-danger-600 dark:bg-danger-600 dark:hover:bg-danger-500"
+      className="absolute -top-1.5 -right-1.5 z-10 flex !h-4 !min-h-0 !w-4 items-center justify-center rounded-full bg-danger-500 text-white shadow-sm transition-colors hover:bg-danger-600 dark:bg-danger-600 dark:hover:bg-danger-500"
       title="Clear filter"
       aria-label="Clear filter"
     >

@@ -12,6 +12,8 @@ export const listCartOrdersSchema = z.object({
   mediaBuyerId: z.string().uuid().optional(),
   unassignedOnly: z.boolean().optional(),
   branchId: z.string().uuid().optional(),
+  /** Media buyer's office (`cart_orders.branch_id`). Narrows the CS branch scope, never replaces it. */
+  marketingBranchId: z.string().uuid().optional(),
   search: z.string().optional(),
   /** Line-item filters: orders containing this product and/or offer label. */
   productId: z.string().uuid().optional(),

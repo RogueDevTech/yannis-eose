@@ -338,6 +338,10 @@ export interface OrdersListPageProps {
   cartAbandonmentCount?: number;
   /** Branches available for the "Move to branch" bulk action (Admin/HoCS only). */
   branchesForMove?: Array<{ id: string; name: string }>;
+  /** Media buyer offices for the "Media buyer office" filter (`?mbOffice=`, Cart Orders). */
+  marketingOfficesForFilter?: Array<{ id: string; name: string }>;
+  /** Shown under "No orders yet" when the list is empty. */
+  emptyDescription?: string;
   /** Override the default page title ("Sales Orders" / "My Orders"). */
   pageTitle?: string;
   /** Override the default page description. */
@@ -412,6 +416,8 @@ function OrdersListPageImpl({
   hideSmartPickPresets = false,
   bulkMovePerItem = false,
   branchesForMove,
+  marketingOfficesForFilter,
+  emptyDescription,
   pageTitle,
   pageDescription,
   backTo,
@@ -1598,6 +1604,47 @@ function OrdersListPageImpl({
     ...(csClosersForFilter ?? []).map((a) => ({ value: a.agentId, label: a.agentName })),
   ];
 
+  // Media buyer office (`?mbOffice=`): kept visible while a value is applied, even
+  // if that office has no carts in the current scope, so it can be cleared.
+  const mbOffice = searchParams.get('mbOffice') || 'ALL';
+  const setMbOffice = (v: string) => {
+    setSelectedIds(new Set());
+    setBulkResult(null);
+    setSearchParams((p) => {
+      const next = new URLSearchParams(p);
+      next.set('page', '1');
+      if (v && v !== 'ALL') next.set('mbOffice', v);
+      else next.delete('mbOffice');
+      return next;
+    });
+  };
+  const renderMbOfficeFilter = (mobile: boolean) => {
+    const offices = marketingOfficesForFilter ?? [];
+    if (offices.length < 2 && mbOffice === 'ALL') return null;
+    return (
+      <div className={mobile ? mobileFilterBoxClass : 'relative'}>
+        {mbOffice !== 'ALL' && <FilterDismiss onClear={() => setMbOffice('ALL')} />}
+        <SearchableSelect
+          id={mobile ? 'orders-filter-mb-office-sheet' : 'orders-filter-mb-office'}
+          value={mbOffice}
+          onChange={setMbOffice}
+          options={[
+            { value: 'ALL', label: 'All media buyer offices' },
+            ...offices.map((b) => ({ value: b.id, label: b.name })),
+            ...(mbOffice !== 'ALL' && !offices.some((b) => b.id === mbOffice)
+              ? [{ value: mbOffice, label: 'Selected office (no carts)' }]
+              : []),
+          ]}
+          placeholder="Media buyer office"
+          searchPlaceholder="Search offices..."
+          {...(mobile
+            ? { controlSize: 'sm' as const, wrapperClassName: 'w-full', triggerClassName: mobileSelectTransparent, inlineChevron: true }
+            : { wrapperClassName: 'w-full min-w-0 sm:w-56' })}
+        />
+      </div>
+    );
+  };
+
   const ordersListToolbarFilterBadge = useMemo(() => {
     let n = 0;
     if (selectedStatus !== 'ALL') n += 1;
@@ -1609,6 +1656,7 @@ function OrdersListPageImpl({
     if (categoryFilter) n += 1;
     if (frozenFilterProp) n += 1;
     if (searchParams.get('teamId')) n += 1;
+    if (searchParams.get('mbOffice')) n += 1;
     if (dateByFilter === 'assigned') n += 1;
     return n;
   }, [
@@ -1853,6 +1901,7 @@ function OrdersListPageImpl({
                       )}
                     </div>
                   ) : null}
+                  {renderMbOfficeFilter(true)}
                   {(teamsForFilter?.length ?? 0) > 1 ? (
                     <div className={mobileFilterBoxClass}>
                       {searchParams.get('teamId') && (
@@ -2571,6 +2620,7 @@ function OrdersListPageImpl({
                     </div>
                   )
                 ) : null}
+                {renderMbOfficeFilter(false)}
                 {(teamsForFilter?.length ?? 0) > 1 ? (
                   <div className="relative">
                     {searchParams.get('teamId') && (
@@ -3023,7 +3073,7 @@ function OrdersListPageImpl({
               isCartAbandonmentView
                 ? 'Every captured cart has been recovered or cleared.'
                 : orders.length === 0
-                  ? undefined
+                  ? emptyDescription
                   : 'Try adjusting your filters or search query'
             }
           />
