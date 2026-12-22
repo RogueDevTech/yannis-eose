@@ -539,6 +539,7 @@ export class CartOrdersService {
       conditions.push(inArray(schema.cartOrders.status, input.statuses));
     }
     if (input.mediaBuyerId) conditions.push(eq(schema.cartOrders.mediaBuyerId, input.mediaBuyerId));
+    if (input.marketingBranchId) conditions.push(eq(schema.cartOrders.branchId, input.marketingBranchId));
     if (input.currencyCode) conditions.push(eq(schema.cartOrders.currencyCode, input.currencyCode));
     if (input.unassignedOnly) conditions.push(isNull(schema.cartOrders.assignedCsId));
     if (input.search) {
@@ -705,6 +706,31 @@ export class CartOrdersService {
     };
   }
 
+  /**
+   * Offices (`branch_id`, the media buyer's branch) that have cart orders worked
+   * by the CS branches in scope. CS lists scope by `servicing_branch_id`, so a
+   * marketing-only office such as Remote or Ibadan has no rows of its own there
+   * (CEO 2026-12-21): this is what the "Media buyer office" filter offers.
+   */
+  async listMarketingOffices(
+    branchId?: string | null,
+    effectiveBranchIds?: string[] | null,
+  ): Promise<Array<{ id: string; name: string }>> {
+    const scope = branchScopeCondition(schema.cartOrders.servicingBranchId, branchId, effectiveBranchIds);
+    return this.db
+      .select({ id: schema.branches.id, name: schema.branches.name })
+      .from(schema.branches)
+      .where(
+        exists(
+          this.db
+            .select({ one: sql`1` })
+            .from(schema.cartOrders)
+            .where(and(eq(schema.cartOrders.branchId, schema.branches.id), scope ?? undefined)),
+        ),
+      )
+      .orderBy(asc(schema.branches.name));
+  }
+
   // ── Status Counts ────────────────────────────────────────────────────
 
   /**
@@ -755,12 +781,15 @@ export class CartOrdersService {
     effectiveCurrencyCodes?: string[] | null,
     /** Marketing Orders table filters (form, form type, product), so the strip follows the table. */
     formFilters?: CartOrderFormFilters,
+    /** Media buyer's office (`branch_id`). Applied on top of the branch scope. */
+    marketingBranchId?: string | null,
   ) {
     const formConds = this.cartOrderFormFilterConditions(formFilters);
     const conditions: Parameters<typeof and>[0][] = [isNull(schema.cartOrders.deletedAt), ...formConds];
     if (currencyCode) conditions.push(eq(schema.cartOrders.currencyCode, currencyCode));
     const cCond = countryScopeCondition(schema.cartOrders.currencyCode, effectiveCurrencyCodes);
     if (cCond) conditions.push(cCond);
+    if (marketingBranchId) conditions.push(eq(schema.cartOrders.branchId, marketingBranchId));
     if (assignedCsId) conditions.push(eq(schema.cartOrders.assignedCsId, assignedCsId));
     if (mediaBuyerIds && mediaBuyerIds.length > 0) {
       conditions.push(inArray(schema.cartOrders.mediaBuyerId, mediaBuyerIds));
@@ -801,6 +830,7 @@ export class CartOrdersService {
       const bCond = branchScopeCondition(schema.cartOrders.servicingBranchId, branchId, effectiveBranchIds);
       if (bCond) deletedConditions.push(bCond);
     }
+    if (marketingBranchId) deletedConditions.push(eq(schema.cartOrders.branchId, marketingBranchId));
     if (assignedCsId) deletedConditions.push(eq(schema.cartOrders.assignedCsId, assignedCsId));
     if (mediaBuyerId) deletedConditions.push(eq(schema.cartOrders.mediaBuyerId, mediaBuyerId));
     // Date-scope deleted count by deletedAt so the pill matches the list rows.
