@@ -1,4 +1,7 @@
 import { formViewBeaconSchema, recordFormViewBeacon } from '../../marketing/form-view-beacon';
+import { addDays, buildFormViewWeek, weekMonday } from '../../marketing/form-view-week';
+import { CacheService } from '../../common/cache/cache.service';
+import { nigeriaToday } from '../../common/utils/date-range';
 import {
   createFundingSchema,
   verifyFundingSchema,
@@ -90,6 +93,33 @@ let marketingServiceInstance: MarketingService | null = null;
 
 export function setMarketingService(service: MarketingService) {
   marketingServiceInstance = service;
+}
+
+let marketingCacheService: CacheService | null = null;
+export function setMarketingCacheService(service: CacheService) {
+  marketingCacheService = service;
+}
+
+const WEEK_PAST_DAYS_TTL_SECONDS = 600;
+
+/**
+ * Form views this week vs last week. The Analytics page refreshes every 15 s, so
+ * only today is counted live. Finished days no longer change (views are only
+ * added, stamped with the current time), so they are cached; the key holds
+ * today's date and the full scope, so there is nothing to invalidate.
+ */
+async function formViewWeekCompare(scope: Parameters<MarketingService['getFormViewsByDay']>[0]) {
+  const today = nigeriaToday();
+  const from = addDays(weekMonday(today), -7);
+  const fetchPast = () => getMarketingService().getFormViewsByDay(scope, from, addDays(today, -1));
+  const key = `cache:marketing:form-view-week:${today}:${CacheService.hashInput(scope)}`;
+  const [past, current] = await Promise.all([
+    marketingCacheService
+      ? marketingCacheService.getOrSet(key, WEEK_PAST_DAYS_TTL_SECONDS, fetchPast)
+      : fetchPast(),
+    getMarketingService().getFormViewsByDay(scope, today, today),
+  ]);
+  return buildFormViewWeek(today, [...past, ...current]);
 }
 
 /** Exported for cross-router lookups (e.g. finance `overviewPageBundle`). */
@@ -911,6 +941,8 @@ export const marketingRouter = router({
         /** Per-form detail: visitor list filter + page. */
         visitorOutcome: z.enum(FORM_VISITOR_OUTCOMES).optional(),
         visitorPage: z.number().int().min(1).max(10000).optional(),
+        /** Overview page only: adds form views this week vs last week (ignores the dates). */
+        weekCompare: z.boolean().optional(),
       }),
     )
     .query(async ({ input, ctx }) => {
@@ -950,7 +982,7 @@ export const marketingRouter = router({
         }
       }
 
-      const [analytics, crossFunnel] = await Promise.all([
+      const [analytics, crossFunnel, weekCompare] = await Promise.all([
         getMarketingService().getFormAnalytics(
           scopedMediaBuyerId,
           input.startDate,
@@ -969,9 +1001,17 @@ export const marketingRouter = router({
           ctx.effectiveBranchIds,
           ctx.activeGroupId,
         ),
+        input.weekCompare
+          ? formViewWeekCompare({
+              mediaBuyerId: scopedMediaBuyerId,
+              supervisorScope,
+              branchId: ctx.currentBranchId,
+              effectiveBranchIds: ctx.effectiveBranchIds,
+            })
+          : undefined,
       ]);
 
-      return { ...analytics, crossFunnel };
+      return { ...analytics, crossFunnel, ...(weekCompare && { weekCompare }) };
     }),
 
   /** Org-wide profitability config (target ROAS + green/red threshold). Drives the
