@@ -30,7 +30,7 @@ import { LogisticsService } from '../logistics/logistics.service';
 import { setLogisticsCacheService, setLogisticsService } from './routers/logistics.router';
 import { MarketingModule } from '../marketing/marketing.module';
 import { MarketingService } from '../marketing/marketing.service';
-import { setMarketingService } from './routers/marketing.router';
+import { setMarketingService, setMarketingCacheService } from './routers/marketing.router';
 import { FinanceModule } from '../finance/finance.module';
 import { FinanceService } from '../finance/finance.service';
 import { setFinanceService } from './routers/finance.router';
@@ -199,6 +199,7 @@ export class TrpcModule implements NestModule, OnModuleInit {
     setUsersCacheService(this.cacheService);
     setProductsService(this.productsService);
     setProductsCacheService(this.cacheService);
+    setMarketingCacheService(this.cacheService);
     setProductCategoriesService(this.productCategoriesService);
     setInventoryService(this.inventoryService);
     setShipmentsService(this.shipmentsService);
