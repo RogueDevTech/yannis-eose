@@ -12,8 +12,8 @@ interface LastWorkingDayFieldProps {
 
 /**
  * The day a leaver last worked. Payroll pays up to it and the attendance grid
- * shows them only up to that month. Defaults to today; HR picks the real day
- * when someone stopped working earlier (ticket 2026-12-14).
+ * shows them only up to that month. Starts empty on purpose: a default of today
+ * put people who left in November on the December payroll (ticket 2026-12-23).
  */
 export function LastWorkingDayField({ name = 'lastWorkingDay', dateOfJoining, form }: LastWorkingDayFieldProps) {
   const today = lagosToday();
@@ -27,8 +27,7 @@ export function LastWorkingDayField({ name = 'lastWorkingDay', dateOfJoining, fo
       required
       max={today}
       min={min}
-      defaultValue={today}
-      hint="Payroll pays up to this day. Attendance shows them only up to this month."
+      hint="The last day they actually worked. Fixed pay stops on this day."
     />
   );
 }

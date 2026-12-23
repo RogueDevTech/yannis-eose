@@ -19,6 +19,8 @@ import {
   attendancePolicySchema,
   type AttendancePolicyInput,
   DEFAULT_ATTENDANCE_POLICY,
+  DEFAULT_STAFF_STATUS_FILTER,
+  LEAVER_STATUSES,
 } from '@yannis/shared';
 import { DRIZZLE } from '../database/database.module';
 import { withActor } from '../common/db/with-actor';
@@ -196,13 +198,23 @@ export class AttendanceService {
       branchScope = allowed;
     }
 
-    const staffConds = [
-      // ACTIVE staff, plus a leaver for any month up to their exit date, so the
-      // days they worked before leaving stay on the grid.
+    const staffStatus = input.staffStatus ?? DEFAULT_STAFF_STATUS_FILTER;
+    const leaver = and(
+      inArray(schema.users.status, [...LEAVER_STATUSES]),
       or(
-        eq(schema.users.status, 'ACTIVE'),
-        and(sql`${schema.users.status} <> 'PENDING'`, gte(schema.users.exitDate, start)),
-      )!,
+        gte(schema.users.exitDate, start),
+        sql`EXISTS (SELECT 1 FROM attendance_records ar WHERE ar.staff_id = "users"."id" AND ar.attendance_date BETWEEN ${start}::date AND ${end}::date)`,
+      ),
+    )!;
+    const staffConds = [
+      // Active staff by default. People who left come off the sheet the moment they
+      // are deactivated (ticket 2026-12-23); their days stay under the Inactive /
+      // All filter, for months up to their exit date or that hold a record.
+      staffStatus === 'active'
+        ? eq(schema.users.status, 'ACTIVE')
+        : staffStatus === 'inactive'
+          ? leaver
+          : or(eq(schema.users.status, 'ACTIVE'), leaver)!,
       eq(schema.users.attendanceExcluded, false), // excluded staff are not tracked
       // Roster membership is ROLE-based, not comp-basis-based: a new MB/CS appears
       // from day one even before HR assigns a pay role. The pay-eligibility math
@@ -265,6 +277,7 @@ export class AttendanceService {
         branchName: schema.branches.name,
         dateOfJoining: schema.users.dateOfJoining,
         exitDate: schema.users.exitDate,
+        status: schema.users.status,
         override: schema.users.attendanceAffectsPay,
       })
       .from(schema.users)
@@ -346,6 +359,7 @@ export class AttendanceService {
 
       return {
         staffId: s.id,
+        isActive: s.status === 'ACTIVE',
         name: s.name,
         role: s.role,
         // Branch Admin: group under THEIR branch, not the staff's primary branch.
@@ -375,6 +389,7 @@ export class AttendanceService {
       eq(schema.payrollContractors.active, true),
       eq(schema.payrollContractors.attendanceExempt, false), // exempt contractors are not tracked
     ];
+    if (staffStatus === 'inactive') contractorConds.push(sql`false`); // only active contractors are listed
     if (baViewBranch) {
       // A Branch Admin sees only their own branch's contractors — branchless
       // contractors have no office and aren't part of a single branch's sheet.
@@ -1492,6 +1507,8 @@ interface GridRow {
   staffId: string;
   /** True when this row is a contractor (payroll_contractors), not a staff user. */
   isContractor?: boolean;
+  /** False = this person has left (shown under the Inactive / All filter). */
+  isActive?: boolean;
   name: string;
   role: string;
   branchId: string | null;

@@ -1698,7 +1698,7 @@ export const marketingRouter = router({
               : (ctx.effectiveBranchIds ?? []).filter(Boolean);
           if (ids.length === 0) return [];
           const nested = await Promise.all(
-            ids.map((id) => getBranchTeamsService().listTeamsWithMembers(id).catch(() => [])),
+            ids.map((id) => getBranchTeamsService().listTeamsWithMembers(id, { includeLeavers: true }).catch(() => [])),
           );
           return nested.flat();
         })(),
@@ -1724,6 +1724,7 @@ export const marketingRouter = router({
               page: 1,
               limit: 20,
               role: 'MEDIA_BUYER',
+              excludeLeavers: true,
               sortBy: 'createdAt',
               sortOrder: 'desc',
               includeBranchMemberships: false,
@@ -1737,6 +1738,7 @@ export const marketingRouter = router({
               page: 1,
               limit: 20,
               role: 'HEAD_OF_MARKETING',
+              excludeLeavers: true,
               sortBy: 'createdAt',
               sortOrder: 'desc',
               includeBranchMemberships: false,
@@ -1762,6 +1764,7 @@ export const marketingRouter = router({
             page: 1,
             limit: 100,
             role: 'MEDIA_BUYER',
+            excludeLeavers: true,
             sortBy: 'createdAt',
             sortOrder: 'desc',
             includeBranchMemberships: false,
@@ -1962,7 +1965,7 @@ export const marketingRouter = router({
           : Promise.resolve(null),
         // Marketing teams for the team filter (HoM / admin / supervisor only).
         branchId && !isMediaBuyer
-          ? getBranchTeamsService().listTeamsWithMembers(branchId).catch(() => [])
+          ? getBranchTeamsService().listTeamsWithMembers(branchId, { includeLeavers: true }).catch(() => [])
           : Promise.resolve([]),
       ]);
 
@@ -2115,6 +2118,7 @@ export const marketingRouter = router({
             {
               page: 1,
               limit: input.usersLimit,
+              excludeLeavers: true,
               sortBy: 'createdAt',
               sortOrder: 'desc',
               includeBranchMemberships: false,
@@ -2285,14 +2289,14 @@ export const marketingRouter = router({
                 const teamMemberIds = scope.marketingUserIds.filter((id) => id !== ctx.user.id);
                 if (teamMemberIds.length === 0) return null;
                 return getUsersService().list(
-                  { page: 1, limit: 200, sortBy: 'createdAt' as const, sortOrder: 'desc' as const, includeBranchMemberships: false, userIds: teamMemberIds },
+                  { page: 1, limit: 200, sortBy: 'createdAt' as const, sortOrder: 'desc' as const, excludeLeavers: true, includeBranchMemberships: false, userIds: teamMemberIds },
                   ctx.user,
                   branchId,
                   ctx.effectiveBranchIds,
                 );
               }
               return getUsersService().list(
-                { page: 1, limit: 200, sortBy: 'createdAt' as const, sortOrder: 'desc' as const, includeBranchMemberships: false },
+                { page: 1, limit: 200, sortBy: 'createdAt' as const, sortOrder: 'desc' as const, excludeLeavers: true, includeBranchMemberships: false },
                 ctx.user,
                 branchId,
                 ctx.effectiveBranchIds,

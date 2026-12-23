@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { staffStatusFilterSchema } from './staff-status';
 
 /** The four daily attendance statuses. Only ABSENT affects pay. */
 export const attendanceStatusSchema = z.enum(['PRESENT', 'ABSENT', 'OFF_DUTY', 'SICK']);
@@ -63,6 +64,8 @@ export const attendanceGridSchema = z.object({
    */
   statuses: z.array(attendanceStatusSchema).max(4).optional(),
   search: z.string().trim().max(120).optional(),
+  /** Active (default), people who left, or both. */
+  staffStatus: staffStatusFilterSchema.optional(),
 });
 export type AttendanceGridInput = z.infer<typeof attendanceGridSchema>;
 

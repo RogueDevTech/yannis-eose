@@ -29,3 +29,6 @@ export function matchesStaffStatus(isActive: boolean, filter: StaffStatusFilter)
   if (filter === 'all') return true;
   return filter === 'active' ? isActive : !isActive;
 }
+
+/** Account statuses of someone who no longer works here. PENDING = invited, not a leaver. */
+export const LEAVER_STATUSES = ['INACTIVE', 'DEACTIVATED', 'ARCHIVED'] as const;

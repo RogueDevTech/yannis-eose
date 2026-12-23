@@ -64,6 +64,7 @@ export async function loader({ request, params }: LoaderFunctionArgs) {
       sortBy: 'name',
       sortOrder: 'asc',
       companyWideUserList: true,
+      excludeLeavers: true,
     };
     if (role) usersInput.role = role;
     if (branchId) usersInput.branchId = branchId;

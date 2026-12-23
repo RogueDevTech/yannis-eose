@@ -12,6 +12,9 @@ import { EmptyState } from '~/components/ui/empty-state';
 import { TableActionButton } from '~/components/ui/table-action-button';
 import { Button } from '~/components/ui/button';
 import { type CompactTableColumn } from '~/components/ui/compact-table';
+import { InactiveStaffBadge, StaffStatusFilterSelect, useStaffStatusFilter } from '~/components/ui/staff-status-filter';
+import { MobileDateFilterRow } from '~/components/ui/mobile-date-filter-row';
+import { PageHeaderMobileTools } from '~/components/ui/page-header-mobile-tools';
 import { ToolbarFiltersCollapsible } from '~/components/ui/toolbar-filters-collapsible';
 import { DateFilterBar } from '~/components/ui/date-filter-bar';
 import { PageSearchControl } from '~/components/ui/page-search-control';
@@ -21,7 +24,7 @@ import { useFetcherToast } from '~/components/ui/toast';
 import { useCloseOnFetcherSuccess } from '~/hooks/useCloseOnFetcherSuccess';
 import { ROLE_OPTIONS, formatRole } from '~/features/users/types';
 import { STICKY_TABLE_HEADER_CELL_CLASS } from '~/components/ui/_sticky-table-header';
-import type { AttendancePolicyInput } from '@yannis/shared';
+import { DEFAULT_STAFF_STATUS_FILTER, type AttendancePolicyInput } from '@yannis/shared';
 import {
   type AttendanceGridData,
   type AttendanceGridRow,
@@ -289,8 +292,9 @@ export function AttendancePage({ grid, policy, canManage, canConfigure, month, s
     setParam('statuses', next.size ? [...next].join(',') : null);
   }
 
+  const [staffStatus] = useStaffStatusFilter();
   const activeFilters =
-    (branchId !== 'ALL' ? 1 : 0) + (role !== 'ALL' ? 1 : 0) + (search ? 1 : 0) + statusSet.size;
+    (branchId !== 'ALL' ? 1 : 0) + (role !== 'ALL' ? 1 : 0) + (search ? 1 : 0) + (staffStatus !== DEFAULT_STAFF_STATUS_FILTER ? 1 : 0) + statusSet.size;
 
   const searchRow = (
     <PageSearchControl
@@ -545,6 +549,7 @@ export function AttendancePage({ grid, policy, canManage, canConfigure, month, s
           <div className="flex items-center gap-1.5">
             <span className="truncate font-medium text-app-fg">{row.name}</span>
             {row.isContractor && <StatusBadge status="Contractor" variant="info" size="sm" pill />}
+            {row.isActive === false && <InactiveStaffBadge />}
             {row.baseAtRisk && <StatusBadge status="At risk" variant="danger" size="sm" pill label={`-${row.deductionPercent}%`} />}
           </div>
           <div className="mt-1">
@@ -607,6 +612,7 @@ export function AttendancePage({ grid, policy, canManage, canConfigure, month, s
           <div className="flex min-w-0 items-center gap-2">
             <span className="truncate font-medium text-app-fg">{row.name}</span>
             {row.isContractor && <StatusBadge status="Contractor" variant="info" size="sm" pill />}
+            {row.isActive === false && <InactiveStaffBadge />}
             {row.baseAtRisk && (
               <StatusBadge status="At risk" variant="danger" size="sm" pill label={`-${row.deductionPercent}% base`} />
             )}
@@ -711,22 +717,79 @@ export function AttendancePage({ grid, policy, canManage, canConfigure, month, s
     return cols;
   }, [viewMode, weekDays, selectedDay, month, canManage, selected, allSelected, staff]);
 
+  const reportHref = `/hr/attendance/report?startDate=${reportDate}&endDate=${reportDate}${staffStatus !== DEFAULT_STAFF_STATUS_FILTER ? `&staff=${staffStatus}` : ''}`;
+
+  const sheetFilters = (
+    <>
+      <div className="space-y-1.5">
+        <span className="text-xs font-medium text-app-fg-muted">Role</span>
+        <SearchableSelect
+          id="attendance-role-filter-sheet"
+          value={role}
+          onChange={(v) => setParam('role', v)}
+          options={ROLE_OPTIONS.map((r) => ({ value: r, label: r === 'ALL' ? 'All Roles' : formatRole(r) }))}
+          placeholder="All Roles"
+          searchPlaceholder="Search roles…"
+        />
+      </div>
+      {branchOptions.length > 1 && (
+        <div className="space-y-1.5">
+          <span className="text-xs font-medium text-app-fg-muted">Branch</span>
+          <SearchableSelect
+            id="attendance-branch-filter-sheet"
+            value={branchId}
+            onChange={(v) => setParam('branchId', v)}
+            options={branchOptions}
+            placeholder="All branches"
+            searchPlaceholder="Search branches…"
+          />
+        </div>
+      )}
+      <div className="space-y-1.5">
+        <span className="text-xs font-medium text-app-fg-muted">Status</span>
+        <StatusFilterDropdown fullWidth />
+      </div>
+      <StaffStatusFilterSelect layout="sheet" />
+    </>
+  );
+
   return (
     <div className="space-y-4">
       <PageHeader
         title="Attendance"
+        mobileInlineActions
         actions={
-          <div className="flex flex-wrap items-center gap-2">
-            <DateFilterBar startDate={startDate} endDate={endDate} chrome="pill" />
-            <Link to={`/hr/attendance/report?startDate=${reportDate}&endDate=${reportDate}`} className="btn-secondary btn-sm">
-              Report
-            </Link>
-            {canConfigure && (
-              <Link to="/hr/attendance/config" className="btn-primary btn-sm">
-                Configure
-              </Link>
-            )}
-          </div>
+          <PageHeaderMobileTools
+            sheetTitle="Attendance"
+            triggerAriaLabel="Attendance filters and actions"
+            filtersBadgeCount={activeFilters}
+            desktop={
+              <div className="flex flex-wrap items-center gap-2">
+                <DateFilterBar startDate={startDate} endDate={endDate} chrome="pill" />
+                <Link to={reportHref} className="btn-secondary btn-sm">
+                  Report
+                </Link>
+                {canConfigure && (
+                  <Link to="/hr/attendance/config" className="btn-primary btn-sm">
+                    Configure
+                  </Link>
+                )}
+              </div>
+            }
+            filters={<div className="space-y-3">{sheetFilters}</div>}
+            sheet={
+              <div className="space-y-2">
+                <Link to={reportHref} className="btn-secondary w-full justify-center">
+                  Report
+                </Link>
+                {canConfigure && (
+                  <Link to="/hr/attendance/config" className="btn-secondary w-full justify-center">
+                    Configure
+                  </Link>
+                )}
+              </div>
+            }
+          />
         }
       >
         <div className="space-y-2">
@@ -762,43 +825,15 @@ export function AttendancePage({ grid, policy, canManage, canConfigure, month, s
                     />
                   </div>
                 )}
+                <StaffStatusFilterSelect />
               </>
             }
-            sheetFilterBody={
-              <>
-                <div className="space-y-1.5">
-                  <span className="text-xs font-medium text-app-fg-muted">Role</span>
-                  <SearchableSelect
-                    id="attendance-role-filter-sheet"
-                    value={role}
-                    onChange={(v) => setParam('role', v)}
-                    options={ROLE_OPTIONS.map((r) => ({ value: r, label: r === 'ALL' ? 'All Roles' : formatRole(r) }))}
-                    placeholder="All Roles"
-                    searchPlaceholder="Search roles…"
-                  />
-                </div>
-                {branchOptions.length > 1 && (
-                  <div className="space-y-1.5">
-                    <span className="text-xs font-medium text-app-fg-muted">Branch</span>
-                    <SearchableSelect
-                      id="attendance-branch-filter-sheet"
-                      value={branchId}
-                      onChange={(v) => setParam('branchId', v)}
-                      options={branchOptions}
-                      placeholder="All branches"
-                      searchPlaceholder="Search branches…"
-                    />
-                  </div>
-                )}
-                <div className="space-y-1.5">
-                  <span className="text-xs font-medium text-app-fg-muted">Status</span>
-                  <StatusFilterDropdown fullWidth />
-                </div>
-              </>
-            }
+            sheetFilterBody={sheetFilters}
           />
         </div>
       </PageHeader>
+
+      <MobileDateFilterRow startDate={startDate} endDate={endDate} />
 
       {/* View-mode toggle + navigator + legend */}
       <div className="flex flex-wrap items-center justify-between gap-3">

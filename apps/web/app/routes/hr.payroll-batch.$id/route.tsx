@@ -47,7 +47,7 @@ export async function loader({ request, params }: LoaderFunctionArgs) {
       // any staff or contractor (not just the batch's existing payout lines).
       apiRequest<unknown>(
         `/trpc/users.list?input=${encodeURIComponent(
-          JSON.stringify({ page: 1, limit: 500, sortBy: 'name', sortOrder: 'asc' }),
+          JSON.stringify({ page: 1, limit: 500, sortBy: 'name', sortOrder: 'asc', excludeLeavers: true }),
         )}`,
         { method: 'GET', cookie },
       ),
@@ -165,6 +165,8 @@ export async function action({ request }: ActionFunctionArgs) {
     const branchId = formData.get('branchId')?.toString() || undefined;
     const department = formData.get('department')?.toString() || undefined;
     const scopeType = formData.get('scopeType')?.toString() || undefined;
+    const runLabel = formData.get('runLabel')?.toString() || undefined;
+    const ids = (key: string) => (formData.get(key)?.toString() ?? '').split(',').filter(Boolean);
     const res = await apiRequest<unknown>('/trpc/hr.generateBatch', {
       method: 'POST', cookie,
       body: {
@@ -172,6 +174,10 @@ export async function action({ request }: ActionFunctionArgs) {
         ...(scopeType ? { scopeType } : {}),
         ...(branchId ? { branchId } : {}),
         ...(department ? { department } : {}),
+        ...(ids('scopeBranchIds').length ? { scopeBranchIds: ids('scopeBranchIds') } : {}),
+        ...(ids('scopeEmployeeIds').length ? { scopeEmployeeIds: ids('scopeEmployeeIds') } : {}),
+        ...(formData.get('includeContractors') === 'true' ? { includeContractors: true } : {}),
+        ...(runLabel ? { runLabel } : {}),
       },
     });
     if (!res.ok) return json({ error: extractApiErrorMessage(res.data, 'Failed to re-generate batch') }, { status: safeStatus(res.status) });
@@ -212,6 +218,19 @@ export async function action({ request }: ActionFunctionArgs) {
       },
     });
     if (!res.ok) return json({ error: extractApiErrorMessage(res.data, 'Failed to add adjustment') }, { status: safeStatus(res.status) });
+    return json({ success: true });
+  }
+
+  if (intent === 'decideFinalPay') {
+    const res = await apiRequest<unknown>('/trpc/hr.decideFinalPay', {
+      method: 'POST', cookie,
+      body: {
+        batchId: formData.get('batchId')?.toString() ?? '',
+        staffIds: (formData.get('staffIds')?.toString() ?? '').split(',').filter(Boolean),
+        decision: formData.get('decision')?.toString() ?? '',
+      },
+    });
+    if (!res.ok) return json({ error: extractApiErrorMessage(res.data, 'Failed to save the final pay decision') }, { status: safeStatus(res.status) });
     return json({ success: true });
   }
 
