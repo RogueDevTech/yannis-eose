@@ -178,9 +178,7 @@ export function MarketingAnalyticsPage({ analytics, filters, liveEvents, detail,
   // Default to the data (table) view; the toggle switches to charts.
   // Overview vs All forms tab (global page only; detail page has no tabs).
   const liveState = useLiveIndicator(liveEvents ?? []);
-  const isMobile = useIsMobile();
   const isDetail = detail != null;
-  const { xAxisProps: funnelXAxisProps, chartMargin: funnelChartMargin } = funnelAxisFor(isMobile);
 
   const statItems: OverviewStatStripItem[] = [
     {
@@ -302,43 +300,13 @@ export function MarketingAnalyticsPage({ analytics, filters, liveEvents, detail,
             even with no traffic yet, so a quiet period shows zeros in the real
             layout rather than collapsing to a single empty-state card. */}
         <>
-          {/* Row 1: Conversion funnel (bars) + Form views over time (area) — like the
-              per-form detail page. Charts-only; the data tables live in the All forms tab. */}
+          {/* Row 1: this week vs last week + Form views over time. The funnel numbers
+              are in the Conversion funnel table below. */}
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-            {/* Funnel — vertical descending bars (funnel silhouette), counts on top. */}
-            <ChartCard
-              title="Conversion funnel"
-              subtitle="All views to delivered. Hover a bar for the drop-off from the prior stage."
-            >
+            {/* Always the current week, whatever the date filter says. */}
+            <ChartCard title="This week vs last week" subtitle="Form views, Monday to Sunday. Dashed lines are last week.">
               <ClientOnly fallback={chartSkeleton}>
-                <ResponsiveContainer width="100%" height="100%">
-                  <BarChart data={funnelStages} margin={funnelChartMargin}>
-                    <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="rgba(148,163,184,0.2)" />
-                    <XAxis dataKey="short" interval={0} {...funnelXAxisProps} />
-                    <YAxis tick={{ fontSize: 11 }} allowDecimals={false} width={40} />
-                    <Tooltip
-                      cursor={{ fill: 'rgba(148,163,184,0.08)' }}
-                      contentStyle={TOOLTIP_CONTENT_STYLE}
-                      labelStyle={TOOLTIP_LABEL_STYLE}
-                      itemStyle={TOOLTIP_ITEM_STYLE}
-                      formatter={(value, _name, item) => {
-                        const payload = (item as unknown as { payload?: { dropPct?: number | null; fill?: string } })?.payload;
-                        const base = Number(value).toLocaleString();
-                        const text = payload?.dropPct != null ? `${base}  (−${payload.dropPct.toFixed(0)}% from prev)` : base;
-                        // Color the label to match the hovered bar's stage color.
-                        return [text, <span key="n" style={{ color: payload?.fill }}>Count</span>];
-                      }}
-                    />
-                    {/* minPointSize=3 → a zero-count stage still shows a thin marker
-                        at the baseline instead of nothing, so the funnel stays legible. */}
-                    <Bar dataKey="count" radius={[4, 4, 0, 0]} maxBarSize={64} minPointSize={3}>
-                      <LabelList dataKey="count" position="top" style={{ fontSize: 11, fill: 'var(--color-app-fg, #64748b)' }} />
-                      {funnelStages.map((s, i) => (
-                        <Cell key={s.stage} fill={FUNNEL_COLORS[i]} />
-                      ))}
-                    </Bar>
-                  </BarChart>
-                </ResponsiveContainer>
+                <WeekCompareChart week={analytics.weekCompare ?? []} chartUid={chartUid} />
               </ClientOnly>
             </ChartCard>
 
@@ -392,6 +360,55 @@ export function MarketingAnalyticsPage({ analytics, filters, liveEvents, detail,
       </>
       )}
     </div>
+  );
+}
+
+/** Form views per weekday: this week (filled) against last week (dashed). */
+function WeekCompareChart({ week, chartUid }: { week: NonNullable<FormAnalytics['weekCompare']>; chartUid: string }) {
+  const data = week.map((d) => ({
+    ...d,
+    label: new Date(`${d.date}T00:00:00Z`).toLocaleDateString('en-GB', { weekday: 'short', timeZone: 'UTC' }),
+  }));
+  return (
+    <ResponsiveContainer width="100%" height="100%">
+      <ComposedChart data={data} margin={{ top: 8, right: 16, left: 0, bottom: 4 }}>
+        <defs>
+          <linearGradient id={`${chartUid}-wraw`} x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stopColor={RAW_VIEWS_COLOR} stopOpacity={0.35} />
+            <stop offset="100%" stopColor={RAW_VIEWS_COLOR} stopOpacity={0} />
+          </linearGradient>
+          <linearGradient id={`${chartUid}-wunique`} x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stopColor={UNIQUE_VIEWS_COLOR} stopOpacity={0.35} />
+            <stop offset="100%" stopColor={UNIQUE_VIEWS_COLOR} stopOpacity={0} />
+          </linearGradient>
+        </defs>
+        <CartesianGrid strokeDasharray="3 3" stroke="rgba(148,163,184,0.2)" />
+        <XAxis dataKey="label" tick={{ fontSize: 11 }} interval={0} />
+        <YAxis tick={{ fontSize: 11 }} allowDecimals={false} width={40} />
+        <Tooltip
+          separator=""
+          labelFormatter={(label, items) => {
+            const d = (items?.[0] as { payload?: (typeof data)[number] } | undefined)?.payload;
+            return d ? `${label}: ${formatTrendLabel(d.date, 'day')} vs ${formatTrendLabel(d.lastWeekDate, 'day')}` : label;
+          }}
+          formatter={(value, name, item) => [
+            <span key="v" style={{ color: (item as { color?: string })?.color }}>
+              {String(name)}: {Number(value).toLocaleString()}
+            </span>,
+            '',
+          ]}
+          contentStyle={TOOLTIP_CONTENT_STYLE}
+          labelStyle={TOOLTIP_LABEL_STYLE}
+          itemStyle={TOOLTIP_ITEM_STYLE}
+        />
+        <Legend wrapperStyle={{ fontSize: 12 }} />
+        {/* Dots stay on so Monday (a single point) is visible. */}
+        <Area type="monotone" dataKey="viewsRaw" name="All, this week" stroke={RAW_VIEWS_COLOR} strokeWidth={2} fill={`url(#${chartUid}-wraw)`} dot={{ r: 3 }} />
+        <Area type="monotone" dataKey="viewsUnique" name="Unique, this week" stroke={UNIQUE_VIEWS_COLOR} strokeWidth={2} fill={`url(#${chartUid}-wunique)`} dot={{ r: 3 }} />
+        <Line type="monotone" dataKey="lastWeekViewsRaw" name="All, last week" stroke={RAW_VIEWS_COLOR} strokeOpacity={0.6} strokeWidth={2} strokeDasharray="5 4" legendType="plainline" dot={false} />
+        <Line type="monotone" dataKey="lastWeekViewsUnique" name="Unique, last week" stroke={UNIQUE_VIEWS_COLOR} strokeOpacity={0.6} strokeWidth={2} strokeDasharray="5 4" legendType="plainline" dot={false} />
+      </ComposedChart>
+    </ResponsiveContainer>
   );
 }
 
