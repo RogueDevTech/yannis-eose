@@ -12,6 +12,7 @@ import {
 import { AttendanceReportPage } from '~/features/hr/AttendanceReportPage';
 import { PayrollConfigLoadingShell } from '~/features/hr/HRDeferredLoadingShells';
 import type { AttendanceGridData } from '~/features/hr/attendance-types';
+import { parseStaffStatusParam } from '@yannis/shared';
 
 export const meta: MetaFunction = () => [{ title: 'Attendance report: Yannis EOSE' }];
 
@@ -50,7 +51,7 @@ export async function loader({ request }: LoaderFunctionArgs) {
   const month = startDate.slice(0, 7); // grid is fetched a whole month at a time
 
   const pageData = (async () => {
-    const input = { month };
+    const input = { month, staffStatus: parseStaffStatusParam(url.searchParams.get('staff')) };
     const inputEnc = encodeURIComponent(JSON.stringify(input));
     const [gridRes, policyRes] = await Promise.all([
       apiRequest<unknown>(`/trpc/attendance.grid?input=${inputEnc}`, { method: 'GET', cookie }),

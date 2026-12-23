@@ -33,6 +33,7 @@ import {
   getBatchSchema,
   addBatchAdjustmentSchema,
   removePayoutLineSchema,
+  decideFinalPaySchema,
   createPayRoleSchema,
   updatePayRoleSchema,
   saveProductTierConfigSchema,
@@ -521,6 +522,12 @@ export const hrRouter = router({
       return getPayrollBatchService().removePayoutLine(input, ctx.user, ctx.effectiveBranchIds);
     }),
 
+  decideFinalPay: authedProcedure
+    .input(decideFinalPaySchema)
+    .mutation(async ({ input, ctx }) => {
+      return getPayrollBatchService().decideFinalPay(input, ctx.user, ctx.effectiveBranchIds);
+    }),
+
   recalculateBatch: authedProcedure
     .input(getBatchSchema)
     .mutation(async ({ input, ctx }) => {
@@ -838,7 +845,7 @@ export const hrRouter = router({
         getPayrollConfigService().listContractors(ctx.activeGroupId),
         getPayrollBatchService().getPrepareAccess(ctx.user),
         getUsersService().list(
-          { page: 1, limit: 500, sortBy: 'name', sortOrder: 'asc' },
+          { page: 1, limit: 500, sortBy: 'name', sortOrder: 'asc', excludeLeavers: true },
           ctx.user,
           ctx.user.currentBranchId ?? undefined,
           ctx.effectiveBranchIds,

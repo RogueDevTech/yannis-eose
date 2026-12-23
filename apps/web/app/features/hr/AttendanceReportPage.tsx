@@ -5,6 +5,7 @@ import { RoleBadge } from '~/components/ui/role-badge';
 import { EmptyState } from '~/components/ui/empty-state';
 import { OverviewStatStrip } from '~/components/ui/overview-stat-strip';
 import { FormSelect } from '~/components/ui/form-select';
+import { StaffStatusFilterSelect } from '~/components/ui/staff-status-filter';
 import { STICKY_TABLE_HEADER_CELL_CLASS } from '~/components/ui/_sticky-table-header';
 import {
   type AttendanceGridData,
@@ -228,7 +229,7 @@ export function AttendanceReportPage({ grid, mode, date, startDate, endDate, mon
       map.get(key)!.rows.push(r);
     }
     return [...map.values()]
-      .map((b) => ({ name: b.name, counts: groupCounts(b.rows) }))
+      .map((b) => ({ name: b.name, staff: b.rows.length, counts: groupCounts(b.rows) }))
       .sort((a, b) => a.name.localeCompare(b.name));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [rows, date, isRange, startDate, endDate]);
@@ -240,7 +241,12 @@ export function AttendanceReportPage({ grid, mode, date, startDate, endDate, mon
         title="Attendance report"
         description={isRange ? periodLabel(startDate, endDate) : prettyDate(date)}
         backTo="/hr/attendance"
-        actions={<DateFilterBar startDate={startDate} endDate={endDate} chrome="pill" />}
+        actions={
+          <div className="flex flex-wrap items-center gap-2">
+            <StaffStatusFilterSelect />
+            <DateFilterBar startDate={startDate} endDate={endDate} chrome="pill" />
+          </div>
+        }
       />
 
       {rows.length === 0 ? (
@@ -267,13 +273,12 @@ export function AttendanceReportPage({ grid, mode, date, startDate, endDate, mon
                 const marked = b.counts.present + b.counts.absent + b.counts.offDuty + b.counts.sick;
                 // Same measure as the Attendance total and the table below (sick and off duty count).
                 const pct = pctOf(b.counts);
-                const total = marked + b.counts.notMarked;
                 return (
                   <div key={b.name} className="card p-4">
                     <div className="flex items-start justify-between gap-2">
                       <div className="min-w-0">
                         <h3 className="truncate text-sm font-semibold text-app-fg">{b.name}</h3>
-                        <p className="text-xs text-app-fg-muted">{total} staff</p>
+                        <p className="text-xs text-app-fg-muted">{b.staff} staff</p>
                       </div>
                       <div className="text-right">
                         <div className="text-lg font-semibold tabular-nums text-app-fg">{marked === 0 ? '-' : `${pct}%`}</div>

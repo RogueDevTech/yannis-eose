@@ -683,6 +683,7 @@ export {
   getBatchSchema,
   addBatchAdjustmentSchema,
   removePayoutLineSchema,
+  decideFinalPaySchema,
 } from './hr';
 
 export {
@@ -766,6 +767,7 @@ export type {
   GetBatchInput,
   AddBatchAdjustmentInput,
   RemovePayoutLineInput,
+  DecideFinalPayInput,
 } from './hr';
 
 export type {

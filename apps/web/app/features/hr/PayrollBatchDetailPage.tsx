@@ -30,6 +30,7 @@ import { PageSearchControl } from '~/components/ui/page-search-control';
 import { useFetcherToast } from '~/components/ui/toast';
 import { invalidateCachedLoader } from '~/lib/loader-cache';
 import { formatRole } from '~/features/users/types';
+import { FinalPayPanel, type FinalPayRow } from './FinalPayPanel';
 import type { PayrollBatch, ViewerInfo, HRUser, PayrollContractorOption } from './types';
 import { formatOrderTimestampShort } from '~/lib/format-date';
 import { formatNaira } from '~/lib/format-amount';
@@ -80,6 +81,8 @@ export interface BatchDetail {
     periodMonth?: string | null;
   }>;
   allowedTransitions: string[];
+  /** People who left this month and HR's decision on their final pay. */
+  finalPay?: FinalPayRow[];
 }
 
 export type BatchPayoutLine = BatchDetail['payouts'][number];
@@ -951,9 +954,15 @@ export function PayrollBatchDetailPage({
     } else {
       if (batch.branchId) fd.set('branchId', batch.branchId);
       if (batch.department) fd.set('department', batch.department);
+      // Without these a multi-branch payroll shrinks to its home branch.
+      if (batch.scopeType) fd.set('scopeType', batch.scopeType);
+      if (batch.scopeBranchIds?.length) fd.set('scopeBranchIds', batch.scopeBranchIds.join(','));
+      if (batch.scopeEmployeeIds?.length) fd.set('scopeEmployeeIds', batch.scopeEmployeeIds.join(','));
+      if (batch.includeContractors) fd.set('includeContractors', 'true');
     }
+    if (batch.runLabel) fd.set('runLabel', batch.runLabel);
     fetcher.submit(fd, { method: 'post' });
-  }, [batch.branchId, batch.department, batch.scopeType, batch.periodMonth, fetcher]);
+  }, [batch, fetcher]);
 
   // The HR edit window: add-ons/deductions, remove line, override, regenerate.
   // Open until Finance marks the batch paid (CEO 2026-08-05). Mirrors the server
@@ -1261,6 +1270,12 @@ export function PayrollBatchDetailPage({
           <span className="text-success-700 dark:text-success-300">Reference {batch.financeReference}</span>
         </div>
       )}
+
+      <FinalPayPanel
+        batchId={batch.id}
+        rows={detail.finalPay ?? []}
+        canDecide={canReview(viewer) && batch.status !== 'PAID'}
+      />
 
       {/* Payouts table */}
       <div className="list-panel p-0">

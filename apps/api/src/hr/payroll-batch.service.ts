@@ -15,6 +15,7 @@ import type {
   ListMonthlyPayrollsInput,
   AddBatchAdjustmentInput,
   RemovePayoutLineInput,
+  DecideFinalPayInput,
   PayrollDepartment,
   PayrollBatchStatus,
 } from '@yannis/shared';
@@ -32,6 +33,17 @@ import { computeEarningsFromPlanRules } from './commission-rules-math';
 import { PayrollComputeService } from './payroll-compute.service';
 import { PayrollMetricsService, PPD_METRIC_ROLES } from './payroll-metrics.service';
 import { nigeriaMonthWindow } from '../common/utils/date-range';
+import {
+  alsoOnOtherPayrolls,
+  deletePayoutLines,
+  listFinalPay,
+  nameList,
+  payableStaffCondition,
+  payrollMonthDays,
+  recomputeBatchTotals,
+  removeLeaverFromOpenPayrolls,
+  unapprovedLeaversOnBatch,
+} from './payroll-leavers';
 import type { PayrollMetrics } from '@yannis/shared';
 
 /**
@@ -583,7 +595,17 @@ export class PayrollBatchService {
       }
 
       let batchId: string;
+      // Staff with no branch rode along when this payroll was made: keep them on a
+      // re-run, or they silently lose their pay (the choice is not stored).
+      let includeNullBranch = input.includeNullBranch ?? false;
       if (existing) {
+        const [noBranch] = await tx
+          .select({ id: schema.payoutRecords.id })
+          .from(schema.payoutRecords)
+          .innerJoin(schema.users, eq(schema.users.id, schema.payoutRecords.staffId))
+          .where(and(eq(schema.payoutRecords.batchId, existing.id), isNull(schema.users.primaryBranchId)))
+          .limit(1);
+        includeNullBranch ||= !!noBranch;
         // Wipe existing DRAFT payouts and adjustments tied to them so we re-derive cleanly.
         // Adjustments must die first (FK to payout_records); detach by clearing payoutId so the
         // pending clawback rows survive (they'll re-link to the regenerated payout below).
@@ -656,7 +678,7 @@ export class PayrollBatchService {
           includeContractors: input.includeContractors ?? false,
           scopeEmployeeIds: input.scopeEmployeeIds ?? null,
           scopeBranchIds,
-          includeNullBranch: input.includeNullBranch ?? false,
+          includeNullBranch,
         },
       );
       return { batchId, generated, totalAmount };
@@ -1031,10 +1053,7 @@ export class PayrollBatchService {
       : branchId
         ? [branchId]
         : [];
-    // Include ACTIVE staff, plus mid-period leavers (now INACTIVE) whose exit
-    // date falls inside this period — they're owed a final prorated payout.
-    const periodEndYmd = periodEnd.toISOString().slice(0, 10);
-    const periodStartYmd = periodStart.toISOString().slice(0, 10);
+    const { lastDay: periodEndYmd } = payrollMonthDays(periodMonth);
     // Branch predicate: ALL scope spans every branch (no filter). Otherwise scope
     // to the selected branches, optionally OR-ing in no-branch staff who ride along.
     const branchPredicate = scopeBranchIds.length
@@ -1059,13 +1078,7 @@ export class PayrollBatchService {
                 // generated into a batch, regardless of scope (incl. ALL). Belt-and-
                 // suspenders over DEPARTMENT_ROLES so a future edit can't reintroduce it.
                 ne(schema.users.role, 'SUPER_ADMIN'),
-                or(
-                  eq(schema.users.status, 'ACTIVE'),
-                  and(
-                    gte(schema.users.exitDate, periodStartYmd),
-                    lte(schema.users.exitDate, periodEndYmd),
-                  ),
-                ),
+                payableStaffCondition(periodMonth),
               ),
             );
 
@@ -1899,8 +1912,7 @@ export class PayrollBatchService {
       : branchId
         ? [branchId]
         : [];
-    const periodEndYmd = periodEnd.toISOString().slice(0, 10);
-    const periodStartYmd = periodStart.toISOString().slice(0, 10);
+    const { lastDay: periodEndYmd } = payrollMonthDays(periodMonth);
     const branchPredicate = scopeBranchIds.length
       ? opts.includeNullBranch
         ? or(
@@ -1923,13 +1935,7 @@ export class PayrollBatchService {
                 // generated into a batch, regardless of scope (incl. ALL). Belt-and-
                 // suspenders over DEPARTMENT_ROLES so a future edit can't reintroduce it.
                 ne(schema.users.role, 'SUPER_ADMIN'),
-                or(
-                  eq(schema.users.status, 'ACTIVE'),
-                  and(
-                    gte(schema.users.exitDate, periodStartYmd),
-                    lte(schema.users.exitDate, periodEndYmd),
-                  ),
-                ),
+                payableStaffCondition(periodMonth),
               ),
             );
 
@@ -2304,19 +2310,12 @@ export class PayrollBatchService {
                 )
               : inArray(schema.users.primaryBranchId, scopeBranchIds),
             inArray(schema.users.role, departmentRoles as unknown as typeof schema.users.$inferSelect['role'][]),
-            // Match generation: ACTIVE staff + mid-period leavers owed final pay.
-            or(
-              eq(schema.users.status, 'ACTIVE'),
-              and(
-                gte(schema.users.exitDate, periodStart.toISOString().slice(0, 10)),
-                lte(schema.users.exitDate, periodEnd.toISOString().slice(0, 10)),
-              ),
-            ),
+            payableStaffCondition(input.periodMonth),
           ),
         )
         .then((rows) =>
           // Drop staff who joined after the period ended (no active days).
-          rows.filter((s) => !s.dateOfJoining || s.dateOfJoining <= periodEnd.toISOString().slice(0, 10)),
+          rows.filter((s) => !s.dateOfJoining || s.dateOfJoining <= payrollMonthDays(input.periodMonth).lastDay),
         );
 
       const rows = [] as Array<{
@@ -2687,6 +2686,14 @@ export class PayrollBatchService {
       this.db,
       { id: actor.id, currentBranchId: batch.branchId },
       async (tx) => {
+        await this.lockPayrollSlot(tx, `month:${batch.periodMonth}`);
+        const elsewhere = await alsoOnOtherPayrolls(tx, input.batchId, ['PENDING_HR', 'PENDING_FINANCE', 'PAID']);
+        if (elsewhere.length) {
+          throw new TRPCError({
+            code: 'CONFLICT',
+            message: `Already on another submitted payroll for ${this.formatPeriod(batch.periodMonth)}: ${nameList(elsewhere)}. Remove them from one payroll, or delete the duplicate.`,
+          });
+        }
         await this.recomputeBatchTotals(tx, input.batchId);
         const refreshed = await tx
           .select({ staffCount: schema.payrollBatches.staffCount })
@@ -2970,6 +2977,28 @@ export class PayrollBatchService {
       this.db,
       { id: actor.id, currentBranchId: batch.branchId },
       async (tx) => {
+        // One payment at a time per month, so two payrolls cannot both pass the check.
+        await this.lockPayrollSlot(tx, `month:${batch.periodMonth}`);
+        // Hold the payroll while we check it: HR can still edit it until it is paid.
+        await tx
+          .select({ id: schema.payrollBatches.id })
+          .from(schema.payrollBatches)
+          .where(eq(schema.payrollBatches.id, input.batchId))
+          .for('update');
+        const alreadyPaid = await alsoOnOtherPayrolls(tx, input.batchId, ['PAID']);
+        if (alreadyPaid.length) {
+          throw new TRPCError({
+            code: 'CONFLICT',
+            message: `Already paid for ${this.formatPeriod(batch.periodMonth)} on another payroll: ${nameList(alreadyPaid)}. Remove them before marking this one paid.`,
+          });
+        }
+        const held = await unapprovedLeaversOnBatch(tx, input.batchId);
+        if (held.length) {
+          throw new TRPCError({
+            code: 'CONFLICT',
+            message: `HR has not approved final pay for: ${nameList(held)}. HR must approve or remove them first.`,
+          });
+        }
         const rows = await tx
           .update(schema.payrollBatches)
           .set({
@@ -3103,6 +3132,8 @@ export class PayrollBatchService {
           String(batch.periodMonth),
           {
             includeContractors: batch.includeContractors ?? false,
+            // Without it an ALL payroll (no department) would lose every staff line.
+            staffMode: batch.scopeType === 'ALL' ? 'all' : batch.scopeType === 'CONTRACTORS' ? 'none' : 'department',
             scopeEmployeeIds: batch.scopeEmployeeIds ?? null,
             scopeBranchIds: batch.scopeBranchIds ?? null,
           },
@@ -4058,33 +4089,61 @@ export class PayrollBatchService {
           .limit(1);
         if (!payoutRows[0]) throw new TRPCError({ code: 'NOT_FOUND', message: 'Payout not in this batch' });
 
-        // Keep the earnings-adjustment history; just detach it from the removed
-        // line so a later run can re-absorb it (mirrors deleteBatch).
-        await tx
-          .update(schema.earningsAdjustments)
-          .set({ payoutId: null })
-          .where(eq(schema.earningsAdjustments.payoutId, input.payoutId));
-
-        // Detach linked refunds from the removed line too, so a later run re-absorbs.
-        await tx
-          .update(schema.payrollRefunds)
-          .set({ payoutId: null })
-          .where(eq(schema.payrollRefunds.payoutId, input.payoutId));
-
-        // Detach linked per-staff allowances from the removed line too.
-        await tx
-          .update(schema.payrollStaffAllowances)
-          .set({ payoutId: null })
-          .where(eq(schema.payrollStaffAllowances.payoutId, input.payoutId));
-
-        await tx
-          .delete(schema.payoutRecords)
-          .where(and(eq(schema.payoutRecords.id, input.payoutId), eq(schema.payoutRecords.batchId, input.batchId)));
-
+        await deletePayoutLines(tx, [input.payoutId]);
         await this.recomputeBatchTotals(tx, input.batchId);
         return { success: true as const };
       },
     );
+  }
+
+  /**
+   * HR approves or declines the final pay of people who left (ticket 2026-12-23).
+   * Approved: they stay on, or join on the next regenerate. Declined: their lines
+   * come off every unpaid payroll for the month straight away.
+   */
+  async decideFinalPay(input: DecideFinalPayInput, actor: SessionUser, effectiveBranchIds?: string[] | null) {
+    const batch = await this.requireBatch(input.batchId);
+    assertBatchInScope(batch, actor, effectiveBranchIds);
+    if (batch.status === 'PAID') {
+      throw new TRPCError({ code: 'CONFLICT', message: 'This payroll is already paid.' });
+    }
+    if (!canReviewBatch(actor)) {
+      throw new TRPCError({ code: 'FORBIDDEN', message: 'Only HR or an admin can decide final pay.' });
+    }
+    const rows = new Map((await this.finalPayForBatch(batch)).map((r) => [r.staffId, r]));
+    const staffIds = [...new Set(input.staffIds)];
+    for (const id of staffIds) {
+      const row = rows.get(id);
+      if (!row) {
+        throw new TRPCError({ code: 'BAD_REQUEST', message: 'That person has no final pay to decide on this payroll.' });
+      }
+      // With no last working day, fixed pay would not be prorated: a full month.
+      if (input.decision === 'APPROVED' && !row.exitDate) {
+        throw new TRPCError({ code: 'BAD_REQUEST', message: `${row.name} has no last working day on file, so final pay cannot be worked out.` });
+      }
+    }
+    const periodMonth = String(batch.periodMonth);
+    return withActorAndBranch(this.db, { id: actor.id, currentBranchId: batch.branchId }, async (tx) => {
+      await tx.insert(schema.payrollFinalPayDecisions).values(
+        staffIds.map((staffId) => ({ staffId, periodMonth, decision: input.decision, decidedBy: actor.id })),
+      );
+      if (input.decision === 'DECLINED') {
+        for (const staffId of staffIds) await removeLeaverFromOpenPayrolls(tx, staffId, periodMonth);
+      }
+      return { success: true as const, count: staffIds.length };
+    });
+  }
+
+  private finalPayForBatch(batch: typeof schema.payrollBatches.$inferSelect) {
+    const all = batch.scopeType === 'ALL';
+    return listFinalPay(this.db, { id: batch.id, periodMonth: String(batch.periodMonth), scopeType: batch.scopeType }, {
+      roles: all
+        ? [...new Set(Object.values(DEPARTMENT_ROLES).flat())]
+        : batch.department
+          ? [...DEPARTMENT_ROLES[batch.department as PayrollDepartment]]
+          : [],
+      branchIds: all ? null : batch.scopeBranchIds?.length ? batch.scopeBranchIds : batch.branchId ? [batch.branchId] : [],
+    });
   }
 
   /**
@@ -4586,7 +4645,10 @@ export class PayrollBatchService {
           .orderBy(desc(schema.earningsAdjustments.createdAt))
       : [];
 
-    const allowedTransitions = await this.getAllowedTransitions(batch, viewer);
+    const [allowedTransitions, finalPay] = await Promise.all([
+      this.getAllowedTransitions(batch, viewer),
+      this.finalPayForBatch(batch),
+    ]);
 
     // Bank details are needed to produce the bank-upload file. Anyone who cleared
     // the `allowed` gate above (SuperAdmin, HR/reviewer, disburser, finance, or the
@@ -4622,6 +4684,7 @@ export class PayrollBatchService {
       }),
       adjustments,
       allowedTransitions,
+      finalPay,
     };
   }
 
@@ -5079,26 +5142,7 @@ export class PayrollBatchService {
   }
 
   private async recomputeBatchTotals(tx: TxLike, batchId: string) {
-    const payouts = await tx
-      .select()
-      .from(schema.payoutRecords)
-      .where(eq(schema.payoutRecords.batchId, batchId));
-    const staffCount = payouts.length;
-    const totalAmount = payouts.reduce((acc, p) => acc + Number(p.totalPayout), 0);
-    const totalGross = payouts.reduce((acc, p) => acc + Number(p.grossPay ?? p.totalPayout), 0);
-    const totalTax = payouts.reduce((acc, p) => acc + Number(p.payeTax ?? 0), 0);
-    const totalNet = payouts.reduce((acc, p) => acc + Number(p.netPay ?? p.totalPayout), 0);
-    await tx
-      .update(schema.payrollBatches)
-      .set({
-        staffCount,
-        totalAmount: sql`${totalAmount.toFixed(2)}::numeric`,
-        totalGross: sql`${totalGross.toFixed(2)}::numeric`,
-        totalTax: sql`${totalTax.toFixed(2)}::numeric`,
-        totalNet: sql`${totalNet.toFixed(2)}::numeric`,
-        updatedAt: new Date(),
-      })
-      .where(eq(schema.payrollBatches.id, batchId));
+    await recomputeBatchTotals(tx, batchId);
   }
 
   private async getAllowedTransitions(

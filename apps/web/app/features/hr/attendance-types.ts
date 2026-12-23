@@ -23,6 +23,8 @@ export interface AttendanceGridRow {
   staffId: string;
   /** True when this row is a contractor (marked via contractorId, not staffId). */
   isContractor?: boolean;
+  /** False = this person has left (Inactive / All filter). */
+  isActive?: boolean;
   name: string;
   role: string;
   branchId: string | null;

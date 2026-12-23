@@ -2,9 +2,9 @@ import { Injectable, Inject, Logger, forwardRef } from '@nestjs/common';
 import { TRPCError } from '@trpc/server';
 import * as bcrypt from 'bcrypt';
 import { randomBytes, randomUUID } from 'crypto';
-import { eq, and, desc, asc, ilike, or, count, countDistinct, ne, inArray, sql, isNull, type SQL } from 'drizzle-orm';
+import { eq, and, desc, asc, ilike, or, count, countDistinct, ne, inArray, notInArray, sql, isNull, type SQL } from 'drizzle-orm';
 import type { PostgresJsDatabase } from 'drizzle-orm/postgres-js';
-import { db as schema, SYSTEM_ACTOR_ID } from '@yannis/shared';
+import { db as schema, LEAVER_STATUSES, SYSTEM_ACTOR_ID } from '@yannis/shared';
 import type {
   SetupSuperAdminInput,
   CreateStaffInput,
@@ -23,6 +23,7 @@ import { UserBundleCacheService } from '../auth/user-bundle-cache.service';
 import { withActor } from '../common/db/with-actor';
 import { nigeriaToday } from '../common/utils/date-range';
 import { lastWorkingDayError } from './exit-date';
+import { removeLeaverFromOpenPayrolls } from '../hr/payroll-leavers';
 import { NotificationsService } from '../notifications/notifications.service';
 import { PermissionsService } from '../permissions/permissions.service';
 import { EventsService } from '../events/events.service';
@@ -1285,6 +1286,7 @@ export class UsersService {
       | 'search'
       | 'role'
       | 'status'
+      | 'excludeLeavers'
       | 'branchId'
       | 'userIds'
       | 'allBranches'
@@ -1320,6 +1322,9 @@ export class UsersService {
         conditions.push(inArray(schema.users.id, input.userIds));
       } else if (!input.status) {
         conditions.push(ne(schema.users.status, 'DEACTIVATED'));
+      }
+      if (input.excludeLeavers) {
+        conditions.push(notInArray(schema.users.status, [...LEAVER_STATUSES]));
       }
       if (input.role) {
         conditions.push(eq(schema.users.role, input.role));
@@ -2771,6 +2776,9 @@ export class UsersService {
           roleTemplateId: schema.users.roleTemplateId,
           updatedAt: schema.users.updatedAt,
         });
+      if (beforeRow.status === 'ACTIVE' && (LEAVER_STATUSES as readonly string[]).includes(input.status ?? '')) {
+        await removeLeaverFromOpenPayrolls(tx, input.userId);
+      }
       if (input.branchIds !== undefined || input.primaryBranchId !== undefined || input.primaryBranchByGroup !== undefined) {
         // Per-company primary: when primaryBranchByGroup is provided, each group
         // gets its own primary branch. Otherwise fall back to single primaryBranchId.
@@ -3313,6 +3321,7 @@ export class UsersService {
       if (!result) {
         throw new TRPCError({ code: 'NOT_FOUND', message: 'User not found' });
       }
+      await removeLeaverFromOpenPayrolls(tx, userId);
       return result;
     });
 
