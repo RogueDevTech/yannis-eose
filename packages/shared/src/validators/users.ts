@@ -313,6 +313,11 @@ export const listUsersSchema = z.object({
   role: userRoleSchema.optional(),
   status: z.enum(['PENDING', 'ACTIVE', 'INACTIVE', 'DEACTIVATED', 'ARCHIVED']).optional(),
   branchId: z.string().uuid().optional(),
+  /**
+   * Leave out everyone who has left (INACTIVE, DEACTIVATED, ARCHIVED). For staff
+   * pickers. Without it, no `status` hides DEACTIVATED only.
+   */
+  excludeLeavers: z.boolean().optional(),
   page: z.number().int().min(1).default(1),
   limit: z.number().int().min(1).max(1000).default(20),
   sortBy: z.enum(['name', 'email', 'role', 'createdAt']).default('createdAt'),

@@ -15,7 +15,12 @@ import { extractApiErrorMessage } from '~/lib/api-error';
 import { AttendancePage } from '~/features/hr/AttendancePage';
 import { PayrollConfigLoadingShell } from '~/features/hr/HRDeferredLoadingShells';
 import type { AttendanceGridData } from '~/features/hr/attendance-types';
-import { DEFAULT_ATTENDANCE_POLICY, type AttendancePolicyInput } from '@yannis/shared';
+import {
+  DEFAULT_ATTENDANCE_POLICY,
+  DEFAULT_STAFF_STATUS_FILTER,
+  parseStaffStatusParam,
+  type AttendancePolicyInput,
+} from '@yannis/shared';
 
 export const meta: MetaFunction = () => [{ title: 'Attendance: Yannis EOSE' }];
 
@@ -55,6 +60,7 @@ export async function loader({ request }: LoaderFunctionArgs) {
   const branchId = url.searchParams.get('branchId') ?? undefined;
   const role = url.searchParams.get('role') ?? undefined;
   const statusesParam = url.searchParams.get('statuses') ?? '';
+  const staffStatus = parseStaffStatusParam(url.searchParams.get('staff'));
   const statuses = statusesParam ? statusesParam.split(',').filter(Boolean) : [];
 
   const pageData = (async () => {
@@ -63,6 +69,7 @@ export async function loader({ request }: LoaderFunctionArgs) {
     if (branchId && branchId !== 'ALL') input.branchId = branchId;
     if (role && role !== 'ALL') input.role = role;
     if (statuses.length) input.statuses = statuses;
+    if (staffStatus !== DEFAULT_STAFF_STATUS_FILTER) input.staffStatus = staffStatus;
     const inputEnc = encodeURIComponent(JSON.stringify(input));
     const [gridRes, policyRes] = await Promise.all([
       apiRequest<unknown>(`/trpc/attendance.grid?input=${inputEnc}`, { method: 'GET', cookie }),

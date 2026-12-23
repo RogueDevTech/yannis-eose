@@ -1,8 +1,8 @@
 import { Injectable, Inject } from '@nestjs/common';
-import { and, asc, eq, inArray, ne, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, ne, notInArray, sql } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import type { PostgresJsDatabase } from 'drizzle-orm/postgres-js';
-import { db as schema, SYSTEM_ACTOR_ID } from '@yannis/shared';
+import { db as schema, LEAVER_STATUSES, SYSTEM_ACTOR_ID } from '@yannis/shared';
 
 /** Narrow executor so default-team seeding can run inside `db.transaction` callbacks. */
 type BranchTeamsDbExecutor = Pick<PostgresJsDatabase<typeof schema>, 'select' | 'insert'>;
@@ -12,6 +12,9 @@ import { withActor } from '../common/db/with-actor';
 import type { SessionUser } from '../common/decorators/current-user.decorator';
 import { isBranchTeamsSchemaMissingError } from '../common/db/branch-teams-schema';
 import { CacheService } from '../common/cache/cache.service';
+
+/** Someone who left keeps their team rows (history) but is not shown as a member. */
+const notALeaver = notInArray(schema.users.status, [...LEAVER_STATUSES]);
 
 export type BranchTeamDepartment = 'CS' | 'MARKETING';
 
@@ -70,7 +73,11 @@ export class BranchTeamsService {
     }
   }
 
-  async listTeamsWithMembers(branchId: string) {
+  /**
+   * People who left are hidden unless `includeLeavers`: pass it only where the
+   * member ids scope past figures (a leaver's spend still belongs to the team).
+   */
+  async listTeamsWithMembers(branchId: string, opts: { includeLeavers?: boolean } = {}) {
     return this.safeBranchTeamsRead([], async () => {
       const teams = await this.db
         .select()
@@ -91,7 +98,9 @@ export class BranchTeamsService {
         })
         .from(schema.branchTeamMembers)
         .innerJoin(schema.users, eq(schema.branchTeamMembers.userId, schema.users.id))
-        .where(inArray(schema.branchTeamMembers.teamId, teamIds));
+        .where(
+          and(inArray(schema.branchTeamMembers.teamId, teamIds), opts.includeLeavers ? undefined : notALeaver),
+        );
 
       const byTeam = new Map<string, typeof members>();
       for (const m of members) {
@@ -136,7 +145,7 @@ export class BranchTeamsService {
         })
         .from(schema.branchDepartmentMembers)
         .innerJoin(schema.users, eq(schema.branchDepartmentMembers.userId, schema.users.id))
-        .where(inArray(schema.branchDepartmentMembers.branchDepartmentId, deptIds));
+        .where(and(inArray(schema.branchDepartmentMembers.branchDepartmentId, deptIds), notALeaver));
 
       const rosterByDept = new Map<string, typeof rosterRows>();
       for (const r of rosterRows) {
@@ -165,7 +174,7 @@ export class BranchTeamsService {
               })
               .from(schema.branchTeamMembers)
               .innerJoin(schema.users, eq(schema.branchTeamMembers.userId, schema.users.id))
-              .where(inArray(schema.branchTeamMembers.teamId, teamIds));
+              .where(and(inArray(schema.branchTeamMembers.teamId, teamIds), notALeaver));
 
       const byTeam = new Map<string, typeof members>();
       for (const m of members) {

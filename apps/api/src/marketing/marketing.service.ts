@@ -70,6 +70,7 @@ import {
 import { adSpendBranchScopeCondition } from './ad-spend-branch-scope';
 import { campaignCurrencyCodeSql } from '../common/db/campaign-currency';
 import { countryScopeCondition } from '../common/db/country-scope-condition';
+import type { FormViewDayCount } from './form-view-week';
 import { nigeriaDayStart, nigeriaDayEnd, nigeriaCarryOverMonthStart } from '../common/utils/date-range';
 import { trimmedSearchLooksLikeUuid } from '../common/utils/uuid-search';
 import { BranchTeamsService } from '../branches/branch-teams.service';
@@ -8922,6 +8923,59 @@ export class MarketingService {
     } catch (err) {
       this.logger.debug(`recordFormDwell swallowed error: ${err instanceof Error ? err.message : String(err)}`);
     }
+  }
+
+  /**
+   * All + unique form views per Lagos day, for the week comparison chart. Same
+   * scope rules and same counts as `getFormAnalytics` (raw + daily summaries), so
+   * a day here equals the stat strip when that day is picked in the date filter.
+   */
+  async getFormViewsByDay(
+    scope: {
+      mediaBuyerId?: string;
+      supervisorScope?: OrdersAggregateSupervisorScope;
+      branchId?: string | null;
+      effectiveBranchIds?: string[] | null;
+    },
+    startDate: string,
+    endDate: string,
+  ): Promise<FormViewDayCount[]> {
+    const views = schema.campaignViews;
+    const daily = schema.campaignViewDaily;
+    const scopeFor = (t: typeof views | typeof daily) => {
+      if (scope.mediaBuyerId) return eq(t.mediaBuyerId, scope.mediaBuyerId);
+      if (scope.supervisorScope?.mediaBuyerIds?.length) {
+        return inArray(t.mediaBuyerId, scope.supervisorScope.mediaBuyerIds);
+      }
+      return branchScopeCondition(t.branchId, scope.branchId, scope.effectiveBranchIds) ?? undefined;
+    };
+    const bucket = sql`date_trunc('day', ${views.viewedAt} AT TIME ZONE 'Africa/Lagos')`;
+    const [rawRows, dailyRows] = await Promise.all([
+      this.db
+        .select({
+          day: sql<string>`to_char(${bucket}, 'YYYY-MM-DD')`,
+          viewsRaw: count(),
+          viewsUnique: sql<number>`COUNT(DISTINCT ${views.sessionId})`,
+        })
+        .from(views)
+        .where(and(scopeFor(views), gte(views.viewedAt, nigeriaDayStart(startDate)), lte(views.viewedAt, nigeriaDayEnd(endDate))))
+        .groupBy(bucket),
+      this.db
+        .select({
+          day: sql<string>`to_char(${daily.day}, 'YYYY-MM-DD')`,
+          viewsRaw: sql<number>`SUM(${daily.views})`,
+          viewsUnique: sql<number>`SUM(${daily.visitors})`,
+        })
+        .from(daily)
+        .where(and(scopeFor(daily), gte(daily.day, startDate), lte(daily.day, endDate)))
+        .groupBy(daily.day),
+    ]);
+    // A day is in raw or in daily, never both.
+    return [...rawRows, ...dailyRows].map((r) => ({
+      day: r.day,
+      viewsRaw: Number(r.viewsRaw),
+      viewsUnique: Number(r.viewsUnique),
+    }));
   }
 
   /**

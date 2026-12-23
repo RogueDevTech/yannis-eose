@@ -1,3 +1,4 @@
+import { sql } from 'drizzle-orm';
 import { uuid, pgTable, text, numeric, jsonb, timestamp, integer, date, boolean, type AnyPgColumn } from 'drizzle-orm/pg-core';
 import { branchGroups } from './branch-groups';
 import {
@@ -407,4 +408,17 @@ export const payrollFxRates = pgTable('payroll_fx_rates', {
   rate: numeric('rate', { precision: 18, scale: 6 }).notNull(),
   lockedBy: uuid('locked_by').references(() => users.id),
   createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+});
+
+/**
+ * HR's decision on a leaver's final pay for one month (migration 0383).
+ * Append-only: the newest row per (staff, month) is the current decision.
+ */
+export const payrollFinalPayDecisions = pgTable('payroll_final_pay_decisions', {
+  id: uuidv7Pk(),
+  staffId: uuid('staff_id').notNull().references(() => users.id),
+  periodMonth: date('period_month').notNull(),
+  decision: text('decision').$type<'APPROVED' | 'DECLINED'>().notNull(),
+  decidedBy: uuid('decided_by').notNull().references(() => users.id),
+  createdAt: timestamp('created_at', { withTimezone: true }).default(sql`clock_timestamp()`).notNull(),
 });

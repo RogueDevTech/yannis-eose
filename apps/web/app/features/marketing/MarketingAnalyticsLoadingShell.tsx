@@ -72,7 +72,7 @@ export function MarketingAnalyticsLoadingShell({ filters, detail = false }: Mark
 
       <OverviewStatStripSkeleton count={STAT_LABELS.length} labels={STAT_LABELS} />
 
-      {/* Funnel + top-forms donut grid. */}
+      {/* Two chart cards. */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
         <div className="card overflow-hidden">
           <Pulse className="h-4 w-36 mb-1" />
@@ -82,14 +82,7 @@ export function MarketingAnalyticsLoadingShell({ filters, detail = false }: Mark
         <div className="card overflow-hidden">
           <Pulse className="h-4 w-40 mb-1" />
           <Pulse className="h-3 w-52 mb-3" />
-          <div className="flex flex-col sm:flex-row items-center gap-4">
-            <div className="w-40 h-40 rounded-full bg-app-hover animate-pulse shrink-0" />
-            <div className="w-full sm:flex-1 space-y-2">
-              {Array.from({ length: 5 }).map((_, i) => (
-                <Pulse key={i} className="h-4 w-full" />
-              ))}
-            </div>
-          </div>
+          <Pulse className="h-64 w-full" />
         </div>
       </div>
 

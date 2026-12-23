@@ -521,3 +521,11 @@ export const removePayoutLineSchema = z.object({
   payoutId: z.string().uuid(),
 });
 export type RemovePayoutLineInput = z.infer<typeof removePayoutLineSchema>;
+
+/** HR approves or declines the final pay of people who left, for one payroll. */
+export const decideFinalPaySchema = z.object({
+  batchId: z.string().uuid(),
+  staffIds: z.array(z.string().uuid()).min(1).max(200),
+  decision: z.enum(['APPROVED', 'DECLINED']),
+});
+export type DecideFinalPayInput = z.infer<typeof decideFinalPaySchema>;

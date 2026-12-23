@@ -1,4 +1,7 @@
 import { formViewBeaconSchema, recordFormViewBeacon } from '../../marketing/form-view-beacon';
+import { addDays, buildFormViewWeek, weekMonday } from '../../marketing/form-view-week';
+import { CacheService } from '../../common/cache/cache.service';
+import { nigeriaToday } from '../../common/utils/date-range';
 import {
   createFundingSchema,
   verifyFundingSchema,
@@ -90,6 +93,33 @@ let marketingServiceInstance: MarketingService | null = null;
 
 export function setMarketingService(service: MarketingService) {
   marketingServiceInstance = service;
+}
+
+let marketingCacheService: CacheService | null = null;
+export function setMarketingCacheService(service: CacheService) {
+  marketingCacheService = service;
+}
+
+const WEEK_PAST_DAYS_TTL_SECONDS = 600;
+
+/**
+ * Form views this week vs last week. The Analytics page refreshes every 15 s, so
+ * only today is counted live. Finished days no longer change (views are only
+ * added, stamped with the current time), so they are cached; the key holds
+ * today's date and the full scope, so there is nothing to invalidate.
+ */
+async function formViewWeekCompare(scope: Parameters<MarketingService['getFormViewsByDay']>[0]) {
+  const today = nigeriaToday();
+  const from = addDays(weekMonday(today), -7);
+  const fetchPast = () => getMarketingService().getFormViewsByDay(scope, from, addDays(today, -1));
+  const key = `cache:marketing:form-view-week:${today}:${CacheService.hashInput(scope)}`;
+  const [past, current] = await Promise.all([
+    marketingCacheService
+      ? marketingCacheService.getOrSet(key, WEEK_PAST_DAYS_TTL_SECONDS, fetchPast)
+      : fetchPast(),
+    getMarketingService().getFormViewsByDay(scope, today, today),
+  ]);
+  return buildFormViewWeek(today, [...past, ...current]);
 }
 
 /** Exported for cross-router lookups (e.g. finance `overviewPageBundle`). */
@@ -911,6 +941,8 @@ export const marketingRouter = router({
         /** Per-form detail: visitor list filter + page. */
         visitorOutcome: z.enum(FORM_VISITOR_OUTCOMES).optional(),
         visitorPage: z.number().int().min(1).max(10000).optional(),
+        /** Overview page only: adds form views this week vs last week (ignores the dates). */
+        weekCompare: z.boolean().optional(),
       }),
     )
     .query(async ({ input, ctx }) => {
@@ -950,7 +982,7 @@ export const marketingRouter = router({
         }
       }
 
-      const [analytics, crossFunnel] = await Promise.all([
+      const [analytics, crossFunnel, weekCompare] = await Promise.all([
         getMarketingService().getFormAnalytics(
           scopedMediaBuyerId,
           input.startDate,
@@ -969,9 +1001,17 @@ export const marketingRouter = router({
           ctx.effectiveBranchIds,
           ctx.activeGroupId,
         ),
+        input.weekCompare
+          ? formViewWeekCompare({
+              mediaBuyerId: scopedMediaBuyerId,
+              supervisorScope,
+              branchId: ctx.currentBranchId,
+              effectiveBranchIds: ctx.effectiveBranchIds,
+            })
+          : undefined,
       ]);
 
-      return { ...analytics, crossFunnel };
+      return { ...analytics, crossFunnel, ...(weekCompare && { weekCompare }) };
     }),
 
   /** Org-wide profitability config (target ROAS + green/red threshold). Drives the
@@ -1698,7 +1738,7 @@ export const marketingRouter = router({
               : (ctx.effectiveBranchIds ?? []).filter(Boolean);
           if (ids.length === 0) return [];
           const nested = await Promise.all(
-            ids.map((id) => getBranchTeamsService().listTeamsWithMembers(id).catch(() => [])),
+            ids.map((id) => getBranchTeamsService().listTeamsWithMembers(id, { includeLeavers: true }).catch(() => [])),
           );
           return nested.flat();
         })(),
@@ -1724,6 +1764,7 @@ export const marketingRouter = router({
               page: 1,
               limit: 20,
               role: 'MEDIA_BUYER',
+              excludeLeavers: true,
               sortBy: 'createdAt',
               sortOrder: 'desc',
               includeBranchMemberships: false,
@@ -1737,6 +1778,7 @@ export const marketingRouter = router({
               page: 1,
               limit: 20,
               role: 'HEAD_OF_MARKETING',
+              excludeLeavers: true,
               sortBy: 'createdAt',
               sortOrder: 'desc',
               includeBranchMemberships: false,
@@ -1762,6 +1804,7 @@ export const marketingRouter = router({
             page: 1,
             limit: 100,
             role: 'MEDIA_BUYER',
+            excludeLeavers: true,
             sortBy: 'createdAt',
             sortOrder: 'desc',
             includeBranchMemberships: false,
@@ -1962,7 +2005,7 @@ export const marketingRouter = router({
           : Promise.resolve(null),
         // Marketing teams for the team filter (HoM / admin / supervisor only).
         branchId && !isMediaBuyer
-          ? getBranchTeamsService().listTeamsWithMembers(branchId).catch(() => [])
+          ? getBranchTeamsService().listTeamsWithMembers(branchId, { includeLeavers: true }).catch(() => [])
           : Promise.resolve([]),
       ]);
 
@@ -2115,6 +2158,7 @@ export const marketingRouter = router({
             {
               page: 1,
               limit: input.usersLimit,
+              excludeLeavers: true,
               sortBy: 'createdAt',
               sortOrder: 'desc',
               includeBranchMemberships: false,
@@ -2285,14 +2329,14 @@ export const marketingRouter = router({
                 const teamMemberIds = scope.marketingUserIds.filter((id) => id !== ctx.user.id);
                 if (teamMemberIds.length === 0) return null;
                 return getUsersService().list(
-                  { page: 1, limit: 200, sortBy: 'createdAt' as const, sortOrder: 'desc' as const, includeBranchMemberships: false, userIds: teamMemberIds },
+                  { page: 1, limit: 200, sortBy: 'createdAt' as const, sortOrder: 'desc' as const, excludeLeavers: true, includeBranchMemberships: false, userIds: teamMemberIds },
                   ctx.user,
                   branchId,
                   ctx.effectiveBranchIds,
                 );
               }
               return getUsersService().list(
-                { page: 1, limit: 200, sortBy: 'createdAt' as const, sortOrder: 'desc' as const, includeBranchMemberships: false },
+                { page: 1, limit: 200, sortBy: 'createdAt' as const, sortOrder: 'desc' as const, excludeLeavers: true, includeBranchMemberships: false },
                 ctx.user,
                 branchId,
                 ctx.effectiveBranchIds,

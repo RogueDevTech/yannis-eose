@@ -12,7 +12,7 @@ import { describe, it, expect, beforeEach, afterEach, afterAll } from 'vitest';
 import { eq, and, gte, lte, or, isNull, inArray, sum } from 'drizzle-orm';
 import { db as schema } from '@yannis/shared';
 import { getPgClient, getDb, closeConnections, setSessionActor } from '../test/setup-integration';
-import { createTestProduct, createTestUser } from '../test/factories/order.factory';
+import { createTestBranch, createTestProduct, createTestUser } from '../test/factories/order.factory';
 import { createTestCommissionPlan, createTestDeliveredOrder } from '../test/factories/commission.factory';
 
 const SKIP_IF_NO_DB = !process.env['TEST_DATABASE_URL'] && !process.env['DATABASE_URL'];
@@ -433,14 +433,8 @@ describe.skipIf(SKIP_IF_NO_DB)('Commission Engine — Integration', () => {
 
   it('lets a branch-pinned CONTRACTORS batch coexist with an org-wide one', async () => {
     const hrActor = await createTestUser(db as any, { role: 'HR_MANAGER' });
-    const staff = await createTestUser(db as any, { role: 'CS_CLOSER' });
     await setSessionActor(pgClient, hrActor.id);
-    // staff.primaryBranchId gives us a real branch id to pin to.
-    const [staffRow] = await db
-      .select({ branchId: schema.users.primaryBranchId })
-      .from(schema.users)
-      .where(eq(schema.users.id, staff.id));
-    const branchId = staffRow!.branchId;
+    const { id: branchId } = await createTestBranch(db as any);
 
     await db.insert(schema.payrollBatches).values([
       { periodMonth: '2026-08-01', branchId: null, department: null, scopeType: 'CONTRACTORS', status: 'DRAFT' },

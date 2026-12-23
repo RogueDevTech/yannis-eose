@@ -55,6 +55,7 @@ export async function loader({ request }: LoaderFunctionArgs) {
     JSON.stringify({
       ...(startDate && { startDate }),
       ...(endDate && { endDate }),
+      weekCompare: true,
     }),
   );
   const analyticsData = apiRequest<unknown>(

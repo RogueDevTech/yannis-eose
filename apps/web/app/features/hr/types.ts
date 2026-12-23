@@ -117,6 +117,10 @@ export interface PayrollBatch {
   department: PayrollDepartment | null;
   /** Batch grouping discriminator; drives null-scope display. */
   scopeType?: 'ALL_BRANCHES' | 'BRANCHES' | 'EMPLOYEES' | 'DEPARTMENT' | 'CONTRACTORS' | 'ALL' | null;
+  scopeBranchIds?: string[] | null;
+  scopeEmployeeIds?: string[] | null;
+  includeContractors?: boolean;
+  runLabel?: string | null;
   status: PayrollBatchStatus;
   preparedBy: string | null;
   preparedAt: string | null;

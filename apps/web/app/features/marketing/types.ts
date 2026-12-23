@@ -633,6 +633,15 @@ export interface FormAnalytics {
   trendUnit: 'hour' | 'day';
   /** startedCart / ordered are set on the per-form detail page only. */
   timeSeries: Array<{ date: string; viewsRaw: number; viewsUnique: number; startedCart?: number; ordered?: number }>;
+  /** Overview page only: this week vs last week, Monday first. null = day not here yet. */
+  weekCompare?: Array<{
+    date: string;
+    lastWeekDate: string;
+    viewsRaw: number | null;
+    viewsUnique: number | null;
+    lastWeekViewsRaw: number;
+    lastWeekViewsUnique: number;
+  }>;
   /** Per-form detail page only: one page of the visitor list. */
   visitors?: FormVisitorsPage | null;
   topForms: Array<{ campaignId: string; label: string; mediaBuyerName: string | null; count: number }>;
