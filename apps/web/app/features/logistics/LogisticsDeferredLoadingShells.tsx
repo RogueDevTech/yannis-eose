@@ -28,17 +28,28 @@ export function logisticsOrdersShellColumns(): CompactTableColumn<{ id: string }
   return [
     { key: 'orderId', header: 'Order ID', render: () => <TableCellTextPulse className="w-[7rem]" /> },
     { key: 'customer', header: 'Customer', render: () => <TableCellTextPulse className="w-[10rem]" /> },
+    {
+      key: 'amount',
+      header: 'Amount',
+      align: 'right',
+      render: () => (
+        <span className="inline-flex w-full justify-end">
+          <TableCellTextPulse className="w-[4.5rem]" />
+        </span>
+      ),
+    },
     { key: 'status', header: 'Status', render: () => <TableCellTextPulse className="w-[6rem]" /> },
+    { key: 'category', header: 'Source', render: () => <TableCellTextPulse className="w-[4rem]" /> },
     {
       key: 'deliveryDate',
-      header: 'Delivery Date',
+      header: 'Delivery date',
       nowrap: true,
       render: () => <TableCellTextPulse className="w-[9rem]" />,
     },
     { key: 'company', header: 'Company', render: () => <TableCellTextPulse className="w-[12rem]" /> },
     {
       key: 'actions',
-      header: 'Actions',
+      header: '',
       align: 'right',
       tight: true,
       headerClassName: 'text-right',
