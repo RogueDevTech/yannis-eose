@@ -212,11 +212,12 @@ function crossFunnelLoadingShellTableColumns(): CompactTableColumn<{ id: string 
   return [
     { key: 'orderId', header: 'Order ID', render: () => <TableCellTextPulse className="w-[5rem]" /> },
     { key: 'customer', header: 'Customer', render: () => <TableCellTextPulse className="w-[8rem]" /> },
+    { key: 'phone', header: 'Phone', render: () => <TableCellTextPulse className="w-[7rem]" /> },
     { key: 'mediaBuyer', header: 'Media buyer', render: () => <TableCellTextPulse className="w-[7rem]" /> },
     { key: 'product', header: 'Product', render: () => <TableCellTextPulse className="w-[7rem]" /> },
     { key: 'amount', header: 'Amount', align: 'right', render: () => <TableCellTextPulse className="w-[4rem] ml-auto" /> },
     { key: 'status', header: 'Status', render: () => <TableCellTextPulse className="w-[5rem]" /> },
-    { key: 'created', header: 'Created', render: () => <TableCellTextPulse className="w-[5rem]" /> },
+    { key: 'created', header: 'Date & Time', render: () => <TableCellTextPulse className="w-[9rem]" /> },
     { key: 'actions', header: '', tight: true, render: () => <TableCellTextPulse className="w-[4rem]" /> },
   ];
 }
@@ -1494,6 +1495,7 @@ function marketingOrdersShellTableColumns(
       header: 'Customer',
       render: () => <TableCellTextPulse className="w-[9rem] max-w-[min(14rem,100%)]" />,
     },
+    { key: 'phone', header: 'Phone', render: () => <TableCellTextPulse className="w-[7rem]" /> },
   ];
   if (showMediaBuyerColumn) {
     cols.push({
@@ -1507,11 +1509,6 @@ function marketingOrdersShellTableColumns(
       key: 'product',
       header: 'Product',
       render: () => <TableCellTextPulse className="w-[10rem] max-w-[min(16rem,100%)]" />,
-    },
-    {
-      key: 'campaign',
-      header: 'Form',
-      render: () => <TableCellTextPulse className="w-[8rem]" />,
     },
     {
       key: 'amount',
@@ -1536,9 +1533,8 @@ function marketingOrdersShellTableColumns(
     },
     {
       key: 'actions',
-      header: 'Actions',
-      align: 'center',
-      headerClassName: 'text-center',
+      header: '',
+      align: 'right',
       tight: true,
       mobileShowLabel: false,
       render: () => <CompactTableActionButton disabled>View</CompactTableActionButton>,

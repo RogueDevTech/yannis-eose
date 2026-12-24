@@ -2,7 +2,6 @@ import { Suspense, useState, useMemo } from 'react';
 import { Await, Link, useSearchParams } from '@remix-run/react';
 import { useLoaderRefetchBusy } from '~/hooks/use-loader-refetch-busy';
 import { clipName, firstName } from '~/lib/clip-name';
-import { formatOrderTimestamp } from '~/lib/format-date';
 import { DeferredError } from '~/components/ui/deferred-section';
 import { StatValuePulse } from '~/components/ui/deferred-skeletons';
 import { OverviewStatStrip } from '~/components/ui/overview-stat-strip';
@@ -23,7 +22,9 @@ import {
 } from '~/components/ui/compact-table';
 import { OrderStatusBadge } from '~/components/ui/order-status-badge';
 import { STATUS_LABELS, formatStatus } from '~/features/shared/order-status';
+import { ORDER_TABLE_PANEL_CLASS } from '~/lib/order-table';
 import { OrderIdBadge } from '~/components/ui/order-id-badge';
+import { OrderTimeText } from '~/components/ui/order-time-text';
 import { NairaPrice } from '~/components/ui/naira-price';
 import { Modal } from '~/components/ui/modal';
 import { Button } from '~/components/ui/button';
@@ -194,6 +195,7 @@ export function MarketingCrossFunnelPage({
     {
       key: 'orderId',
       header: 'Order ID',
+      nowrap: true,
       hideable: false,
       render: (row) =>
         row.originalOrderId && row.originalOrderNumber ? (
@@ -212,7 +214,7 @@ export function MarketingCrossFunnelPage({
       header: 'Customer',
       // Same cell as Marketing Orders: one line, name clips at 15, tags stay visible.
       render: (row) => (
-        <span className="flex min-w-0 max-w-[16rem] items-center gap-1.5" title={row.customerName ?? undefined}>
+        <span className="flex min-w-0 max-w-[10rem] items-center 2xl:max-w-[16rem] gap-1.5" title={row.customerName ?? undefined}>
           <span className="min-w-0 truncate font-medium text-app-fg">{clipName(row.customerName, 15)}</span>
           {/\btest\b/i.test(row.customerName?.trim() ?? '') && (
             <span className="inline-flex shrink-0 items-center rounded-full border border-danger-300 bg-danger-50 px-1.5 py-0.5 text-micro font-semibold uppercase tracking-wide text-danger-600 dark:border-danger-700 dark:bg-danger-900/30 dark:text-danger-400">Test</span>
@@ -250,7 +252,7 @@ export function MarketingCrossFunnelPage({
     {
       key: 'product',
       header: 'Product',
-      render: (row) => <span className="text-sm text-app-fg">{row.productName ?? '—'}</span>,
+      render: (row) => <span className="block max-w-[9rem] truncate 2xl:max-w-[14rem] text-sm text-app-fg" title={row.productName ?? undefined}>{row.productName ?? '—'}</span>,
     },
     {
       key: 'amount',
@@ -270,6 +272,7 @@ export function MarketingCrossFunnelPage({
     {
       key: 'status',
       header: 'Status',
+      nowrap: true,
       render: (row) =>
         row.originalOrderStatus ? (
           <OrderStatusBadge status={row.originalOrderStatus} />
@@ -283,9 +286,7 @@ export function MarketingCrossFunnelPage({
       nowrap: true,
       hideable: false,
       render: (row) => (
-        <span className="text-app-fg-muted whitespace-nowrap">
-          {formatOrderTimestamp(row.attemptedAt)}
-        </span>
+        <OrderTimeText value={row.attemptedAt} />
       ),
     },
     {
@@ -612,7 +613,7 @@ export function MarketingCrossFunnelPage({
       </div>
 
       {/* Table: same card as MarketingOrdersPage */}
-      <div className="list-panel scroll-mt-4">
+      <div className={`list-panel scroll-mt-4 ${ORDER_TABLE_PANEL_CLASS}`}>
       <CompactTable<CrossFunnelAttemptRow>
         withCard={false}
         columnVisibilityKey="admin.marketing.cross-funnel"

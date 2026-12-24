@@ -1,6 +1,6 @@
 import { Suspense, useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import { Await, Link, useFetcher, useRevalidator, useSearchParams } from '@remix-run/react';
-import { clipName } from '~/lib/clip-name';
+import { clipName, firstName } from '~/lib/clip-name';
 import { Button } from '~/components/ui/button';
 import { Checkbox } from '~/components/ui/checkbox';
 import { SmartPick } from '~/components/ui/smart-pick';
@@ -27,7 +27,9 @@ import { MoneyAmount } from '~/components/ui/money-amount';
 import { SearchableSelect } from '~/components/ui/searchable-select';
 import { Pagination } from '~/components/ui/pagination';
 import { NairaPrice } from '~/components/ui/naira-price';
+import { ORDER_TABLE_PANEL_CLASS, ORDER_TABLE_PANEL_WIDE_CLASS } from '~/lib/order-table';
 import { OrderIdBadge } from '~/components/ui/order-id-badge';
+import { OrderTimeText } from '~/components/ui/order-time-text';
 import { DuplicatePill } from '~/components/ui/duplicate-pill';
 import { OrderSourceTag } from '~/components/ui/order-source-tag';
 import { OrderTagDots, type OrderTagDot } from '~/components/ui/order-tag-dots';
@@ -1274,14 +1276,17 @@ function OrdersListPageImpl({
           if (!isFollowUpSurface && isCallbackDue(order.callbackScheduledAt, order.status)) tags.push({ label: 'Callback due', colorClass: 'bg-purple-500', hex: '#a855f7', description: 'A callback was scheduled for this customer and that time has come. Call them back.' });
           const isFrozen = !!order.frozenForFollowUp;
           return (
-            <div className="group/cust relative flex min-w-0 items-center gap-2">
-              <span className={`min-w-0 truncate font-medium ${isFrozen ? 'text-app-fg/60' : 'text-app-fg'}`}>
-                {clipName(order.customerName)}
-                {/\btest\b/i.test(order.customerName?.trim() ?? '') && (
-                  <span className="ml-1.5 inline-flex shrink-0 items-center rounded-full border border-danger-300 bg-danger-50 px-1.5 py-0.5 text-micro font-semibold uppercase tracking-wide text-danger-600 dark:border-danger-700 dark:bg-danger-900/30 dark:text-danger-400">Test</span>
-                )}
-                <DuplicatePill order={order} className="ml-1.5" />
+            <div className="group/cust relative flex min-w-0 max-w-[10rem] items-center 2xl:max-w-[16rem] gap-1.5">
+              <span
+                className={`min-w-0 truncate font-medium ${isFrozen ? 'text-app-fg/60' : 'text-app-fg'}`}
+                title={order.customerName ?? undefined}
+              >
+                {clipName(order.customerName, 15)}
               </span>
+              {/\btest\b/i.test(order.customerName?.trim() ?? '') && (
+                <span className="inline-flex shrink-0 items-center rounded-full border border-danger-300 bg-danger-50 px-1.5 py-0.5 text-micro font-semibold uppercase tracking-wide text-danger-600 dark:border-danger-700 dark:bg-danger-900/30 dark:text-danger-400">Test</span>
+              )}
+              <DuplicatePill order={order} />
               {/* Dots sit outside the truncated name: a focused button inside it scrolls the name sideways. */}
               <OrderSourceTag orderSource={order.orderSource} className="!ml-0" />
               {/* Tag dots: hover shows the labels, tap explains them. */}
@@ -1294,21 +1299,20 @@ function OrdersListPageImpl({
     if (showCSCloserColumn) {
       cols.push({
         key: 'closer',
-        header: 'Assigned closer',
-        render: (order) => (
-          <span className="font-medium text-app-fg">
-            {order.assignedCsId ? (
-              <Link
-                to={`/hr/users/${order.assignedCsId}`}
-                className="hover:underline"
-              >
-                {order.assignedCsName ?? 'View user'}
-              </Link>
-            ) : (
-              <span className="text-app-fg-muted">—</span>
-            )}
-          </span>
-        ),
+        header: 'Closer',
+        // First name keeps the row on one line; hover shows the full name.
+        render: (order) =>
+          order.assignedCsId ? (
+            <Link
+              to={`/hr/users/${order.assignedCsId}`}
+              title={order.assignedCsName ?? undefined}
+              className="block max-w-[8rem] truncate font-semibold text-app-fg hover:underline"
+            >
+              {order.assignedCsName ? firstName(order.assignedCsName) : 'View user'}
+            </Link>
+          ) : (
+            <span className="text-app-fg-muted">—</span>
+          ),
       });
     }
     cols.push({
@@ -1317,10 +1321,10 @@ function OrdersListPageImpl({
       render: (order) => {
         const name = order.primaryProductName?.trim();
         const qty = order.primaryQuantity ?? 0;
-        const packLabel = qty > 1 ? ` · qty ${qty}` : '';
+        const packLabel = qty >= 1 ? ` · qty ${qty}` : '';
         const extra = (order.itemCount ?? 0) > 1 ? ` · +${(order.itemCount ?? 0) - 1} more` : '';
         return (
-          <span className="text-sm text-app-fg truncate">
+          <span className="block max-w-[9rem] truncate 2xl:max-w-[14rem] text-sm text-app-fg" title={name ? `${name}${packLabel}${extra}` : undefined}>
             {name ? (
               <>
                 {name}
@@ -1339,7 +1343,7 @@ function OrdersListPageImpl({
         key: 'campaign',
         header: 'Form',
         render: (order) => (
-          <span className="text-sm text-app-fg-muted truncate">
+          <span className="block max-w-[10rem] truncate text-sm text-app-fg-muted" title={order.campaignName ?? undefined}>
             {order.campaignName?.trim() ? order.campaignName : '—'}
           </span>
         ),
@@ -1352,35 +1356,11 @@ function OrdersListPageImpl({
         render: (order) => {
           const cat = order.offlineOrderCategory ?? ((order as { orderSource?: string }).orderSource === 'import' ? 'imported' : undefined);
           const label = cat === 'website_order' ? 'Website order' : cat === 'referrals' ? 'Referrals' : cat === 'imported' ? 'Imported' : '—';
-          return <span className={`text-sm ${cat ? 'text-app-fg' : 'text-app-fg-muted'}`}>{label}</span>;
+          return <span className={`whitespace-nowrap text-sm ${cat ? 'text-app-fg' : 'text-app-fg-muted'}`}>{label}</span>;
         },
       });
     }
     cols.push(
-      {
-        key: 'status',
-        header: 'Status',
-        render: (order) => {
-          const frozen = !!order.frozenForFollowUp;
-          return order.status === 'CART' ? (
-            <span className="inline-flex items-center rounded-full bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-700 dark:bg-amber-900/30 dark:text-amber-400">
-              Cart
-            </span>
-          ) : (
-            <span className={`inline-flex items-center gap-1.5 ${frozen ? 'opacity-60' : ''}`}>
-              <OrderStatusBadge status={order.status} />
-              {order.isDuplicate === 'CART_EDGE_FORM_DUPE' && (
-                <span className="inline-flex items-center rounded-full bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-600 dark:bg-slate-700/50 dark:text-slate-300">
-                  Duplicate
-                </span>
-              )}
-              <CheckPriceBadge offerCheck={order.offerCheck} />
-              <AlreadyCartOrderBadge cartOrderCheck={order.cartOrderCheck} />
-              <OverdueAllocationBadge status={order.status} allocatedAt={order.allocatedAt} reservationReleasedAt={order.reservationReleasedAt} />
-            </span>
-          );
-        },
-      },
       {
         key: 'amount',
         header: 'Amount',
@@ -1396,12 +1376,37 @@ function OrdersListPageImpl({
         ),
       },
       {
+        key: 'status',
+        header: 'Status',
+        nowrap: true,
+        render: (order) => {
+          const frozen = !!order.frozenForFollowUp;
+          return order.status === 'CART' ? (
+            <span className="inline-flex items-center rounded-full bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-700 dark:bg-amber-900/30 dark:text-amber-400">
+              Cart
+            </span>
+          ) : (
+            <span className={`inline-flex items-center gap-1.5 whitespace-nowrap ${frozen ? 'opacity-60' : ''}`}>
+              <OrderStatusBadge status={order.status} />
+              {order.isDuplicate === 'CART_EDGE_FORM_DUPE' && (
+                <span className="inline-flex items-center rounded-full bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-600 dark:bg-slate-700/50 dark:text-slate-300">
+                  Duplicate
+                </span>
+              )}
+              <CheckPriceBadge offerCheck={order.offerCheck} />
+              <AlreadyCartOrderBadge cartOrderCheck={order.cartOrderCheck} />
+              <OverdueAllocationBadge status={order.status} allocatedAt={order.allocatedAt} reservationReleasedAt={order.reservationReleasedAt} />
+            </span>
+          );
+        },
+      },
+      {
         key: 'created',
         header: 'Created',
+        // Laptops show only the date being filtered by; wide screens show both.
+        className: dateByFilter === 'assigned' ? 'max-2xl:hidden' : undefined,
         render: (order) => (
-          <span className="text-app-fg-muted whitespace-nowrap">
-            {formatOrderTimestamp(order.createdAt)}
-          </span>
+          <OrderTimeText value={order.createdAt} />
         ),
       },
       ...(dateByFilter
@@ -1409,17 +1414,16 @@ function OrdersListPageImpl({
             {
               key: 'assignedAt',
               header: 'Assigned',
+              className: dateByFilter === 'assigned' ? undefined : 'max-2xl:hidden',
               render: (order: Order) => (
-                <span className="text-app-fg-muted whitespace-nowrap">
-                  {order.csAssignedAt ? formatOrderTimestamp(order.csAssignedAt) : '-'}
-                </span>
+                order.csAssignedAt ? <OrderTimeText value={order.csAssignedAt} /> : <span className="text-app-fg-muted">-</span>
               ),
             },
           ]
         : []),
       {
         key: 'actions',
-        header: 'Actions',
+        header: '',
         align: 'right',
         headerClassName: 'text-right',
         tight: true,
@@ -3016,7 +3020,7 @@ function OrdersListPageImpl({
         )
       ) : (
       <TableLoadingOverlay show={isLoaderRefetchBusy}>
-        <div className="list-panel">
+        <div className={`list-panel ${dateByFilter ? ORDER_TABLE_PANEL_WIDE_CLASS : ORDER_TABLE_PANEL_CLASS}`}>
           <CompactTable<Order>
             withCard={false}
             columnVisibilityKey="admin.orders"
