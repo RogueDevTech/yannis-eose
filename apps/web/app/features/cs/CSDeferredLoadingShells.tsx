@@ -83,8 +83,8 @@ function csOrdersShellTableColumns(
   if (showCSCloserColumn) {
     cols.push({
       key: 'closer',
-      header: 'Assigned closer',
-      render: () => <TableCellTextPulse className="w-[8rem]" />,
+      header: 'Closer',
+      render: () => <TableCellTextPulse className="w-[5rem]" />,
     });
   }
   cols.push({
@@ -101,11 +101,6 @@ function csOrdersShellTableColumns(
   }
   cols.push(
     {
-      key: 'status',
-      header: 'Status',
-      render: () => <TableCellTextPulse className="w-[5.5rem]" />,
-    },
-    {
       key: 'amount',
       header: 'Amount',
       align: 'right',
@@ -117,15 +112,19 @@ function csOrdersShellTableColumns(
       ),
     },
     {
+      key: 'status',
+      header: 'Status',
+      render: () => <TableCellTextPulse className="w-[5.5rem]" />,
+    },
+    {
       key: 'created',
       header: 'Created',
       render: () => <TableCellTextPulse className="w-[9rem]" />,
     },
     {
       key: 'actions',
-      header: 'Actions',
-      align: 'center',
-      headerClassName: 'text-center',
+      header: '',
+      align: 'right',
       tight: true,
       mobileShowLabel: false,
       render: () => <CompactTableActionButton disabled>View</CompactTableActionButton>,

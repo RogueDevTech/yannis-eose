@@ -31,7 +31,9 @@ import {
   type CompactTableMobileCardHelpers,
 } from '~/components/ui/compact-table';
 import { NairaPrice } from '~/components/ui/naira-price';
+import { ORDER_TABLE_PANEL_CLASS } from '~/lib/order-table';
 import { OrderIdBadge } from '~/components/ui/order-id-badge';
+import { OrderTimeText } from '~/components/ui/order-time-text';
 import { OrderSourceTag } from '~/components/ui/order-source-tag';
 import { ExternalFormTag } from '~/components/ui/external-form-tag';
 import { TypedInTag } from '~/components/ui/typed-in-tag';
@@ -480,7 +482,7 @@ export function MarketingOrdersPage({
           ? () => <TableCellTextPulse className="w-[9rem] max-w-[min(10rem,100%)]" />
           : (order) => (
               // One line: the name ellipses, tags stay visible beside it.
-              <span className="flex min-w-0 max-w-[16rem] items-center gap-1.5" title={order.customerName ?? undefined}>
+              <span className="flex min-w-0 max-w-[10rem] items-center 2xl:max-w-[16rem] gap-1.5" title={order.customerName ?? undefined}>
                 <span className="min-w-0 truncate font-medium text-app-fg">{clipName(order.customerName, 15)}</span>
                 {/\btest\b/i.test(order.customerName?.trim() ?? '') && (
                   <span className="inline-flex shrink-0 items-center rounded-full border border-danger-300 bg-danger-50 px-1.5 py-0.5 text-micro font-semibold uppercase tracking-wide text-danger-600 dark:border-danger-700 dark:bg-danger-900/30 dark:text-danger-400">Test</span>
@@ -543,7 +545,7 @@ export function MarketingOrdersPage({
               const extra =
                 (order.itemCount ?? 0) > 1 ? ` · +${(order.itemCount ?? 0) - 1} more` : '';
               return name ? (
-                <span className="text-sm text-app-fg truncate">
+                <span className="block max-w-[9rem] truncate 2xl:max-w-[14rem] text-sm text-app-fg" title={`${name}${packLabel}${extra}`}>
                   {name}
                   {packLabel ? <span className="text-app-fg-muted">{packLabel}</span> : null}
                   {extra ? <span className="text-app-fg-muted">{extra}</span> : null}
@@ -572,6 +574,7 @@ export function MarketingOrdersPage({
       {
         key: 'status',
         header: 'Status',
+        nowrap: true,
         render: showSkeletonRows
           ? () => <TableCellTextPulse className="w-[5.5rem]" />
           : (order) =>
@@ -598,9 +601,7 @@ export function MarketingOrdersPage({
         render: showSkeletonRows
           ? () => <TableCellTextPulse className="w-[9rem]" />
           : (order) => (
-              <span className="text-app-fg-muted whitespace-nowrap">
-                {formatOrderTimestamp(order.createdAt)}
-              </span>
+              <OrderTimeText value={order.createdAt} />
             ),
       },
       {
@@ -1298,7 +1299,7 @@ export function MarketingOrdersPage({
         )
       ) : (
       <>
-      <div className="list-panel scroll-mt-4">
+      <div className={`list-panel scroll-mt-4 ${ORDER_TABLE_PANEL_CLASS}`}>
         <CompactTable<Order>
           withCard={false}
           columnVisibilityKey="admin.marketing.orders"

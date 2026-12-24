@@ -12,6 +12,7 @@ import { CompareButton } from '~/features/compare/CompareButton';
 import { useFetcherToast } from '~/components/ui/toast';
 import { CsCommentIcon, MobileCommentPreview } from '~/components/ui/cs-comment-icon';
 import { OrderStatusBadge } from '~/components/ui/order-status-badge';
+import { ORDER_TABLE_PANEL_CLASS } from '~/lib/order-table';
 import { OrderIdBadge } from '~/components/ui/order-id-badge';
 import { NairaPrice } from '~/components/ui/naira-price';
 import { TableLoadingOverlay } from '~/components/ui/table-loading-overlay';
@@ -473,6 +474,7 @@ function LogisticsOrdersPageImpl({
       {
         key: 'orderId',
         header: 'Order ID',
+        nowrap: true,
         hideable: false,
         render: (order) => (
           <OrderIdBadge id={order.id} orderNumber={order.orderNumber} currencyCode={order.currencyCode} linkTo={toOrderDetail(order.id, order.orderCategory)} />
@@ -481,12 +483,7 @@ function LogisticsOrdersPageImpl({
       {
         key: 'customer',
         header: 'Customer',
-        render: (order) => <span className="font-medium text-app-fg" title={order.customerName}>{clipName(order.customerName)}</span>,
-      },
-      {
-        key: 'status',
-        header: 'Status',
-        render: (order) => <OrderStatusBadge status={order.status} expanded />,
+        render: (order) => <span className="whitespace-nowrap font-medium text-app-fg" title={order.customerName}>{clipName(order.customerName, 15)}</span>,
       },
       {
         key: 'amount',
@@ -502,6 +499,12 @@ function LogisticsOrdersPageImpl({
         ),
       },
       {
+        key: 'status',
+        header: 'Status',
+        nowrap: true,
+        render: (order) => <OrderStatusBadge status={order.status} expanded />,
+      },
+      {
         key: 'category',
         header: 'Source',
         render: (order) => {
@@ -513,7 +516,7 @@ function LogisticsOrdersPageImpl({
               ? 'bg-amber-500/10 text-amber-400'
               : 'bg-purple-500/10 text-purple-400';
           return (
-            <span className={`inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium ${cls}`}>
+            <span className={`inline-flex items-center whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-medium ${cls}`}>
               {label}
             </span>
           );
@@ -521,7 +524,8 @@ function LogisticsOrdersPageImpl({
       },
       {
         key: 'deliveryDate',
-        header: 'Delivery Date',
+        header: 'Delivery date',
+        nowrap: true,
         render: (order) => (
           <DeliveryDateCell date={order.preferredDeliveryDate} status={order.status} />
         ),
@@ -531,7 +535,7 @@ function LogisticsOrdersPageImpl({
             key: 'branch',
             header: 'Branch',
             render: (order: LogisticsOrderRow) => (
-              <span className="text-app-fg-muted">
+              <span className="whitespace-nowrap text-app-fg-muted">
                 {(order.servicingBranchId && branchNameById.get(order.servicingBranchId)) || '—'}
               </span>
             ),
@@ -545,7 +549,7 @@ function LogisticsOrdersPageImpl({
             ? `${order.locationProviderName} · ${order.locationName}`
             : order.locationName;
           return (
-            <span className="block max-w-[9rem] truncate text-app-fg-muted" title={company}>
+            <span className="block max-w-[6rem] truncate text-app-fg-muted 2xl:max-w-[9rem]" title={company}>
               {company}
             </span>
           );
@@ -553,7 +557,7 @@ function LogisticsOrdersPageImpl({
       },
       {
         key: 'actions',
-        header: 'Actions',
+        header: '',
         align: 'right',
         tight: true,
         nowrap: true,
@@ -1107,7 +1111,7 @@ function LogisticsOrdersPageImpl({
             hand-rolled card) so it does NOT set `overflow-hidden` — an
             overflow-hidden ancestor breaks the sticky <thead>, clipping the first
             row up into the header. See CompactTable's list-panel note. */}
-        <div className="list-panel">
+        <div className={`list-panel ${ORDER_TABLE_PANEL_CLASS}`}>
           <CompactTable<LogisticsOrderRow>
             columnVisibilityKey="admin.logistics.orders"
             withCard={false}

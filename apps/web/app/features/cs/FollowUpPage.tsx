@@ -1,6 +1,6 @@
 import { useState, useMemo, useCallback, useEffect, lazy, Suspense } from 'react';
 import { Link, useFetcher, useNavigate, useRouteLoaderData, useSearchParams } from '@remix-run/react';
-import { clipName } from '~/lib/clip-name';
+import { clipName, firstName } from '~/lib/clip-name';
 import { isAdminLevel } from '~/lib/rbac';
 import { Button } from '~/components/ui/button';
 import { Modal } from '~/components/ui/modal';
@@ -12,10 +12,10 @@ import { SearchableSelect } from '~/components/ui/searchable-select';
 import { PageSearchControl } from '~/components/ui/page-search-control';
 import { ToolbarFiltersCollapsible } from '~/components/ui/toolbar-filters-collapsible';
 import { CompactTable, type CompactTableColumn, CompactTableActionButton } from '~/components/ui/compact-table';
-import { TableRowActionsSheet } from '~/components/ui/table-row-actions-sheet';
 import { Pagination } from '~/components/ui/pagination';
 import { OrderStatusBadge } from '~/components/ui/order-status-badge';
 import { OrderIdBadge } from '~/components/ui/order-id-badge';
+import { OrderTimeText } from '~/components/ui/order-time-text';
 import { NairaPrice } from '~/components/ui/naira-price';
 import { EmptyState } from '~/components/ui/empty-state';
 import { OverviewStatStrip } from '~/components/ui/overview-stat-strip';
@@ -342,7 +342,8 @@ export function FollowUpPage({
     () => [
       {
         key: 'orderId',
-        header: 'Order',
+        header: 'Order ID',
+        nowrap: true,
         hideable: false,
         render: showSkeletonRows
           ? () => <TableCellTextPulse className="w-[7rem]" />
@@ -354,23 +355,16 @@ export function FollowUpPage({
         render: showSkeletonRows
           ? () => <TableCellTextPulse className="w-[9rem]" />
           : (order) => (
-              <span className="text-sm font-medium text-app-fg" title={order.customerName}>
-                {clipName(order.customerName)}
+              <span className="flex min-w-0 max-w-[10rem] items-center 2xl:max-w-[16rem] gap-1.5" title={order.customerName}>
+                <span className="min-w-0 truncate font-medium text-app-fg">{clipName(order.customerName, 15)}</span>
                 {/\btest\b/i.test(order.customerName?.trim() ?? '') && (
-                  <span className="ml-1.5 inline-flex shrink-0 items-center rounded-full border border-danger-300 bg-danger-50 px-1.5 py-0.5 text-micro font-semibold uppercase tracking-wide text-danger-600 dark:border-danger-700 dark:bg-danger-900/30 dark:text-danger-400">Test</span>
+                  <span className="inline-flex shrink-0 items-center rounded-full border border-danger-300 bg-danger-50 px-1.5 py-0.5 text-micro font-semibold uppercase tracking-wide text-danger-600 dark:border-danger-700 dark:bg-danger-900/30 dark:text-danger-400">Test</span>
                 )}
                 {order.isFollowUp && (
-                  <span className="ml-1.5 inline-flex shrink-0 items-center rounded-full border border-info-300 bg-info-50 px-1.5 py-0.5 text-micro font-semibold uppercase tracking-wide text-info-600 dark:border-info-700 dark:bg-info-900/30 dark:text-info-400">Follow Up</span>
+                  <span className="inline-flex shrink-0 items-center rounded-full border border-info-300 bg-info-50 px-1.5 py-0.5 text-micro font-semibold uppercase tracking-wide text-info-600 dark:border-info-700 dark:bg-info-900/30 dark:text-info-400">Follow Up</span>
                 )}
               </span>
             ),
-      },
-      {
-        key: 'status',
-        header: 'Status',
-        render: showSkeletonRows
-          ? () => <TableCellTextPulse className="w-[5rem]" />
-          : (order) => <OrderStatusBadge status={order.status} expanded />,
       },
       {
         key: 'closer',
@@ -378,8 +372,8 @@ export function FollowUpPage({
         render: showSkeletonRows
           ? () => <TableCellTextPulse className="w-[7rem]" />
           : (order) => (
-              <span className="text-xs text-app-fg-muted truncate max-w-[10rem] block">
-                {order.assignedCsName ?? '—'}
+              <span className="block max-w-[8rem] truncate font-semibold text-app-fg" title={order.assignedCsName ?? undefined}>
+                {firstName(order.assignedCsName)}
               </span>
             ),
       },
@@ -389,7 +383,7 @@ export function FollowUpPage({
         render: showSkeletonRows
           ? () => <TableCellTextPulse className="w-[6rem]" />
           : (order) => (
-              <span className="text-xs text-app-fg-muted">{order.branchName ?? '—'}</span>
+              <span className="whitespace-nowrap text-app-fg-muted">{order.branchName ?? '—'}</span>
             ),
       },
       {
@@ -399,8 +393,18 @@ export function FollowUpPage({
         render: showSkeletonRows
           ? () => <TableCellTextPulse className="w-[5rem]" />
           : (order) => (
-              <NairaPrice amount={order.totalAmount ? Number(order.totalAmount) : null} currencyCode={order.currencyCode} />
+              <span className="font-medium">
+                <NairaPrice amount={order.totalAmount ? Number(order.totalAmount) : null} currencyCode={order.currencyCode} />
+              </span>
             ),
+      },
+      {
+        key: 'status',
+        header: 'Status',
+        nowrap: true,
+        render: showSkeletonRows
+          ? () => <TableCellTextPulse className="w-[5rem]" />
+          : (order) => <OrderStatusBadge status={order.status} expanded />,
       },
       {
         key: 'date',
@@ -408,9 +412,7 @@ export function FollowUpPage({
         render: showSkeletonRows
           ? () => <TableCellTextPulse className="w-[6rem]" />
           : (order) => (
-              <span className="text-xs text-app-fg-muted">
-                {new Date(order.createdAt).toLocaleDateString('en-NG', { month: 'short', day: 'numeric', year: 'numeric' })}
-              </span>
+              <OrderTimeText value={order.createdAt} />
             ),
       },
       {
@@ -423,13 +425,7 @@ export function FollowUpPage({
         render: showSkeletonRows
           ? () => null
           : (order) => (
-              <TableRowActionsSheet
-                ariaLabel={`Actions for ${order.customerName}`}
-                sheetTitle={order.customerName}
-                actions={[
-                  { key: 'view', kind: 'link', label: 'View order', to: `/admin/orders/${order.id}` },
-                ]}
-              />
+              <CompactTableActionButton to={`/admin/orders/${order.id}`}>View</CompactTableActionButton>
             ),
       },
     ],
@@ -445,8 +441,8 @@ export function FollowUpPage({
         render: showSkeletonRows
           ? () => <TableCellTextPulse className="w-[9rem]" />
           : (cart) => (
-              <span className="text-sm font-medium text-app-fg" title={cart.customerName || undefined}>
-                {clipName(cart.customerName) === '—' ? '(No name)' : clipName(cart.customerName)}
+              <span className="whitespace-nowrap font-medium text-app-fg" title={cart.customerName || undefined}>
+                {cart.customerName ? clipName(cart.customerName, 15) : '(No name)'}
               </span>
             ),
       },
@@ -456,7 +452,7 @@ export function FollowUpPage({
         render: showSkeletonRows
           ? () => <TableCellTextPulse className="w-[7rem]" />
           : (cart) => (
-              <span className="text-xs text-app-fg-muted">{cart.customerPhoneDisplay || '—'}</span>
+              <span className="whitespace-nowrap font-mono text-app-fg">{cart.customerPhoneDisplay?.replace(/\s+/g, '') || '—'}</span>
             ),
       },
       {
@@ -485,6 +481,7 @@ export function FollowUpPage({
       {
         key: 'status',
         header: 'Status',
+        nowrap: true,
         render: showSkeletonRows
           ? () => <TableCellTextPulse className="w-[5rem]" />
           : (cart) => (
@@ -509,9 +506,7 @@ export function FollowUpPage({
         render: showSkeletonRows
           ? () => <TableCellTextPulse className="w-[6rem]" />
           : (cart) => (
-              <span className="text-xs text-app-fg-muted">
-                {new Date(cart.updatedAt).toLocaleDateString('en-NG', { month: 'short', day: 'numeric', year: 'numeric' })}
-              </span>
+              <OrderTimeText value={cart.updatedAt} />
             ),
       },
       {
