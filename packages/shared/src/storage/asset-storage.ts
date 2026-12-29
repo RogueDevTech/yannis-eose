@@ -93,6 +93,8 @@ export interface BuildAssetKeyArgs {
   envPrefix?: string | null;
   now?: Date;
   randomSuffix?: string;
+  /** Recorded in the key of private staff files, so the uploader can open a file before the form is saved. */
+  uploaderId?: string;
 }
 
 export function buildEnvScopedAssetKey(args: BuildAssetKeyArgs): string {
@@ -107,8 +109,54 @@ export function buildEnvScopedAssetKey(args: BuildAssetKeyArgs): string {
   const mm = padDatePart(now.getMonth() + 1);
   const dd = padDatePart(now.getDate());
   const fileName = sanitizeAssetFileName(args.fileName);
+  const uploader = args.uploaderId ? `${uploaderMarker(args.uploaderId)}-` : '';
 
-  return `${envPrefix}/${folderPrefix}/${yyyy}/${mm}/${dd}/${now.getTime()}-${randomSuffix}-${fileName}`;
+  return `${envPrefix}/${folderPrefix}/${yyyy}/${mm}/${dd}/${now.getTime()}-${uploader}${randomSuffix}-${fileName}`;
+}
+
+function uploaderMarker(userId: string): string {
+  return `u${userId.toLowerCase().replace(/[^a-z0-9]/g, '')}`;
+}
+
+/** True when `key` was uploaded by `userId` (only keys built with `uploaderId`). */
+export function isAssetUploadedBy(key: string, userId: string): boolean {
+  const name = key.split('/').pop() ?? '';
+  return name.split('-')[1] === uploaderMarker(userId);
+}
+
+/**
+ * Who may open a stored file:
+ *  - public:       product images, shown to customers on order forms
+ *  - staff-record: onboarding and tax documents, decided per staff member by the API
+ *  - import:       bulk-import source files, SuperAdmin/Support only
+ *  - internal:     receipts, screenshots, delivery proof, invoices: any signed-in user
+ */
+export type AssetAccess = 'public' | 'staff-record' | 'import' | 'internal';
+
+/** Null when the key is malformed, belongs to another environment, or is in an unknown folder. */
+export function resolveAssetAccess(
+  key: string,
+  envPrefix: string | undefined | null,
+): AssetAccess | null {
+  const parts = key.split('/');
+  if (parts.some((part) => !part || part === '.' || part === '..')) return null;
+  const root = `${normalizeAssetEnvPrefix(envPrefix)}/`;
+  if (!key.startsWith(root)) return null;
+  const path = key.slice(root.length);
+  const inFolder = (folder: AssetFolder) => path.startsWith(`${ASSET_FOLDER_PREFIXES[folder]}/`);
+
+  if (inFolder('product-images') || path.startsWith('products/gallery/')) return 'public';
+  if (inFolder('onboarding-docs') || inFolder('tax-docs')) return 'staff-record';
+  if (inFolder('imports')) return 'import';
+  if (
+    inFolder('screenshots') ||
+    inFolder('receipts') ||
+    inFolder('delivery-proof') ||
+    inFolder('invoices')
+  ) {
+    return 'internal';
+  }
+  return null;
 }
 
 export interface BuildProductGalleryRehostKeyArgs {

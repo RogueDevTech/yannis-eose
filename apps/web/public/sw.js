@@ -83,6 +83,9 @@ self.addEventListener('fetch', (event) => {
   // Skip non-GET requests (mutations are handled by background sync)
   if (request.method !== 'GET') return;
 
+  // Uploaded files: never keep staff documents or receipts on the device
+  if (url.pathname.startsWith('/files/')) return;
+
   // Skip API calls and tRPC requests — don't cache dynamic data
   if (url.pathname.startsWith('/api/') || url.pathname.startsWith('/trpc')) return;
 

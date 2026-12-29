@@ -123,6 +123,12 @@ export const getOnboardingSchema = z.object({
 });
 export type GetOnboardingInput = z.infer<typeof getOnboardingSchema>;
 
+/** Storage key of an onboarding or tax document (see `resolveAssetAccess`). */
+export const canViewStaffFileSchema = z.object({
+  key: z.string().min(1).max(1000),
+});
+export type CanViewStaffFileInput = z.infer<typeof canViewStaffFileSchema>;
+
 /** HR overview table — filter by logical onboarding state (`NOT_STARTED` includes users with no row yet). */
 export const staffOnboardingDocumentsFilterStatusSchema = z.enum([
   'ALL',
