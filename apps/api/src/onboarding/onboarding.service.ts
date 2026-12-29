@@ -5,6 +5,7 @@ import type { PostgresJsDatabase } from 'drizzle-orm/postgres-js';
 import {
   db as schema,
   canonicalPermissionCode,
+  isAssetUploadedBy,
   type ListStaffOnboardingDocumentsInput,
   type UpdateOnboardingProfileInput,
 } from '@yannis/shared';
@@ -103,23 +104,83 @@ export class OnboardingService {
     targetUserId: string,
     effectiveBranchIds?: string[] | null,
   ): Promise<void> {
-    if (!effectiveBranchIds || effectiveBranchIds.length === 0) return;
-    const [membership] = await this.db
-      .select({ userId: schema.userBranches.userId })
-      .from(schema.userBranches)
-      .where(
-        and(
-          eq(schema.userBranches.userId, targetUserId),
-          inArray(schema.userBranches.branchId, effectiveBranchIds),
-        ),
-      )
-      .limit(1);
-    if (!membership) {
+    if (!(await this.isAnyInCompanyScope([targetUserId], effectiveBranchIds))) {
       throw new TRPCError({
         code: 'FORBIDDEN',
         message: 'This staff member is not in your company.',
       });
     }
+  }
+
+  private async isAnyInCompanyScope(
+    userIds: string[],
+    effectiveBranchIds?: string[] | null,
+  ): Promise<boolean> {
+    if (!effectiveBranchIds || effectiveBranchIds.length === 0) return true;
+    const [membership] = await this.db
+      .select({ userId: schema.userBranches.userId })
+      .from(schema.userBranches)
+      .where(
+        and(
+          inArray(schema.userBranches.userId, userIds),
+          inArray(schema.userBranches.branchId, effectiveBranchIds),
+        ),
+      )
+      .limit(1);
+    return !!membership;
+  }
+
+  /**
+   * Whether the actor may open a stored onboarding or tax document. Follows the
+   * same rules as reading the record the file is attached to:
+   *  - the person who uploaded it (covers files not saved on a form yet)
+   *  - onboarding: the staff member, or an onboarding reviewer in their company
+   *  - tax: `hr.read` (SuperAdmin/Support bypass) in the staff member's company
+   * A file no current record points to (replaced or abandoned) is SuperAdmin only.
+   */
+  async canViewStaffFile(
+    key: string,
+    actor: SessionUser,
+    effectiveBranchIds?: string[] | null,
+  ): Promise<boolean> {
+    if (isAssetUploadedBy(key, actor.id)) return true;
+
+    // Saved links are `<base url>/<key>`; the row is searched as JSON so every
+    // document column, and any added later, is covered.
+    const [onboarding, tax] = await Promise.all([
+      this.db
+        .select({ userId: schema.staffOnboarding.userId })
+        .from(schema.staffOnboarding)
+        .where(sql`position(${`/${key}"`} in to_jsonb(${schema.staffOnboarding})::text) > 0`),
+      this.db
+        .select({ userId: schema.staffTaxDocuments.staffId })
+        .from(schema.staffTaxDocuments)
+        .where(sql`right(${schema.staffTaxDocuments.docUrl}, ${key.length + 1}::int) = ${`/${key}`}`),
+    ]);
+
+    if (onboarding.length > 0) {
+      const owners = onboarding.map((r) => r.userId);
+      if (owners.includes(actor.id)) return true;
+      if (
+        this.canManageAnyOnboarding(actor) &&
+        (await this.isAnyInCompanyScope(owners, effectiveBranchIds))
+      ) {
+        return true;
+      }
+    }
+    if (tax.length > 0) {
+      const canReadHr =
+        actor.role === 'SUPER_ADMIN' ||
+        actor.role === 'SUPPORT' ||
+        this.actorHasPermission(actor, 'hr.read');
+      if (
+        canReadHr &&
+        (await this.isAnyInCompanyScope(tax.map((r) => r.userId), effectiveBranchIds))
+      ) {
+        return true;
+      }
+    }
+    return onboarding.length === 0 && tax.length === 0 && actor.role === 'SUPER_ADMIN';
   }
 
   /**

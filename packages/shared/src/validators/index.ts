@@ -802,6 +802,7 @@ export {
   approveOnboardingSchema,
   requestOnboardingChangesSchema,
   getOnboardingSchema,
+  canViewStaffFileSchema,
   staffOnboardingDocumentsFilterStatusSchema,
   listStaffOnboardingDocumentsSchema,
 } from './staff-onboarding';

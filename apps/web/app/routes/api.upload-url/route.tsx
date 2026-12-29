@@ -66,7 +66,12 @@ export async function action({ request }: ActionFunctionArgs) {
 
   let signedUpload;
   try {
-    signedUpload = await createSignedAssetUpload({ folder, fileName, fileType });
+    signedUpload = await createSignedAssetUpload({
+      folder,
+      fileName,
+      fileType,
+      uploaderId: user.id,
+    });
   } catch (err) {
     // Presign can throw at runtime even when storage IS configured — most often
     // GCS v4 signing under ADC without the `iam.serviceAccounts.signBlob`

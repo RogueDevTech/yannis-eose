@@ -24,6 +24,7 @@ import {
   approveOnboardingSchema,
   requestOnboardingChangesSchema,
   getOnboardingSchema,
+  canViewStaffFileSchema,
   listStaffOnboardingDocumentsSchema,
 } from '@yannis/shared';
 import { router, authedProcedure } from '../trpc';
@@ -55,6 +56,11 @@ export const onboardingRouter = router({
   get: authedProcedure.input(getOnboardingSchema).query(async ({ input, ctx }) => {
     const targetId = input.userId ?? ctx.user.id;
     return getService().getForUser(targetId, ctx.user, ctx.effectiveBranchIds);
+  }),
+
+  /** Whether the caller may open a stored onboarding or tax document. Used by the web `/files` route. */
+  canViewStaffFile: authedProcedure.input(canViewStaffFileSchema).query(async ({ input, ctx }) => {
+    return { allowed: await getService().canViewStaffFile(input.key, ctx.user, ctx.effectiveBranchIds) };
   }),
 
   /** Self-update — caller's own onboarding draft. */

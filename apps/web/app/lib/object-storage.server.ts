@@ -1,10 +1,12 @@
-import { S3Client, PutObjectCommand } from '@aws-sdk/client-s3';
+import { randomBytes } from 'node:crypto';
+import { S3Client, GetObjectCommand, PutObjectCommand } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import { Storage } from '@google-cloud/storage';
 import { GoogleAuth, Impersonated } from 'google-auth-library';
 import {
   buildEnvScopedAssetKey,
   buildPublicObjectUrl,
+  resolveAssetAccess,
   resolveObjectStorageConfig,
   sanitizeAssetFileName,
   type AssetFolder,
@@ -76,15 +78,21 @@ export async function createSignedAssetUpload(args: {
   folder: AssetFolder;
   fileName: string;
   fileType: string;
+  uploaderId: string;
 }): Promise<SignedAssetUpload | null> {
   const config = resolveObjectStorageConfig(process.env);
   if (!config) return null;
 
-  const key = buildEnvScopedAssetKey({
+  const keyArgs = {
     folder: args.folder,
     fileName: sanitizeAssetFileName(args.fileName),
     envPrefix: config.assetEnvPrefix,
-  });
+    randomSuffix: randomBytes(8).toString('hex'),
+  };
+  let key = buildEnvScopedAssetKey(keyArgs);
+  if (resolveAssetAccess(key, config.assetEnvPrefix) === 'staff-record') {
+    key = buildEnvScopedAssetKey({ ...keyArgs, uploaderId: args.uploaderId });
+  }
 
   if (config.provider === 'gcs') {
     // Signing needs an SA identity: inline key, impersonation, or (unusable for
@@ -128,4 +136,29 @@ export async function createSignedAssetUpload(args: {
     }),
     key,
   };
+}
+
+/** Short-lived link to read one stored file. The caller must have checked access first. */
+export async function createSignedAssetDownload(
+  key: string,
+  expiresInSeconds: number,
+): Promise<string | null> {
+  const config = resolveObjectStorageConfig(process.env);
+  if (!config) return null;
+
+  if (config.provider === 'gcs') {
+    const storage = await buildGcsStorage(config.projectId);
+    const [url] = await storage.bucket(config.bucket).file(key).getSignedUrl({
+      version: 'v4',
+      action: 'read',
+      expires: Date.now() + expiresInSeconds * 1000,
+    });
+    return url;
+  }
+
+  const client = buildS3ClientFromEnv();
+  if (!client) return null;
+  return getSignedUrl(client, new GetObjectCommand({ Bucket: config.bucket, Key: key }), {
+    expiresIn: expiresInSeconds,
+  });
 }

@@ -5,6 +5,8 @@ import {
   buildEnvScopedAssetKey,
   buildProductGalleryRehostKey,
   buildPublicObjectUrl,
+  isAssetUploadedBy,
+  resolveAssetAccess,
   resolveAssetMaxBytes,
 } from './asset-storage';
 
@@ -55,5 +57,62 @@ describe('asset storage helpers', () => {
     expect(url).toBe(
       'https://storage.googleapis.com/dev-yannis-assets/dev/products/images/uploads/2026/05/12/test%20image.png',
     );
+  });
+
+  it('records the uploader in the key only when asked', () => {
+    const me = '0199a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b';
+    const other = '0199a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5c';
+    const args = { folder: ASSET_FOLDERS.ONBOARDING_DOCS, fileName: 'my-id.pdf', envPrefix: 'prod' };
+    const key = buildEnvScopedAssetKey({ ...args, uploaderId: me });
+    expect(isAssetUploadedBy(key, me)).toBe(true);
+    expect(isAssetUploadedBy(key, other)).toBe(false);
+    expect(isAssetUploadedBy(buildEnvScopedAssetKey(args), me)).toBe(false);
+  });
+
+  it('does not take an uploader marker from the file name', () => {
+    const me = '0199a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b';
+    const key = buildEnvScopedAssetKey({
+      folder: ASSET_FOLDERS.ONBOARDING_DOCS,
+      fileName: `u${me.replace(/-/g, '')}-id.pdf`,
+      envPrefix: 'prod',
+    });
+    expect(isAssetUploadedBy(key, me)).toBe(false);
+  });
+
+  it('classifies who may open each upload folder', () => {
+    const access = Object.fromEntries(
+      Object.values(ASSET_FOLDERS).map((folder) => [
+        folder,
+        resolveAssetAccess(buildEnvScopedAssetKey({ folder, fileName: 'a.png', envPrefix: 'prod' }), 'prod'),
+      ]),
+    );
+    expect(access).toEqual({
+      'product-images': 'public',
+      'onboarding-docs': 'staff-record',
+      'tax-docs': 'staff-record',
+      imports: 'import',
+      screenshots: 'internal',
+      receipts: 'internal',
+      'delivery-proof': 'internal',
+      invoices: 'internal',
+    });
+    expect(
+      resolveAssetAccess(buildProductGalleryRehostKey({ productId: 'p', extension: 'jpg', envPrefix: 'prod' }), 'prod'),
+    ).toBe('public');
+  });
+
+  it('refuses other environments, unknown folders and path tricks', () => {
+    for (const key of [
+      '',
+      'prod',
+      'dev/finance/receipts/a.png',
+      'prod/secrets/a.png',
+      'prod/hr/onboarding-docs-old/a.png',
+      'prod/products/gallery/../../hr/onboarding-docs/a.pdf',
+      'prod/products/gallery//a.png',
+      '/prod/products/gallery/a.png',
+    ]) {
+      expect(resolveAssetAccess(key, 'prod')).toBeNull();
+    }
   });
 });
