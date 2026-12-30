@@ -55,6 +55,7 @@ import type {
   ListCampaignsInput,
 } from '@yannis/shared';
 import { DRIZZLE } from '../database/database.module';
+import { formCountryCurrencyMismatch, hasSavedCountry, withResolvedFormCountry } from './form-country';
 import { EventsService } from '../events/events.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { withActor } from '../common/db/with-actor';
@@ -7085,37 +7086,28 @@ export class MarketingService {
     return row?.groupId ?? null;
   }
 
-  /**
-   * The country a campaign's form should start in.
-   *
-   * Prefers the campaign's own `formConfig.deliveryCountry`, but falls back to
-   * the company's DEFAULT CURRENCY country when that key is absent.
-   *
-   * The key lives inside the `form_config` JSONB blob, which the campaign
-   * editor rewrites wholesale — so any save from a UI holding a pre-backfill
-   * copy silently drops it. That happened: a backfill of 414 campaigns lost 3
-   * within four days, and a campaign with no country falls through to
-   * phoneRuleForCountry('')'s permissive international rule (\+?[0-9]{7,15}),
-   * which accepts almost any digits. The public form then stops validating
-   * phone numbers at all.
-   *
-   * Deriving it here means there is nothing for a UI write to clobber: an NGN
-   * company resolves to Nigeria whether or not the key survived.
-   */
-  private async resolveCampaignCountry(
-    branchId: string | null,
-    storedCountry: string | null | undefined,
-  ): Promise<string | undefined> {
-    const stored = typeof storedCountry === 'string' ? storedCountry.trim() : '';
-    if (stored) return stored;
-    const groupId = await this.resolveGroupIdForBranch(branchId);
-    const [row] = await this.db
-      .select({ countryName: schema.currencies.countryName })
+  /** Active currencies of a branch's company (form country rules: form-country.ts). */
+  private async companyCurrenciesForBranch(branchId: string | null, fallbackGroupId: string | null = null) {
+    const groupId = (await this.resolveGroupIdForBranch(branchId)) ?? fallbackGroupId;
+    return this.db
+      .select({
+        code: schema.currencies.code,
+        countryName: schema.currencies.countryName,
+        isDefault: schema.currencies.isDefault,
+      })
       .from(schema.currencies)
-      .where(and(this.currencyGroupEq(groupId), eq(schema.currencies.active, true), eq(schema.currencies.isDefault, true)))
-      .limit(1);
-    const derived = row?.countryName?.trim();
-    return derived ? derived : undefined;
+      .where(and(this.currencyGroupEq(groupId), eq(schema.currencies.active, true)));
+  }
+
+  /** A form whose currency belongs to another country asks customers for the wrong phone number. */
+  private async assertFormCountryMatchesCurrency(
+    cfg: Record<string, unknown> | null | undefined,
+    branchId: string | null,
+    fallbackGroupId: string | null = null,
+  ): Promise<void> {
+    if (!cfg?.['pinnedCurrency']) return;
+    const message = formCountryCurrencyMismatch(cfg, await this.companyCurrenciesForBranch(branchId, fallbackGroupId));
+    if (message) throw new TRPCError({ code: 'BAD_REQUEST', message });
   }
 
   /**
@@ -8149,6 +8141,11 @@ export class MarketingService {
           opts.formCountryCodes,
         );
       }
+      await this.assertFormCountryMatchesCurrency(
+        input.formConfig as Record<string, unknown> | undefined,
+        resolvedBranchId,
+        opts?.activeGroupId ?? null,
+      );
       // Form names are unique org-wide, case-insensitive. Pre-check so callers
       // get a friendly CONFLICT instead of a Postgres unique-violation surfacing
       // as an INTERNAL_SERVER_ERROR.
@@ -8316,6 +8313,12 @@ export class MarketingService {
             prev,
           );
         }
+        // The new config replaces the old one whole, so check it, not `merged`:
+        // a dropped country would still look present in `merged`.
+        await this.assertFormCountryMatchesCurrency(
+          input.formConfig as Record<string, unknown>,
+          prevRow.branchId ?? null,
+        );
       }
 
       const updated = await tx
@@ -8609,12 +8612,13 @@ export class MarketingService {
     }
 
     // Country the form starts in. Derived when the stored key is missing, so a
-    // campaign edit that rewrites form_config cannot silently disable phone
-    // validation on the public form.
+    // campaign edit that rewrites form_config cannot silently give the public
+    // form no phone rule, or another country's (form-country.ts).
+    // A form with its own saved country needs no lookup.
     const storedFormConfig = campaign.formConfig as Record<string, unknown> | null;
-    const resolvedDeliveryCountry = await this.resolveCampaignCountry(
-      campaign.branchId ?? null,
-      typeof storedFormConfig?.deliveryCountry === 'string' ? storedFormConfig.deliveryCountry : null,
+    const publicFormConfig = withResolvedFormCountry(
+      storedFormConfig,
+      hasSavedCountry(storedFormConfig) ? [] : await this.companyCurrenciesForBranch(campaign.branchId ?? null),
     );
 
     return {
@@ -8625,9 +8629,7 @@ export class MarketingService {
       products,
       ...(formCurrencies ? { currencies: formCurrencies } : {}),
       ...(regionsByCountry ? { regionsByCountry } : {}),
-      formConfig: (resolvedDeliveryCountry
-        ? { ...(storedFormConfig ?? {}), deliveryCountry: resolvedDeliveryCountry }
-        : campaign.formConfig) as {
+      formConfig: publicFormConfig as {
         heading?: string;
         subtitle?: string;
         buttonText?: string;
