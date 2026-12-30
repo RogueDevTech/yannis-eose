@@ -199,6 +199,9 @@ export function MarketingFormCreatePage({
         setPinnedCurrency('');
       } else if (selectedOfferCurrencies.includes(countryCurrency.code.toUpperCase())) {
         setPinnedCurrency(countryCurrency.code);
+      } else {
+        // Never keep the previous country's currency: that saves a mismatched form.
+        setPinnedCurrency('');
       }
     }
   };
