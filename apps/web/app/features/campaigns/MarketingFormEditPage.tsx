@@ -220,6 +220,8 @@ export function MarketingFormEditPage({
     if (countryCurrency) {
       if (countryCurrency.isDefault) setPinnedCurrency('');
       else if (selectedOfferCurrencies.includes(countryCurrency.code.toUpperCase())) setPinnedCurrency(countryCurrency.code);
+      // Never keep the previous country's currency: that saves a mismatched form.
+      else setPinnedCurrency('');
     }
   };
 
