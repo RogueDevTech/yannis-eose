@@ -3,6 +3,8 @@ import {
   DEFAULT_CAMPAIGN_FORM_ACCENT_HEX,
   normalizeCampaignFieldOrder,
   COUNTRY_NUMBER_SPECS,
+  orderFormPhonePattern,
+  orderFormPhonePatternForCountry,
   phoneRuleForCountry,
   normalizePhoneForHash,
   FORM_PRODUCT_PLACEHOLDER,
@@ -1502,26 +1504,23 @@ function getFormScript(
       // Ghana form accepts Ghanaian numbers. Rules come from data-phone-rules
       // (COUNTRY_PHONE_RULES); unknown countries keep the current attributes.
       // Compact per-country specs ({dial, len, prefixes}); the full rule is built
-      // on demand. Mirrors buildPhoneRule() in packages/shared: keep the two in
-      // step, or a country validates differently in the browser than on the
-      // server. Sending specs instead of pre-built rules keeps ~6KB off every
-      // form page load, which matters on mobile data.
+      // on demand. The accepted pattern comes from orderFormPhonePattern() in
+      // packages/shared (length only, CEO 2026-12-30). Sending specs instead of
+      // pre-built rules keeps ~6KB off every form page load (mobile data).
       var _phoneSpecs = {};
       try { _phoneSpecs = JSON.parse((form && form.dataset.phoneSpecs) || '{}') || {}; } catch (e) { _phoneSpecs = {}; }
+      var _phonePatternTemplate = ${safeJsonForScript(orderFormPhonePattern({ dial: '@DIAL@', len: '@LEN@' }))};
       var _phoneRuleCache = {};
       function phoneRuleFor(country) {
         if (_phoneRuleCache[country]) return _phoneRuleCache[country];
         var spec = _phoneSpecs[country];
         if (!spec || !spec.prefixes || !spec.prefixes.length) return null;
-        var national = spec.prefixes.map(function (p) {
-          return p + '[0-9]{' + (spec.len - p.length) + '}';
-        }).join('|');
         var first = spec.prefixes[0];
         var filler = '12345678901234'.slice(0, Math.max(0, spec.len - first.length));
         var rule = {
           country: country,
           dialCode: spec.dial,
-          pattern: '(0(?:' + national + ')|\\\\+?' + spec.dial + '(?:' + national + '))',
+          pattern: _phonePatternTemplate.split('@DIAL@').join(spec.dial).split('@LEN@').join(String(spec.len)),
           example: '0' + first + filler,
           exampleIntl: '+' + spec.dial + first + filler
         };
@@ -1717,6 +1716,11 @@ function getFormScript(
       // the value as typed fails the field's rule:
       //   - dial code plus the trunk 0: "+234 0803..." / "2340803..." -> drop the 0
       //   - local number without its 0: "8031234567" -> "08031234567"
+      //   - another of our countries without the '+': "254712345678" on a
+      //     Tanzania form -> "+254712345678" (same digits, same hash; the '+'
+      //     is what lets CS see "Check number")
+      // In a number starting with 0 only a doubled first 0 is dropped: with only
+      // the length checked, dropping any other digit would make another number.
       function normalisePhoneValue(el, value) {
         var v = (value || '').trim();
         if (!el || !v) return v;
@@ -1724,7 +1728,7 @@ function getFormScript(
         var plus = v.charAt(0) === '+' ? 1 : 0;
         var digits = v.slice(plus);
         if (!/^[0-9]+$/.test(digits)) return v;
-        for (var k = 1; k <= 3; k++) {
+        for (var k = 1; k <= (digits.charAt(0) === '0' ? 1 : 3); k++) {
           if (digits.charAt(k) === '0') {
             var noTrunk = (plus ? '+' : '') + digits.slice(0, k) + digits.slice(k + 1);
             if (isValidPhoneForInput(el, noTrunk)) return noTrunk;
@@ -1733,6 +1737,7 @@ function getFormScript(
         if (!plus && digits.charAt(0) !== '0') {
           var withTrunk = '0' + digits;
           if (isValidPhoneForInput(el, withTrunk)) return withTrunk;
+          if (/^(?:234[0-9]{10}|(?:233|254|255|260)[0-9]{9})$/.test(digits) && isValidPhoneForInput(el, '+' + digits)) return '+' + digits;
         }
         return v;
       }
@@ -2842,7 +2847,7 @@ function getFormInnerHTML(config: CampaignConfig): string {
         const pr = initialPhoneRule;
         const phoneTitle = `Enter a valid ${pr.country} phone number, e.g. ${pr.example} or ${pr.exampleIntl}`;
         return `<label for="customerPhone">Phone Number</label>
-      <input id="customerPhone" name="customerPhone" type="tel" inputmode="tel" required placeholder="${escapeHtml(pr.example)}" maxlength="16" pattern="^${escapeHtml(pr.pattern)}$" title="${escapeHtml(phoneTitle)}" data-phone-country="${escapeHtml(pr.country)}" autocomplete="tel-national">`;
+      <input id="customerPhone" name="customerPhone" type="tel" inputmode="tel" required placeholder="${escapeHtml(pr.example)}" maxlength="16" pattern="^${escapeHtml(orderFormPhonePatternForCountry(initialCountry))}$" title="${escapeHtml(phoneTitle)}" data-phone-country="${escapeHtml(pr.country)}" autocomplete="tel-national">`;
       }
       if (token === 'offer') {
         return offerSelectionHtml;
@@ -3046,7 +3051,7 @@ function renderCustomField(field: CampaignCustomField, phoneRule: CountryPhoneRu
           autocomplete="tel"
           data-yannis-cf="${escapeHtml(field.id)}" data-yannis-cf-type="phone" ${required} ${placeholder}
           maxlength="16"
-          pattern="^${escapeHtml(phoneRule.pattern)}$"
+          pattern="^${escapeHtml(orderFormPhonePatternForCountry(phoneRule.country))}$"
           title="Enter a valid ${escapeHtml(phoneRule.country)} phone number, e.g. ${escapeHtml(phoneRule.example)} or ${escapeHtml(phoneRule.exampleIntl)}"
           data-dial-code="${escapeHtml(phoneRule.dialCode)}"
           oninput="this.value = this.value.replace(/[^0-9+]/g, '')">
