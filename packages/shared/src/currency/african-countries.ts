@@ -363,6 +363,40 @@ export function phoneRuleForCountry(country: string | null | undefined): Country
   };
 }
 
+/** Listed dial codes with their number length: '234[0-9]{10}|(?:233|254|255)[0-9]{9}|...'. */
+const LISTED_INTL_NUMBERS: string = (() => {
+  const byLen = new Map<number, string[]>();
+  for (const s of Object.values(COUNTRY_NUMBER_SPECS)) byLen.set(s.len, [...(byLen.get(s.len) ?? []), s.dial]);
+  return [...byLen].map(([len, dials]) => `(?:${dials.join('|')})[0-9]{${len}}`).join('|');
+})();
+
+/**
+ * Phone pattern of the PUBLIC ORDER FORM: the number of digits is the only
+ * restriction (CEO 2026-12-30: "if the number should be 10 and it's 13 we
+ * shouldn't accept it. That's the only restriction. Otherwise, catch all").
+ *
+ *   local            0 + the country's length, any leading digits
+ *   own dial code    with or without '+'
+ *   other countries  with '+': right length for a listed country, or 10 to 15
+ *                    digits when we do not know that country's length
+ *
+ * Odd-looking numbers are not stopped here: CS sees "Check number" on the order.
+ * Not for staff accounts, which keep `CountryPhoneRule.pattern` (leading digits too).
+ */
+export function orderFormPhonePattern(spec: { dial: string; len: number | string }): string {
+  const listed = Object.values(COUNTRY_NUMBER_SPECS).map((s) => s.dial).join('|');
+  return (
+    `(\\+?0[0-9]{${spec.len}}|\\+?${spec.dial}[0-9]{${spec.len}}` +
+    `|\\+(?:${LISTED_INTL_NUMBERS})|\\+(?!0|${listed})[0-9]{10,15})`
+  );
+}
+
+/** `orderFormPhonePattern` for a country name; unknown countries stay permissive. */
+export function orderFormPhonePatternForCountry(country: string | null | undefined): string {
+  const spec = country ? COUNTRY_NUMBER_SPECS[country] : undefined;
+  return spec ? orderFormPhonePattern(spec) : phoneRuleForCountry(country).pattern;
+}
+
 /**
  * Local-number lengths that map a leading-0 national number to a dial code, so
  * the phone HASH is identical whether the customer typed local (0…) or
