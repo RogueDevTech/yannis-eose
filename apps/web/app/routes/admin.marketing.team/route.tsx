@@ -203,7 +203,6 @@ export async function loader({ request }: LoaderFunctionArgs) {
     leaderboard: LeaderboardEntry[];
     profitabilityConfig: { targetRoas: number; greenThreshold: number };
     usersFallback: Array<{ id: string; name: string; role: string }> | null;
-    cartOrdersCounts?: Record<string, number>;
     marketingTeams?: Array<{
       id: string;
       name: string;
@@ -217,7 +216,6 @@ export async function loader({ request }: LoaderFunctionArgs) {
     : null;
 
   const profitabilityConfig = bundle?.profitabilityConfig ?? { targetRoas: 3, greenThreshold: 2.5 };
-  const cartOrdersCounts = bundle?.cartOrdersCounts ?? {};
   let teamMembers: FundingBalanceRow[] = bundle?.balances ?? [];
   const fundingSummary = bundle?.fundingSummary ?? { totalSent: '0', totalCompleted: '0', totalDisputed: '0', sentCount: 0, completedCount: 0, disputedCount: 0 };
 
@@ -249,7 +247,17 @@ export async function loader({ request }: LoaderFunctionArgs) {
     profitabilityScore: number | null;
   };
   const leaderboard: LeaderboardEntry[] = bundle?.leaderboard ?? [];
-  const overviewStats = computeMarketingTeamOverview(teamMembers, leaderboard);
+
+  // Team filter (`?teamId=`): the strip describes the same people as the table,
+  // so picking a team leader shows that leader's report without mirroring.
+  const teamIdParam = (url.searchParams.get('teamId') ?? '').trim();
+  const marketingTeamsRaw = bundle?.marketingTeams ?? [];
+  const selectedTeam = marketingTeamsRaw.find((t) => t.id === teamIdParam) ?? null;
+  const selectedTeamMemberIds = selectedTeam ? new Set(selectedTeam.memberIds) : null;
+  const overviewStats = computeMarketingTeamOverview(
+    selectedTeamMemberIds ? teamMembers.filter((m) => selectedTeamMemberIds.has(m.userId)) : teamMembers,
+    selectedTeamMemberIds ? leaderboard.filter((e) => selectedTeamMemberIds.has(e.mediaBuyerId)) : leaderboard,
+  );
   const metricsByUser = new Map(
     leaderboard.map((e) => [
       e.mediaBuyerId,
@@ -363,10 +371,6 @@ export async function loader({ request }: LoaderFunctionArgs) {
         : 'desc';
 
   const unfilteredCount = listedMembers.length;
-  const teamIdParam = (url.searchParams.get('teamId') ?? '').trim();
-  const marketingTeamsRaw = bundle?.marketingTeams ?? [];
-  const selectedTeam = marketingTeamsRaw.find((t) => t.id === teamIdParam) ?? null;
-  const selectedTeamMemberIds = selectedTeam ? new Set(selectedTeam.memberIds) : null;
 
   let afterSearch = listedMembers;
   if (selectedTeamMemberIds) {
@@ -485,7 +489,6 @@ export async function loader({ request }: LoaderFunctionArgs) {
     profitabilityConfig,
     overviewStats,
     allMembersForFilter,
-    cartOrdersCounts,
     canUseTeamView,
     squadOverviews,
     selectedTeamId: selectedTeam?.id ?? null,
@@ -523,7 +526,6 @@ export default function MarketingTeamRoute() {
             profitabilityConfig={data.profitabilityConfig}
             overviewStats={data.overviewStats}
             allMembersForFilter={data.allMembersForFilter}
-            cartOrdersCounts={data.cartOrdersCounts}
             canUseTeamView={data.canUseTeamView}
             squadOverviews={data.squadOverviews}
             selectedTeamId={data.selectedTeamId}

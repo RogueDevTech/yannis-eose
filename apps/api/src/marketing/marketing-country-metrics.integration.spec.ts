@@ -4,8 +4,8 @@
  * Godwin's dashboard showed the same Total / CPA / ROAS / Ad Spend / Revenue
  * whether Tanzania or Zambia was picked, all in ₦. With a country picked:
  *  - orders and cart orders are only that currency,
- *  - ad spend is only spend logged on that country's forms (form country =
- *    `form_config.pinnedCurrency`, else the company base),
+ *  - ad spend is that country's part: form spend by the form's country, daily
+ *    spend with no form by the buyer's orders that day (`ad-spend-country.ts`),
  *  - money comes back in that currency (₦ spend converted at the company rate),
  *  - with no rate, `fxRateMissing` instead of a ₦ number.
  * "All countries" keeps the ₦ consolidation, no double counting.
@@ -173,6 +173,41 @@ describe.skipIf(SKIP_IF_NO_DB)('Marketing metrics by country', () => {
     expect(all.approvedSpend).toBe(44000);
     expect(all.deliveredRevenue).toBe(60000 + 1200 * 70);
     expect(all.trueRoas).toBeCloseTo((60000 + 84000) / 44000, 6);
+  });
+
+  it('daily spend with no form is split by the orders of that day, page and leaderboard alike', async () => {
+    const { branch, mb } = await seed();
+    await db.execute(sql`DELETE FROM ad_spend_logs WHERE media_buyer_id = ${mb.id}`);
+    // How every spend row on prod looks: one ₦ amount per day, no form.
+    await db.insert(schema.adSpendLogs).values({
+      mediaBuyerId: mb.id,
+      branchId: branch.id,
+      spendAmount: sql`50000::numeric`,
+      spendDate: new Date(),
+      status: 'APPROVED',
+      category: 'AD_SPEND',
+    } as any);
+    // 3 NGN + 2 ZMW orders today: ₦30,000 Nigeria, ₦20,000 Zambia.
+    const ng = await metricsFor(mb.id, 'NGN');
+    expect(ng.approvedSpend).toBeCloseTo(30000, 6);
+    expect(ng.cpa).toBeCloseTo(10000, 6);
+    expect(ng.trueRoas).toBeCloseTo(2, 6);
+    const zm = await metricsFor(mb.id, 'ZMW');
+    expect(zm.approvedSpend).toBeCloseTo(20000 / 70, 6);
+    expect(zm.cpaBase).toBeCloseTo(10000, 6);
+    expect((await metricsFor(mb.id, null)).approvedSpend).toBe(50000);
+
+    const row = async (code: string | null) =>
+      (await mkMarketing().getMediaBuyerLeaderboard('all_time', undefined, undefined, null, [mb.id], null, code))[0]!;
+    const ngRow = await row('NGN');
+    expect(ngRow.totalSpend).toBeCloseTo(30000, 6);
+    expect(ngRow.totalOrders).toBe(3);
+    expect(ngRow.deliveredRevenue).toBe(60000);
+    const zmRow = await row('ZMW');
+    expect(zmRow.totalSpend).toBeCloseTo(20000, 6); // tables stay in ₦
+    expect(zmRow.totalOrders).toBe(2);
+    expect(zmRow.deliveredRevenue).toBe(1200 * 70);
+    expect((await row(null)).totalSpend).toBe(50000);
   });
 
   it('a country with no FX rate reports fxRateMissing, never ₦ spend', async () => {

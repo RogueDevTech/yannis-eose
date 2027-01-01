@@ -1,4 +1,5 @@
 import { exportReportSchema, reportDataInputSchema } from '@yannis/shared';
+import { selectedCountryCode } from '../context';
 import { router, authedProcedure } from '../trpc';
 import { ReportsService } from '../../reports/reports.service';
 
@@ -19,7 +20,7 @@ export const reportsRouter = router({
   exportCsv: authedProcedure
     .input(exportReportSchema)
     .mutation(async ({ input, ctx }) => {
-      return getReportsService().exportCsv(input, ctx.user, ctx.currentBranchId, ctx.effectiveBranchIds, ctx.activeGroupId, ctx.effectiveCurrencyCodes);
+      return getReportsService().exportCsv(input, ctx.user, ctx.currentBranchId, ctx.effectiveBranchIds, ctx.activeGroupId, ctx.effectiveCurrencyCodes, selectedCountryCode(ctx));
     }),
 
   // ── Reports module (Admin → Reports) — on-screen report data ──────────────
