@@ -521,4 +521,14 @@ describe.skipIf(SKIP_IF_NO_DB)('stat strip vs table parity', () => {
       res.categoryCounts.funnel + res.categoryCounts.offline + res.categoryCounts.deliveredFollowUp + fuTableTotal + cartTableTotal;
     expect(grandTotal, JSON.stringify({ ...res.categoryCounts, fuTableTotal, cartTableTotal })).toBe(sales.length);
   });
+
+  it('Team Analysis: Delivered and Confirmed count every sale exactly once', async () => {
+    const res = (await hocs().csTeamPageBundle({ period: 'this_month', ...dates() })) as {
+      crossTableDeliveredTotal: number;
+      crossTableConfirmedTotal: number;
+    };
+    const salesIn = (...statuses: string[]) => sales.filter((x) => statuses.includes(x.status)).length;
+    expect(res.crossTableDeliveredTotal).toBe(salesIn('DELIVERED', 'REMITTED'));
+    expect(res.crossTableConfirmedTotal).toBe(salesIn('CONFIRMED', 'AGENT_ASSIGNED', 'DISPATCHED', 'IN_TRANSIT'));
+  });
 });

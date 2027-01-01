@@ -71,15 +71,13 @@ export interface CSTeamPageProps {
     cart: number;
     deliveredFollowUp: number;
   };
-  /** Total orders from the main orders table (onlyGraduateNonMarketing logic). */
-  totalOrdersFromMainTable?: number;
   /** Status counts from the follow_up_orders table (separate from main orders). */
   followUpTableCounts?: Record<string, number>;
   /** Status counts from the cart_orders table (separate from main orders). */
   cartTableCounts?: Record<string, number>;
-  /** Cross-table delivered total (main + follow-up + cart tables) — matches Dashboard. */
+  /** Cross-table delivered total (same five categories as Total orders). */
   crossTableDeliveredTotal?: number;
-  /** Cross-table confirmed total (main + follow-up + cart tables) — matches Dashboard. */
+  /** Cross-table confirmed total (same five categories as Total orders). */
   crossTableConfirmedTotal?: number;
   /** Closers hidden from Assign lists (no access to their branch's country). */
   countryGaps?: CloserCountryGap[];
@@ -477,7 +475,6 @@ export function CSTeamPage({
   offlineCount = 0,
   categories = [],
   categoryCounts = { funnel: 0, offline: 0, followUp: 0, cart: 0, deliveredFollowUp: 0 },
-  totalOrdersFromMainTable = 0,
   followUpTableCounts = {},
   cartTableCounts = {},
   crossTableDeliveredTotal,

@@ -133,7 +133,6 @@ export async function loader({ request }: LoaderFunctionArgs) {
       inactiveAgents: InactiveAgent[];
       offlineCount: number;
       categoryCounts: CategoryCounts;
-      totalOrdersFromMainTable?: number;
       followUpCounts?: Record<string, number>;
       cartCounts?: Record<string, number>;
       crossTableDeliveredTotal?: number;
@@ -307,7 +306,6 @@ export async function loader({ request }: LoaderFunctionArgs) {
       offlineCount: bundle?.offlineCount ?? 0,
       categories: categoriesSync,
       categoryCounts: bundle?.categoryCounts ?? { funnel: 0, offline: 0, followUp: 0, cart: 0, deliveredFollowUp: 0 },
-      totalOrdersFromMainTable: bundle?.totalOrdersFromMainTable ?? 0,
       followUpTableCounts: bundle?.followUpCounts ?? {},
       cartTableCounts: bundle?.cartCounts ?? {},
       crossTableDeliveredTotal: bundle?.crossTableDeliveredTotal ?? 0,
@@ -384,7 +382,6 @@ export default function CSTeamRoute() {
             offlineCount={data.offlineCount}
             categories={data.categories}
             categoryCounts={data.categoryCounts}
-            totalOrdersFromMainTable={data.totalOrdersFromMainTable}
             followUpTableCounts={data.followUpTableCounts}
             cartTableCounts={data.cartTableCounts}
             crossTableDeliveredTotal={data.crossTableDeliveredTotal}
