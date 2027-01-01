@@ -183,7 +183,7 @@ export class ReportsService {
     private readonly productsService: ProductsService,
   ) {}
 
-  async exportCsv(input: ExportReportInput, user: SessionUser, currentBranchId: string | null, effectiveBranchIds?: string[] | null, activeGroupId?: string | null, effectiveCurrencyCodes?: string[] | null): Promise<{ filename: string; csvContent: string }> {
+  async exportCsv(input: ExportReportInput, user: SessionUser, currentBranchId: string | null, effectiveBranchIds?: string[] | null, activeGroupId?: string | null, effectiveCurrencyCodes?: string[] | null, selectedCurrencyCode?: string | null): Promise<{ filename: string; csvContent: string }> {
     const date = todayISODate();
     const eIds = effectiveBranchIds ?? null;
     const groupId = activeGroupId ?? null;
@@ -195,7 +195,7 @@ export class ReportsService {
       case 'marketing_orders':
         return this.exportMarketingOrders(input as Extract<ExportReportInput, { reportKey: 'marketing_orders' }>, user, currentBranchId, date, eIds);
       case 'marketing_team':
-        return this.exportMarketingTeam(input as Extract<ExportReportInput, { reportKey: 'marketing_team' }>, user, currentBranchId, date, eIds);
+        return this.exportMarketingTeam(input as Extract<ExportReportInput, { reportKey: 'marketing_team' }>, user, currentBranchId, date, eIds, selectedCurrencyCode);
       case 'disbursements':
         return this.exportDisbursements(input as Extract<ExportReportInput, { reportKey: 'disbursements' }>, user, currentBranchId, date, eIds);
       case 'inventory':
@@ -427,6 +427,8 @@ export class ReportsService {
     currentBranchId: string | null,
     date: string,
     effectiveBranchIds?: string[] | null,
+    /** Top-bar country, so the file matches the Team Analysis page. */
+    selectedCurrencyCode?: string | null,
   ) {
     this.ensureExportPermission(user, 'marketing.teamOverview', 'marketing.export');
     const { startDate, endDate } = resolveOrderListDates(input.dateRange, input.filters);
@@ -437,7 +439,7 @@ export class ReportsService {
 
     const [balances, leaderboard] = await Promise.all([
       this.marketingService.listFundingBalances(user, currentBranchId, undefined, effectiveBranchIds),
-      this.marketingService.getMediaBuyerLeaderboard(period, startDate, endDate, currentBranchId, undefined, effectiveBranchIds),
+      this.marketingService.getMediaBuyerLeaderboard(period, startDate, endDate, currentBranchId, undefined, effectiveBranchIds, selectedCurrencyCode),
     ]);
 
     // Leaderboard only includes Media Buyers — Heads of Marketing won't have a row.

@@ -68,7 +68,8 @@ import {
   type FxRateLookup,
   type RevenueSlice,
 } from './revenue-fx';
-import { adSpendBranchScopeCondition } from './ad-spend-branch-scope';
+import { adSpendBranchScopeCondition, adSpendBranchSql } from './ad-spend-branch-scope';
+import { buildSpendCountryPlacer, shiftDay, SPEND_COUNTRY_LOOKBACK_DAYS, type SpendDayRow } from './ad-spend-country';
 import { campaignCurrencyCodeSql } from '../common/db/campaign-currency';
 import { countryScopeCondition } from '../common/db/country-scope-condition';
 import type { FormViewDayCount } from './form-view-week';
@@ -5660,7 +5661,7 @@ export class MarketingService {
     /**
      * One country (currency code) picked in the top-bar switcher, or null for
      * all countries. When set: orders and cart orders are only that currency,
-     * ad spend is only spend logged on that country's forms, and every money
+     * ad spend is that country's part (`ad-spend-country.ts`), and every money
      * figure comes back in that currency (see `currencyCode` / `fxRateMissing`
      * on the result). When null, money stays consolidated in ₦ via FX.
      */
@@ -5723,20 +5724,6 @@ export class MarketingService {
     }
     if (periodEnd) {
       pushSpendScope(lte(schema.adSpendLogs.spendDate, periodEnd));
-    }
-    if (countryCode) {
-      // Spend has no currency of its own: it belongs to the country of the form
-      // it was logged against. Spend with no form (legacy daily flow) can't be
-      // placed in a country, so it only shows under "All countries".
-      pushSpendScope(
-        inArray(
-          schema.adSpendLogs.campaignId,
-          this.db
-            .select({ id: schema.campaigns.id })
-            .from(schema.campaigns)
-            .where(sql`${campaignCurrencyCodeSql(schema.campaigns.formConfig, schema.campaigns.branchId)} = ${countryCode}`),
-        ),
-      );
     }
     const spendWhere = and(...spendConditions);
     const pendingSpendWhere = and(...pendingSpendConditions);
@@ -5939,9 +5926,8 @@ export class MarketingService {
         })()
       : Promise.resolve([{ deliveredCount: 0 }] as { deliveredCount: number }[]);
 
-    // Spend summed per company (via the form's branch): FX rates are per
-    // company, so converting ₦ spend into a country's currency needs the split.
-    // Spend with no form lands in the NULL-company slice.
+    // Spend summed per company: FX rates are per company, so converting ₦ spend
+    // into a country's currency needs the split.
     const spendByCompany = (where: SQL | undefined) =>
       this.db
         .select({
@@ -5949,15 +5935,16 @@ export class MarketingService {
           total: sql<number>`coalesce(sum(${schema.adSpendLogs.spendAmount}), 0)`.mapWith(Number),
         })
         .from(schema.adSpendLogs)
-        .leftJoin(schema.campaigns, eq(schema.campaigns.id, schema.adSpendLogs.campaignId))
-        .leftJoin(schema.branches, eq(schema.branches.id, schema.campaigns.branchId))
+        .leftJoin(schema.branches, sql`${schema.branches.id} = ${adSpendBranchSql()}`)
         .where(where)
         .groupBy(schema.branches.groupId);
+    const spendWheres = [spendWhere, pendingSpendWhere, otherExpenseWhere];
+    const spendSlicesPromise = countryCode
+      ? this.loadSpendInCountry(spendWheres, countryCode)
+      : Promise.all(spendWheres.map(spendByCompany));
 
     const [
-      totalSpendRows,
-      pendingSpendRows,
-      otherExpenseRows,
+      [totalSpendRows = [], pendingSpendRows = [], otherExpenseRows = []],
       totalOrdersRows,
       deliveredOrdersRows,
       confirmedOrdersRows,
@@ -5968,9 +5955,7 @@ export class MarketingService {
       cartRevenueByCurrencyRows,
       rateOf,
     ] = await Promise.all([
-      spendByCompany(spendWhere),
-      spendByCompany(pendingSpendWhere),
-      spendByCompany(otherExpenseWhere),
+      spendSlicesPromise,
       this.db.select({ count: count() }).from(schema.orders).where(orderWhere),
       this.db.select({ count: count() }).from(schema.orders).where(deliveredWhere),
       this.db.select({ count: count() }).from(schema.orders).where(confirmedWhere),
@@ -6187,6 +6172,97 @@ export class MarketingService {
     return this.fxRateLookupInFlight;
   }
 
+  /**
+   * ₦ ad spend that belongs to one country, per buyer and company, for each
+   * given WHERE on `ad_spend_logs`. Rule: `ad-spend-country.ts`. Two grouped
+   * reads plus the company bases, never a per-row subquery.
+   */
+  private async loadSpendInCountry(
+    wheres: Array<SQL | undefined>,
+    countryCode: string,
+  ): Promise<Array<Array<{ mediaBuyerId: string; groupId: string | null; total: number }>>> {
+    const spendDay = sql<string>`to_char(${schema.adSpendLogs.spendDate} AT TIME ZONE 'Africa/Lagos', 'YYYY-MM-DD')`;
+    const formCurrency = sql<string | null>`CASE WHEN ${schema.adSpendLogs.campaignId} IS NULL THEN NULL
+      ELSE ${campaignCurrencyCodeSql(schema.campaigns.formConfig, schema.campaigns.branchId)} END`;
+    const spendSets: SpendDayRow[][] = await Promise.all(
+      wheres.map((where) => {
+        const rows = this.db
+          .select({
+            mediaBuyerId: schema.adSpendLogs.mediaBuyerId,
+            groupId: schema.branches.groupId,
+            day: spendDay.as('spend_day'),
+            formCurrency: formCurrency.as('form_currency'),
+            amount: schema.adSpendLogs.spendAmount,
+          })
+          .from(schema.adSpendLogs)
+          .leftJoin(schema.campaigns, eq(schema.campaigns.id, schema.adSpendLogs.campaignId))
+          .leftJoin(schema.branches, sql`${schema.branches.id} = ${adSpendBranchSql()}`)
+          .where(where)
+          .as('spend_rows');
+        return this.db
+          .select({
+            mediaBuyerId: rows.mediaBuyerId,
+            groupId: rows.groupId,
+            day: rows.day,
+            formCurrency: rows.formCurrency,
+            total: sql<number>`coalesce(sum(${rows.amount}), 0)`.mapWith(Number),
+          })
+          .from(rows)
+          .groupBy(rows.mediaBuyerId, rows.groupId, rows.day, rows.formCurrency);
+      }),
+    );
+
+    // Only spend with no form needs the buyer's orders to place it.
+    const unplaced = spendSets.flat().filter((r) => !r.formCurrency);
+    const days = unplaced.map((r) => r.day).sort();
+    const firstDay = days[0];
+    const lastDay = days[days.length - 1];
+    const orderDay = sql<string>`to_char(${schema.orders.createdAt} AT TIME ZONE 'Africa/Lagos', 'YYYY-MM-DD')`;
+    const orderCurrency = sql<string>`upper(coalesce(${schema.orders.currencyCode}, 'NGN'))`;
+    const [orderRows, baseRows] =
+      firstDay && lastDay
+        ? await Promise.all([
+            this.db
+              .select({
+                mediaBuyerId: schema.orders.mediaBuyerId,
+                groupId: schema.branches.groupId,
+                day: orderDay,
+                currencyCode: orderCurrency,
+                orders: count(),
+              })
+              .from(schema.orders)
+              .leftJoin(schema.branches, eq(schema.branches.id, schema.orders.branchId))
+              .where(
+                and(
+                  inArray(schema.orders.mediaBuyerId, [...new Set(unplaced.map((r) => r.mediaBuyerId))]),
+                  gte(schema.orders.createdAt, nigeriaDayStart(shiftDay(firstDay, -SPEND_COUNTRY_LOOKBACK_DAYS))),
+                  lte(schema.orders.createdAt, nigeriaDayEnd(lastDay)),
+                  // Same funnel orders as the CPA denominator.
+                  sql`${schema.orders.status} != 'DELETED'`,
+                  eq(schema.orders.isFollowUp, false),
+                  sql`(${schema.orders.orderSource} IS NULL OR ${schema.orders.orderSource} IN ('edge-form', 'import'))`,
+                ),
+              )
+              .groupBy(schema.orders.mediaBuyerId, schema.branches.groupId, orderDay, orderCurrency),
+            this.db
+              .select({ groupId: schema.currencies.groupId, code: schema.currencies.code })
+              .from(schema.currencies)
+              .where(eq(schema.currencies.isDefault, true)),
+          ])
+        : [[], []];
+
+    const partOf = buildSpendCountryPlacer(
+      orderRows,
+      new Map(baseRows.map((r) => [r.groupId ?? '', r.code.toUpperCase()])),
+      countryCode,
+    );
+    return spendSets.map((rows) =>
+      rows
+        .map((r) => ({ mediaBuyerId: r.mediaBuyerId, groupId: r.groupId, total: partOf(r) }))
+        .filter((r) => r.total !== 0),
+    );
+  }
+
   /** Convert revenue slices to ₦, logging any slice whose SUM was not a number. */
   private convertRevenueLogged(slices: RevenueSlice[], rateOf: FxRateLookup, context: string) {
     const result = convertRevenueToBase(slices, rateOf);
@@ -6278,8 +6354,16 @@ export class MarketingService {
     /** When true, only return metrics for the requested buyerIds (supervisor view).
      *  When false (default), also includes inactive MBs with orders on the branch. */
     restrictToBuyerIds = false,
+    /**
+     * One country (currency code), or null for all. Orders, cart orders and ad
+     * spend are then only that country's. Money stays in ₦ (this feeds tables
+     * that also show ₦ balances).
+     */
+    currencyCode?: string | null,
   ): Promise<Map<string, ReturnType<MarketingService['deriveBuyerMetrics']>>> {
     if (buyerIds.length === 0) return new Map();
+    const countryCode = currencyCode?.trim().toUpperCase() || null;
+    const countryCodes = countryCode ? [countryCode] : null;
     // Started now so it overlaps the campaign lookup below.
     const rateOfPromise = this.loadFxRateLookup();
     // Early returns below never await it; keep a failure from going unhandled.
@@ -6376,6 +6460,8 @@ export class MarketingService {
       // Marketing surfaces scope by branch_id (campaign attribution), not servicing_branch_id
       const bCond = branchScopeCondition(schema.cartOrders.branchId, branchId, effectiveBranchIds);
       if (bCond) cartConditions.push(bCond);
+      const cCond = countryScopeCondition(schema.cartOrders.currencyCode, countryCodes);
+      if (cCond) cartConditions.push(cCond);
     }
     const cartInCreated: SQL[] = [];
     if (periodStart) cartInCreated.push(gte(schema.cartOrders.createdAt, periodStart));
@@ -6403,17 +6489,22 @@ export class MarketingService {
       eq(schema.orders.isFollowUp, false),
       sql`(${schema.orders.orderSource} IS NULL OR ${schema.orders.orderSource} IN ('edge-form', 'import'))`,
       branchScopeCondition(schema.orders.branchId, branchId, effectiveBranchIds) ?? undefined,
+      countryScopeCondition(schema.orders.currencyCode, countryCodes) ?? undefined,
     );
 
     const [spendRows, orderRows, cartRows, orderCurrencyRows, cartCurrencyRows, rateOf] = await Promise.all([
-      this.db
-        .select({
-          mediaBuyerId: schema.adSpendLogs.mediaBuyerId,
-          totalSpend: sum(schema.adSpendLogs.spendAmount).mapWith(Number),
-        })
-        .from(schema.adSpendLogs)
-        .where(and(...spendConditions))
-        .groupBy(schema.adSpendLogs.mediaBuyerId),
+      countryCode
+        ? this.loadSpendInCountry([and(...spendConditions)], countryCode).then(([rows = []]) =>
+            rows.map((r) => ({ mediaBuyerId: r.mediaBuyerId, totalSpend: r.total })),
+          )
+        : this.db
+            .select({
+              mediaBuyerId: schema.adSpendLogs.mediaBuyerId,
+              totalSpend: sum(schema.adSpendLogs.spendAmount).mapWith(Number),
+            })
+            .from(schema.adSpendLogs)
+            .where(and(...spendConditions))
+            .groupBy(schema.adSpendLogs.mediaBuyerId),
       this.db
         .select({
           mediaBuyerId: schema.orders.mediaBuyerId,
@@ -6469,11 +6560,11 @@ export class MarketingService {
       rateOfPromise,
     ]);
 
-    const spendByBuyer = new Map<string, number>(
-      spendRows
-        .filter((row): row is typeof row & { mediaBuyerId: string } => row.mediaBuyerId != null)
-        .map((row) => [row.mediaBuyerId, Number(row.totalSpend ?? 0)]),
-    );
+    // Summed, not set: the country path returns one row per day.
+    const spendByBuyer = new Map<string, number>();
+    for (const row of spendRows) {
+      spendByBuyer.set(row.mediaBuyerId, (spendByBuyer.get(row.mediaBuyerId) ?? 0) + Number(row.totalSpend ?? 0));
+    }
     const orderByBuyer = new Map(
       orderRows
         .filter((row): row is typeof row & { mediaBuyerId: string } => row.mediaBuyerId != null)
@@ -6540,6 +6631,8 @@ export class MarketingService {
     branchId?: string | null,
     restrictToMediaBuyerIds?: string[],
     effectiveBranchIds?: string[] | null,
+    /** One country, or null for all. Money stays in ₦. */
+    currencyCode?: string | null,
   ) {
     // Include ALL active media buyers so the leaderboard is always populated,
     // not just those who have approved ad spend in the period.
@@ -6568,6 +6661,7 @@ export class MarketingService {
         branchId,
         effectiveBranchIds,
         isSupervisorScoped,
+        currencyCode,
       ),
     ]);
 
