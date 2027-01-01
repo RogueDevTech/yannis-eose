@@ -1984,7 +1984,7 @@ export const ordersRouter = router({
       const countryGapsPromise = getUsersService()
         .listCloserCountryGaps(eIds)
         .catch(() => []);
-      const [team, workloads, leaderboard, inactiveAgents, supplementary, funnelStatusCounts, offlineStatusCounts, totalOrdersStatusCounts, deliveredFollowUpStatusCounts, followUpCounts, cartCounts] = await Promise.all([
+      const [team, workloads, leaderboard, inactiveAgents, supplementary, funnelStatusCounts, offlineStatusCounts, deliveredFollowUpStatusCounts, followUpCounts, cartCounts] = await Promise.all([
         getUsersService().listCSTeam(branchId, eIds),
         getOrdersService().getCSCloserWorkloads(branchId, eIds, undefined, cats, ctx.effectiveCurrencyCodes),
         // Per-closer totals use the CS dashboard TOTAL ORDERS definition
@@ -2045,17 +2045,6 @@ export const ordersRouter = router({
           onlyOffline: 'offline',
           effectiveCurrencyCodes: ctx.effectiveCurrencyCodes,
         }),
-        // Total orders: marketing orders at all statuses, non-marketing only at DELIVERED/REMITTED.
-        // Prevents double-counting with follow-up/cart strips from their own tables.
-        getOrdersService().getStatusCounts({
-          startDate: effStart,
-          endDate: effEnd,
-          branchId,
-          branchScope: 'servicing',
-          effectiveBranchIds: ctx.effectiveBranchIds,
-          onlyGraduateNonMarketing: true,
-          effectiveCurrencyCodes: ctx.effectiveCurrencyCodes,
-        }),
         // Delivered follow-up orders — separate category on stat strip.
         getOrdersService().getStatusCounts({
           startDate: effStart,
@@ -2095,27 +2084,14 @@ export const ordersRouter = router({
         deliveredFollowUp: sumExcludeDeleted(deliveredFollowUpStatusCounts),
       };
 
-      // Total orders from the main orders table (onlyGraduateNonMarketing).
-      // Follow-up and cart table counts are added client-side.
-      const totalOrdersFromMainTable = sumExcludeDeleted(totalOrdersStatusCounts);
-
-      // Cross-table delivered total — mirrors Dashboard TotalOrdersStrip.
-      // Uses the same sources: main table (onlyGraduateNonMarketing) + follow-up + cart tables.
-      const sumDelivered = (sc: Record<string, number>) =>
-        (sc['DELIVERED'] ?? 0) + (sc['REMITTED'] ?? 0);
-      const crossTableDeliveredTotal =
-        sumDelivered(totalOrdersStatusCounts) +
-        sumDelivered(followUpCounts) +
-        sumDelivered(cartCounts);
-
-      // Cross-table confirmed total — same approach.
-      const sumConfirmed = (sc: Record<string, number>) =>
-        (sc['CONFIRMED'] ?? 0) + (sc['AGENT_ASSIGNED'] ?? 0) +
-        (sc['DISPATCHED'] ?? 0) + (sc['IN_TRANSIT'] ?? 0);
-      const crossTableConfirmedTotal =
-        sumConfirmed(totalOrdersStatusCounts) +
-        sumConfirmed(followUpCounts) +
-        sumConfirmed(cartCounts);
+      // Delivered / confirmed add up the same five categories as TOTAL ORDERS, so
+      // the rates use one set of orders. Never add an unfiltered `orders` count to
+      // the follow-up / cart counts: delivered ones are in both (counted twice).
+      const pipelines = [funnelStatusCounts, offlineStatusCounts, deliveredFollowUpStatusCounts, followUpCounts, cartCounts];
+      const sumAcrossPipelines = (...statuses: string[]) =>
+        pipelines.reduce((total, sc) => total + statuses.reduce((s, k) => s + ((sc as Record<string, number>)[k] ?? 0), 0), 0);
+      const crossTableDeliveredTotal = sumAcrossPipelines('DELIVERED', 'REMITTED');
+      const crossTableConfirmedTotal = sumAcrossPipelines('CONFIRMED', 'AGENT_ASSIGNED', 'DISPATCHED', 'IN_TRANSIT');
 
       const countryGaps = await countryGapsPromise;
       const canGrantCountry =
@@ -2134,7 +2110,6 @@ export const ordersRouter = router({
         canGrantCountry,
         offlineCount: supplementary.offlineCount,
         categoryCounts,
-        totalOrdersFromMainTable,
         followUpCounts,
         cartCounts,
         crossTableDeliveredTotal,

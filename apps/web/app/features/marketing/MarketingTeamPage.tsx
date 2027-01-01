@@ -58,8 +58,6 @@ export interface MarketingTeamPageProps {
    * even when `q` has already narrowed the visible rows.
    */
   allMembersForFilter?: Array<{ id: string; name: string }>;
-  /** Cart order per-status counts for the breakdown modal. */
-  cartOrdersCounts?: Record<string, number>;
   /**
    * Team card layout is for HoM + admin-class (SUPER_ADMIN / ADMIN / SUPPORT).
    * Branch marketing supervisors stay on Listing only.
@@ -593,16 +591,16 @@ export function MarketingTeamPage({
   profitabilityConfig = { targetRoas: 3, greenThreshold: 2.5 },
   overviewStats,
   allMembersForFilter = [],
-  cartOrdersCounts,
   canUseTeamView = false,
   squadOverviews = [],
   selectedTeamId = null,
   selectedTeamName = null,
 }: MarketingTeamPageProps) {
   const greenThreshold = profitabilityConfig.greenThreshold;
-  const cartGraduatedDelivered = (cartOrdersCounts?.['DELIVERED'] ?? 0) + (cartOrdersCounts?.['REMITTED'] ?? 0);
-  // Funnel orders = total minus cart graduated (already included in per-MB totals from backend)
-  const funnelOrders = overviewStats.totalOrders - cartGraduatedDelivered;
+  // Both come from the strip's own rows, so they always add up to its total
+  // (also with a team or a country picked).
+  const funnelOrders = overviewStats.funnelOrders;
+  const cartGraduatedDelivered = overviewStats.totalOrders - funnelOrders;
   const [searchParams, setSearchParams] = useSearchParams();
   const [showExportModal, setShowExportModal] = useState(false);
   const [previewMember, setPreviewMember] = useState<FundingBalanceRow | null>(null);
@@ -682,6 +680,27 @@ export function MarketingTeamPage({
       wrapperClassName="w-auto min-w-[11.5rem] sm:w-48"
     />
   ) : null;
+
+  // Pick a team leader: the strip and the table become that leader's report.
+  const teamFilterSelect = (wrapperClassName: string, triggerClassName?: string) =>
+    canUseTeamView && squadOverviews.length > 0 ? (
+      <SearchableSelect
+        id={`marketing-team-filter-leader-${triggerClassName ? 'sheet' : 'inline'}`}
+        value={selectedTeamId ?? 'ALL'}
+        onChange={(v) => mergeListParams({ view: 'listing', teamId: v === 'ALL' ? null : v, page: 1 })}
+        options={[
+          { value: 'ALL', label: 'All team leaders' },
+          ...squadOverviews.map((s) => ({
+            value: s.id,
+            label: s.supervisorNames.length > 0 ? `${s.supervisorNames.join(', ')} (${s.name})` : `${s.name} (no leader)`,
+          })),
+        ]}
+        placeholder="All team leaders"
+        searchPlaceholder="Search team leaders…"
+        {...(triggerClassName ? { controlSize: 'lg' as const, triggerClassName } : {})}
+        wrapperClassName={wrapperClassName}
+      />
+    ) : null;
 
   const viewLabel = layoutView === 'team' ? 'View by Teams' : 'View by member';
   const viewIsDefault = layoutView === 'listing';
@@ -1054,6 +1073,7 @@ export function MarketingTeamPage({
             filters={
               <div className="flex w-full flex-col gap-3">
                 {viewFilterSelectSheet}
+                {teamFilterSelect('w-full', '!bg-app-hover text-center')}
                 <StaffStatusFilterSelect layout="sheet-box" />
                 <SortMenu
                   value={{ sortBy: sortByFromLoader, sortDir: sortDirFromLoader }}
@@ -1158,7 +1178,7 @@ export function MarketingTeamPage({
             label: 'Total Ad Spend',
             value: <NairaPrice amount={overviewStats.totalAdSpend} />,
             valueClassName: overviewStats.totalAdSpend > 0 ? 'text-orange-600 dark:text-orange-400' : 'text-app-fg',
-            title: 'Sum of ad spend across all media buyers in this period',
+            title: 'Approved ad spend in this period. With a country picked, each day is split by where that buyer\'s orders came from.',
           },
           {
             label: 'Avg CPA',
@@ -1287,6 +1307,7 @@ export function MarketingTeamPage({
           desktopInlineFilters={
             <>
               {viewFilterSelect}
+              {teamFilterSelect('w-auto min-w-[12rem] sm:w-64')}
               <StaffStatusFilterSelect />
               {allMembersForFilter.length > 0 ? (
                 <div className="relative">
@@ -1329,6 +1350,7 @@ export function MarketingTeamPage({
           sheetFilterBody={
             <div className="flex flex-col gap-3">
               {viewFilterSelectSheet}
+              {teamFilterSelect('w-full', '!bg-app-hover text-center')}
               <StaffStatusFilterSelect layout="sheet" showLabel={false} />
               {allMembersForFilter.length > 0 ? (
                 <div className="relative">

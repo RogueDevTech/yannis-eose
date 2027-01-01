@@ -1701,6 +1701,9 @@ export const marketingRouter = router({
     .query(async ({ input, ctx }) => {
       assertMarketingTeamSurfacesAccess(ctx);
       const branchId = ctx.currentBranchId;
+      // Top-bar country (null = all): orders, rates, ad spend, CPA and ROAS follow
+      // it. Funding columns stay whole: a balance has no country.
+      const viewCountry = selectedCountryCode(ctx);
       const viewer = await resolveMarketingTeamViewerScope(ctx);
       const restrictMbIds = viewer.restrictMediaBuyerIds;
       const fundingOpts: { restrictToReceiverIds?: string[]; startDate?: string; endDate?: string } =
@@ -1710,7 +1713,7 @@ export const marketingRouter = router({
 
       const hasDateFilter = !!(input.startDate || input.endDate);
       const balancesBaseOpts = { activeOnly: true, restrictToUserIds: restrictMbIds ?? undefined };
-      const [balancesAllTime, balancesFiltered, fundingSummary, leaderboard, profitabilityConfig, cartOrdersCounts, teamsRaw] = await Promise.all([
+      const [balancesAllTime, balancesFiltered, fundingSummary, leaderboard, profitabilityConfig, teamsRaw] = await Promise.all([
         // All-time balances for the Balance column (always reflects actual running balance)
         getMarketingService().listFundingBalances(ctx.user, branchId, balancesBaseOpts, ctx.effectiveBranchIds),
         // Date-filtered balances for Received/Spent/Distributed columns
@@ -1725,11 +1728,9 @@ export const marketingRouter = router({
           branchId,
           restrictMbIds,
           ctx.effectiveBranchIds,
+          viewCountry,
         ),
         getMarketingService().getProfitabilityConfig(),
-        // Cart order status counts — only DELIVERED/REMITTED count toward marketing total.
-        // Marketing surface: scope by branchId (campaign attribution).
-        getCartOrdersService().getStatusCounts(branchId, undefined, input.startDate, input.endDate, ctx.effectiveBranchIds, undefined, undefined, 'marketing', restrictMbIds),
         // Marketing squads for Team view overview cards (HoM / admin-class).
         (async () => {
           const ids =
@@ -1843,7 +1844,6 @@ export const marketingRouter = router({
         leaderboard,
         profitabilityConfig,
         usersFallback,
-        cartOrdersCounts,
         marketingTeams,
       };
     }),
