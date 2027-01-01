@@ -44,8 +44,10 @@ async function _ceoOverviewFetch(params: {
   branchId: string | null | undefined;
   effectiveBranchIds: string[] | null;
   activeGroupId: string | null;
+  /** Top-bar country for the ORDER COUNTS only. Profit, ROAS, spend and payroll stay all-country. */
+  effectiveCurrencyCodes?: string[] | null;
 }) {
-  const { startDate, endDate, branchId, effectiveBranchIds, activeGroupId } = params;
+  const { startDate, endDate, branchId, effectiveBranchIds, activeGroupId, effectiveCurrencyCodes } = params;
 
   const logErr = (label: string) => (err: unknown) => {
     console.error(`[ceoOverview] ${label} failed:`, err instanceof Error ? err.message : err);
@@ -94,6 +96,7 @@ async function _ceoOverviewFetch(params: {
         branchId,
         branchScope: 'marketing',
         effectiveBranchIds,
+        effectiveCurrencyCodes,
         isFollowUp: false,
         excludeOffline: 'include-imports',
         excludeGraduated: true,
@@ -107,12 +110,13 @@ async function _ceoOverviewFetch(params: {
       branchId,
       branchScope: 'servicing',
       effectiveBranchIds,
+      effectiveCurrencyCodes,
       isFollowUp: false,
       excludeOffline: 'include-imports',
       excludeGraduated: true,
       excludeCartGraduated: true,
     }).catch(logErr('csStatusCounts')),
-    ordersService!.getSupplementaryCounts(undefined, startDate, endDate, undefined, branchId, undefined, 'servicing', effectiveBranchIds).catch(() => ({ offlineCount: 0, offlineDeliveredCount: 0, duplicateCount: 0 })),
+    ordersService!.getSupplementaryCounts(undefined, startDate, endDate, undefined, branchId, undefined, 'servicing', effectiveBranchIds, undefined, effectiveCurrencyCodes).catch(() => ({ offlineCount: 0, offlineDeliveredCount: 0, duplicateCount: 0 })),
     // Offline orders — separate funnel on dashboard.
     ordersService!.getStatusCounts({
       startDate,
@@ -120,6 +124,7 @@ async function _ceoOverviewFetch(params: {
       branchId,
       branchScope: 'servicing',
       effectiveBranchIds,
+      effectiveCurrencyCodes,
       isFollowUp: false,
       excludeOffline: false,
       excludeGraduated: false,
@@ -135,9 +140,9 @@ async function _ceoOverviewFetch(params: {
     inventoryService!.getStockPerProduct(activeGroupId).catch(logErr('stockPerProduct')),
     hrService!.countActiveStaff(effectiveBranchIds).catch(logErr('activeStaffCount')),
     // Follow-up, cart, and total orders counts (were sequential — now parallel)
-    getFollowUpConfigService().getFollowUpOrderStatusCounts(branchId, undefined, startDate, endDate, effectiveBranchIds).catch(() => ({})),
-    getCartOrdersService().getStatusCounts(branchId, undefined, startDate, endDate, effectiveBranchIds).catch(() => ({})),
-    getCartService().countAllCarts({ branchId, effectiveBranchIds, startDate, endDate }).catch(() => 0),
+    getFollowUpConfigService().getFollowUpOrderStatusCounts(branchId, undefined, startDate, endDate, effectiveBranchIds, undefined, undefined, effectiveCurrencyCodes).catch(() => ({})),
+    getCartOrdersService().getStatusCounts(branchId, undefined, startDate, endDate, effectiveBranchIds, undefined, undefined, 'servicing', undefined, undefined, effectiveCurrencyCodes).catch(() => ({})),
+    getCartService().countAllCarts({ branchId, effectiveBranchIds, startDate, endDate, currencyCodes: effectiveCurrencyCodes }).catch(() => 0),
     // TOTAL ORDERS: marketing orders (edge-form/NULL) at all statuses; non-marketing
     // orders (offline, follow-up graduated, cart graduated) only count at DELIVERED/REMITTED.
     // This prevents double-counting with the Cart/Follow-Up strips that count from
@@ -148,6 +153,7 @@ async function _ceoOverviewFetch(params: {
       branchId,
       branchScope: 'servicing',
       effectiveBranchIds,
+      effectiveCurrencyCodes,
       onlyGraduateNonMarketing: true, // the key fix
     }).catch(() => ({})),
     // Delivered follow-up orders — separate funnel on dashboard.
@@ -157,6 +163,7 @@ async function _ceoOverviewFetch(params: {
       branchId,
       branchScope: 'servicing',
       effectiveBranchIds,
+      effectiveCurrencyCodes,
       isFollowUp: false,
       excludeOffline: false,
       excludeGraduated: false,
@@ -164,7 +171,7 @@ async function _ceoOverviewFetch(params: {
       onlyOffline: 'delivered_follow_up',
     }).catch(() => ({})),
     // Per-source delivered breakdown for the Total Delivered info modal.
-    ordersService!.getDeliveredBySource(startDate, endDate, branchId, effectiveBranchIds).catch(() => ({ delivered: {}, remitted: {} })),
+    ordersService!.getDeliveredBySource(startDate, endDate, branchId, effectiveBranchIds, effectiveCurrencyCodes).catch(() => ({ delivered: {}, remitted: {} })),
   ]);
 
   let profitReport: {
@@ -213,6 +220,7 @@ async function _ceoOverviewFetch(params: {
       branchId,
       branchScope: 'marketing',
       effectiveBranchIds,
+      effectiveCurrencyCodes,
       isFollowUp: false,
       excludeOffline: 'include-imports',
       excludeGraduated: true,
@@ -367,14 +375,15 @@ export const dashboardRouter = router({
       const branchId = ctx.currentBranchId;
 
       const eIds = ctx.effectiveBranchIds;
+      const countries = ctx.effectiveCurrencyCodes;
 
       if (cacheService) {
         // v3: graduated_follow_up remits under Follow-Up in deliveredBySource (not DFU).
-        const cacheKey = `cache:ceo:v3:${branchId ?? 'global'}:${CacheService.hashInput({ startDate, endDate, eIds, gId: ctx.activeGroupId })}`;
-        return cacheService.getOrSet(cacheKey, 300, () => _ceoOverviewFetch({ startDate, endDate, branchId, effectiveBranchIds: eIds, activeGroupId: ctx.activeGroupId }));
+        const cacheKey = `cache:ceo:v3:${branchId ?? 'global'}:${CacheService.hashInput({ startDate, endDate, eIds, gId: ctx.activeGroupId, countries })}`;
+        return cacheService.getOrSet(cacheKey, 300, () => _ceoOverviewFetch({ startDate, endDate, branchId, effectiveBranchIds: eIds, activeGroupId: ctx.activeGroupId, effectiveCurrencyCodes: countries }));
       }
 
-      return _ceoOverviewFetch({ startDate, endDate, branchId, effectiveBranchIds: eIds, activeGroupId: ctx.activeGroupId });
+      return _ceoOverviewFetch({ startDate, endDate, branchId, effectiveBranchIds: eIds, activeGroupId: ctx.activeGroupId, effectiveCurrencyCodes: countries });
     }),
 
   /**
@@ -545,6 +554,7 @@ export const dashboardRouter = router({
         input?.endDate,
         ctx.currentBranchId,
         ctx.effectiveBranchIds,
+        ctx.effectiveCurrencyCodes,
       );
     }),
 
@@ -604,15 +614,16 @@ export const dashboardRouter = router({
         branchId: ctx.currentBranchId,
         branchScope: 'servicing',
         effectiveBranchIds: ctx.effectiveBranchIds,
+        effectiveCurrencyCodes: ctx.effectiveCurrencyCodes,
         isFollowUp: false,
         excludeOffline: 'include-imports',
         excludeGraduated: true,
         excludeCartGraduated: true,
       }).catch(() => ({})),
-      ordersService!.getSupplementaryCounts(undefined, startIso, endIso, undefined, ctx.currentBranchId, undefined, 'servicing', ctx.effectiveBranchIds).catch(() => ({ offlineCount: 0, offlineDeliveredCount: 0, duplicateCount: 0 })),
+      ordersService!.getSupplementaryCounts(undefined, startIso, endIso, undefined, ctx.currentBranchId, undefined, 'servicing', ctx.effectiveBranchIds, undefined, ctx.effectiveCurrencyCodes).catch(() => ({ offlineCount: 0, offlineDeliveredCount: 0, duplicateCount: 0 })),
       financeService!.countPendingApprovalRequests(ctx.effectiveBranchIds).catch(() => 0),
-      getFollowUpConfigService().getFollowUpOrderStatusCounts(ctx.currentBranchId, undefined, startIso, endIso, ctx.effectiveBranchIds).catch(() => ({})),
-      getCartOrdersService().getStatusCounts(ctx.currentBranchId, undefined, startIso, endIso, ctx.effectiveBranchIds).catch(() => ({})),
+      getFollowUpConfigService().getFollowUpOrderStatusCounts(ctx.currentBranchId, undefined, startIso, endIso, ctx.effectiveBranchIds, undefined, undefined, ctx.effectiveCurrencyCodes).catch(() => ({})),
+      getCartOrdersService().getStatusCounts(ctx.currentBranchId, undefined, startIso, endIso, ctx.effectiveBranchIds, undefined, undefined, 'servicing', undefined, undefined, ctx.effectiveCurrencyCodes).catch(() => ({})),
     ]);
 
     const today = (todayCounts ?? {}) as Record<string, number>;
@@ -648,7 +659,7 @@ export const dashboardRouter = router({
     };
 
     if (cacheService) {
-      const cacheKey = `cache:dashboard:quick:${ctx.currentBranchId ?? 'global'}:${CacheService.hashInput({ eIds: ctx.effectiveBranchIds, gId: ctx.activeGroupId, s: rangeStart, e: rangeEnd })}`;
+      const cacheKey = `cache:dashboard:quick:${ctx.currentBranchId ?? 'global'}:${CacheService.hashInput({ eIds: ctx.effectiveBranchIds, gId: ctx.activeGroupId, countries: ctx.effectiveCurrencyCodes, s: rangeStart, e: rangeEnd })}`;
       return cacheService.getOrSet(cacheKey, 120, fetchQuickOverview);
     }
     return fetchQuickOverview();

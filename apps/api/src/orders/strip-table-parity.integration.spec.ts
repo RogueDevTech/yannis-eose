@@ -508,6 +508,43 @@ describe.skipIf(SKIP_IF_NO_DB)('stat strip vs table parity', () => {
     expect(breakdown).toBe(deliveredTile);
   });
 
+  it('CEO and Admin dashboards: every order count follows the top-bar country', async () => {
+    // Delivered orders become Kenyan; everything else stays Nigerian.
+    await pg`UPDATE all_orders SET currency_code = 'KES' WHERE servicing_branch_id = ${branchA} AND status = 'DELIVERED'`;
+    const callerFor = (codes: string[]) =>
+      dashboardRouter.createCaller({
+        ...ctxFor({ id: headOfCs.id, role: 'SUPER_ADMIN', permissions: ['ceo.overview'] }),
+        effectiveCurrencyCodes: codes,
+      } as TrpcContext);
+    const load = async (codes: string[]) => {
+      const ceo = (await callerFor(codes).ceoOverview({ ...dates() })) as unknown as {
+        orderPipeline: { statusCounts: StatusMap; csStatusCounts: StatusMap; offlineStatusCounts: StatusMap };
+        totalOrdersCounts: StatusMap; cartOrdersCounts: StatusMap; followUpCounts: StatusMap; deliveredFollowUpCounts: StatusMap;
+        deliveredBySource: { delivered: StatusMap };
+      };
+      const quick = (await callerFor(codes).quickOverview({ ...dates() })) as unknown as {
+        statusCounts: StatusMap; cartOrdersCounts: StatusMap; followUpCounts: StatusMap;
+      };
+      return {
+        ceo,
+        strips: [
+          ceo.orderPipeline.statusCounts, ceo.orderPipeline.csStatusCounts, ceo.orderPipeline.offlineStatusCounts,
+          ceo.totalOrdersCounts, ceo.cartOrdersCounts, ceo.followUpCounts, ceo.deliveredFollowUpCounts,
+          quick.statusCounts, quick.cartOrdersCounts, quick.followUpCounts,
+        ],
+      };
+    };
+    const kenya = await load(['KES']);
+    for (const [i, strip] of kenya.strips.entries()) {
+      expect(strip['DELIVERED'], `strip ${i}`).toBeGreaterThan(0);
+      expect(stripTotal(strip), `strip ${i}`).toBe(strip['DELIVERED']);
+    }
+    expect(kenya.ceo.totalOrdersCounts['DELIVERED']).toBe(sales.filter((x) => x.status === 'DELIVERED').length);
+    const nigeria = await load(['NGN']);
+    for (const [i, strip] of nigeria.strips.entries()) expect(strip['DELIVERED'] ?? 0, `strip ${i}`).toBe(0);
+    expect(nigeria.ceo.deliveredBySource.delivered).toEqual({});
+  });
+
   it('Team Analysis: TOTAL ORDERS counts every sale exactly once', async () => {
     const res = (await hocs().csTeamPageBundle({ period: 'this_month', ...dates() })) as {
       categoryCounts: { funnel: number; offline: number; deliveredFollowUp: number };
